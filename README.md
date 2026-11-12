@@ -29,6 +29,10 @@ Commit code changes inside the relevant submodule first, then commit its updated
 
 Compatibility links at the previous folder paths keep existing Unity project references working. The actual repositories and retained working folders live inside this workspace.
 
+## Export code for AI conversations
+
+Use `scripts/gc-context.py <folder-or-file>` to collect C# code into Markdown parts of at most 50,000 bytes, with temporary output and printed file paths. Add `--unity` for source/Runtime/Editor selection and `--submodules` to collect across this workspace. See [context export](docs/context-export.md).
+
 ## Motion generation model
 
 SA Inbetween uses `mmm_v6_soma_fp32.onnx` (757,864,273 bytes). Its filename, SHA-256, and upstream source are recorded in [models/manifest.json](models/manifest.json). See [models/README.md](models/README.md) for the runtime layout. The model binary is supplied separately from this source repository.
