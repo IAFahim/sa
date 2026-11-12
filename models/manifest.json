@@ -4,5 +4,8 @@
   "sha256": "856419dc72aeb14e591eebf4dd0ea05734a2506ddb00bcd39dd6dac2ad60f4fb",
   "tools_relative_path": "model/mmm_v6_soma_fp32.onnx",
   "upstream_repository": "https://github.com/NVlabs/motionbricks",
-  "upstream_path": "motionbricks/assets/onnx/soma/mmm_v6_soma_fp32.onnx"
+  "upstream_path": "motionbricks/assets/onnx/soma/mmm_v6_soma_fp32.onnx",
+  "huggingface_repository": "FahimIA/motionbricks-soma-onnx",
+  "huggingface_revision": "12e6bcd722ee78eee95abd1095eac6171188cd8b",
+  "huggingface_path": "mmm_v6_soma_fp32.onnx"
 }
