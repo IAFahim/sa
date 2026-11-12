@@ -1,0 +1,12 @@
+[submodule "com.sa.unity"]
+	path = com.sa.unity
+	url = https://github.com/IAFahim/com.sa.unity.git
+	branch = main
+[submodule "sa-motion"]
+	path = sa-motion
+	url = https://github.com/IAFahim/sa-motion.git
+	branch = main
+[submodule "sa-inbetween"]
+	path = sa-inbetween
+	url = https://github.com/IAFahim/sa-inbetween.git
+	branch = main

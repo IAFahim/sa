@@ -1,0 +1,4 @@
+/.local/
+/worktrees/
+/models/*.onnx
+/models/*.onnx.data
