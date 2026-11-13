@@ -31,7 +31,7 @@ Compatibility links at the previous folder paths keep existing Unity project ref
 
 ## Export code for AI conversations
 
-Use `scripts/gc-context.py <folder-or-file>` to collect C# code into Markdown parts of at most 50,000 bytes, with temporary output and printed file paths. Add `--unity` for source/Runtime/Editor selection and `--submodules` to collect across this workspace. See [context export](docs/context-export.md).
+Run `gc` in this workspace. Saved preferences select C# source plus Unity Runtime/Editor code across the submodules and save Markdown parts of at most 50,000 bytes. Use `gc sa-inbetween/src` to narrow the selection. See [context export](docs/context-export.md).
 
 ## Motion generation model
 
