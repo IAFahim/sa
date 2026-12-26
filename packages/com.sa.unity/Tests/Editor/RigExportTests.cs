@@ -124,6 +124,47 @@ namespace SA.Tests
         }
 
         [Test]
+        public void SharedClipOnlyBoneRequiresMatchingBakedSkeletons()
+        {
+            var holder = new GameObject("Skin");
+            holder.transform.SetParent(actor.transform, false);
+            var skin = holder.AddComponent<SkinAuthoring>();
+            skin.Rig = rig;
+            skin.Bones = new[] { rig.MotionBone };
+            var tool = new GameObject("Tool").transform;
+            tool.SetParent(actor.transform, false);
+            var family = actor.AddComponent<SharedFamilyAuthoring>();
+            family.Rig = rig;
+            var action = new AnimationClip { name = "Equip" };
+            try
+            {
+                AnimationUtility.SetEditorCurve(action, EditorCurveBinding.FloatCurve("Tool", typeof(Transform), "m_LocalPosition.x"),
+                    AnimationCurve.Linear(0, 0, 1, 1));
+                family.Clips.Add(action);
+                var errors = new System.Collections.Generic.List<string>();
+                var expected = RigBuilder.Skeleton(actor.transform, family.Clips, new[] { skin }, errors, rig.ExtraBones);
+                Assert.IsEmpty(errors);
+                CollectionAssert.Contains(expected, tool);
+                var path = Path.Combine(directory, "rig.json");
+                var error = Assert.Throws<InvalidDataException>(() => RigJsonExport.Save(rig, path));
+                StringAssert.Contains("Tool", error.Message);
+                StringAssert.Contains("Extra Bones", error.Message);
+                Assert.IsFalse(File.Exists(path));
+                rig.ExtraBones.Add(tool);
+                RigJsonExport.Save(rig, path);
+                var json = JObject.Parse(File.ReadAllText(path));
+                CollectionAssert.AreEqual(expected.ConvertAll(bone => AnimationUtility.CalculateTransformPath(bone, actor.transform)),
+                    json["bones"].ToObject<string[]>());
+                Assert.AreEqual(1, (int)json["rigClipCount"]);
+                Assert.AreEqual("Equip", (string)json["clips"][1]["key"]);
+            }
+            finally
+            {
+                Object.DestroyImmediate(action);
+            }
+        }
+
+        [Test]
         public void SharedAndShapeControlsRetainOrderedRequestsWithoutTheirSourceText()
         {
             var family = actor.AddComponent<SharedFamilyAuthoring>();
