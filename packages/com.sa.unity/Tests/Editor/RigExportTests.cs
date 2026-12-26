@@ -96,8 +96,8 @@ namespace SA.Tests
                 rig.Clips.Add(clip);
                 rig.Clips.Add(second);
                 var prefix = new string('A', prefixLength);
-                var firstKey = prefix + (prefixLength == 61 ? "X" : "?");
-                var secondKey = prefix + (prefixLength == 61 ? "Y" : "?");
+                var firstKey = prefix + (prefixLength == 61 ? "X" : "\u00e9");
+                var secondKey = prefix + (prefixLength == 61 ? "Y" : "\u00f8");
                 rig.ClipOptions.Clear();
                 rig.ClipOptions.Add(new ClipSettings { Clip = clip, Name = firstKey });
                 rig.ClipOptions.Add(new ClipSettings { Clip = second, Name = secondKey });
