@@ -76,7 +76,7 @@ namespace SA.Inbetween.Clips
             Status = "Stopped";
         }
 
-        void Update()
+        internal void Update()
         {
             if (clip.IsValid)
             {

@@ -263,7 +263,7 @@ namespace SA.Inbetween.Clips.Tests
             try
             {
                 asset.Bytes = InstallSeed();
-                MonoBehaviour player;
+                System.Action update;
                 System.Func<bool> isPlaying;
                 System.Func<string> status;
                 if (chainPlayback)
@@ -272,7 +272,7 @@ namespace SA.Inbetween.Clips.Tests
                     chain.Whole = asset;
                     chainPlayer.Chain = chain;
                     chainPlayer.Play();
-                    player = chainPlayer;
+                    update = chainPlayer.Update;
                     isPlaying = () => chainPlayer.IsPlaying;
                     status = () => chainPlayer.Status;
                 }
@@ -281,20 +281,19 @@ namespace SA.Inbetween.Clips.Tests
                     var clipPlayer = playerObject.AddComponent<SaClipPlayer>();
                     clipPlayer.Clip = asset;
                     clipPlayer.Play();
-                    player = clipPlayer;
+                    update = clipPlayer.Update;
                     isPlaying = () => clipPlayer.IsPlaying;
                     status = () => clipPlayer.Status;
                 }
 
-                var update = player.GetType().GetMethod("Update", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-                update.Invoke(player, null);
+                update();
                 Assert.IsTrue(isPlaying(), status());
                 var manager = world.EntityManager;
                 var attached = manager.GetBuffer<SharedClipAsset>(entity)[1].Value;
                 manager.DestroyEntity(entity);
                 Assert.IsFalse(isPlaying());
 
-                update.Invoke(player, null);
+                update();
                 Assert.IsFalse(isPlaying());
                 StringAssert.Contains("no longer available", status());
                 Assert.Throws<System.InvalidOperationException>(() => Touch(attached));

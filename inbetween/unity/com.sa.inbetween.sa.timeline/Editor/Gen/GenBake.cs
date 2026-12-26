@@ -94,6 +94,7 @@ namespace SA.Inbetween.Timeline.Editor
         static bool hooked;
 
         public static event Action<GenBakeRun> Finished;
+        internal static Action<GenBakeRun> CompletionHandlers => Finished;
 
         public static GenBakeRun Running(TimelineAsset timeline) => Runs.FirstOrDefault(r => r.Timeline == timeline && !r.Done);
 

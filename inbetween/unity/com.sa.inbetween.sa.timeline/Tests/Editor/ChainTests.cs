@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using NUnit.Framework;
 using SA.Inbetween.Clips;
 using SA.Inbetween.Clips.Editor;
@@ -45,12 +44,10 @@ namespace SA.Inbetween.Timeline.Tests
             var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
             try
             {
-                var handlers = typeof(GenBake).GetField(nameof(GenBake.Finished), BindingFlags.Static | BindingFlags.NonPublic);
-                Assert.That(handlers, Is.Not.Null);
-                var before = handlers.GetValue(null);
+                var before = GenBake.CompletionHandlers;
                 ChainAuto.Watch(new GenBakeRun { Timeline = timeline, Done = true });
                 ChainAuto.Watch(new GenBakeRun { Timeline = timeline, Done = true, Error = "Cancelled" });
-                Assert.That(handlers.GetValue(null), Is.EqualTo(before));
+                Assert.That(GenBake.CompletionHandlers, Is.EqualTo(before));
             }
             finally
             {

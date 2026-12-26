@@ -1,11 +1,12 @@
 import csv
+import os
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
 
-project = Path("/home/i/ruk2")
+project = Path(os.environ.get("SA_PROJECT", "/home/i/ruk2")).resolve()
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 stepped = "--stepped" in sys.argv
 
@@ -25,7 +26,7 @@ telemetry = project / "Temp/sa/demo_telemetry.csv"
 
 
 def unity(*args, timeout=120):
-    return subprocess.run(["unity", "command", "--result-only", f"--timeout={timeout}", *args], cwd=project, capture_output=True, text=True)
+    return subprocess.run(["unity", "command", "--caller", "plugin", "--skill", "unity-cli", "--project-path", str(project), "--result-only", f"--timeout={timeout}", *args], cwd=project, capture_output=True, text=True)
 
 
 SET_STOP = """

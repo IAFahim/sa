@@ -4,27 +4,43 @@ project="${SA_PROJECT:-/home/i/ruk2}"
 exec 9>"${SA_UNITY_LOCK:-/tmp/sa-unity.lock}"
 flock 9
 cd "$project"
+command=(unity command --caller plugin --skill unity-cli --project-path "$PWD" --result-only)
 
-if ! unity command --caller plugin --skill unity-cli --result-only console get --tail 1 >/dev/null 2>&1; then
+if ! "${command[@]}" console get --tail 1 >/dev/null 2>&1; then
   echo "Unity Editor is not running or its Pipeline server is unreachable. Run eng/unity_start.sh first." >&2
   exit 3
 fi
 
 recompile() {
-  unity command --caller plugin --skill unity-cli --result-only script recompile >/dev/null 2>&1 || true
+  "${command[@]}" script recompile >/dev/null
   sleep 4
   local status
   for _ in $(seq 1 100); do
-    status=$(unity command --caller plugin --skill unity-cli --result-only script recompile_status 2>&1) || true
-    grep -Eq '"status": "(completed|up_to_date)"' <<<"$status" && break
+    status=$("${command[@]}" script recompile_status) || status=""
+    if grep -Eq '"status"[[:space:]]*:[[:space:]]*"(completed|up_to_date|idle)"' <<<"$status"; then
+      python3 -c 'import json,sys
+t=sys.stdin.read()
+d=json.JSONDecoder().raw_decode(t[t.index("{"):])[0]
+print("compile failed:", d.get("failed"))
+for error in d.get("errors", [])[:25]:
+    print(error)
+sys.exit(1 if d.get("failed") or d.get("errors") or d.get("errorCount", 0) else 0)' <<<"$status"
+      "${command[@]}" console status | python3 -c 'import json,sys
+t=sys.stdin.read()
+d=json.JSONDecoder().raw_decode(t[t.index("{"):])[0]
+if d.get("groundTruth", {}).get("compilationFailed") or d.get("compilationFailed"):
+    sys.exit("Unity Console reports compilation errors")'
+      return
+    fi
     sleep 3
   done
-  python3 -c 'import json,sys; t=sys.stdin.read(); d=json.JSONDecoder().raw_decode(t[t.index("{"):])[0]; print("compile failed:", d.get("failed")); [print(e) for e in d.get("errors", [])[:25]]; sys.exit(1 if d.get("failed") else 0)' <<<"$status"
+  echo "Timed out waiting for Unity compilation in $PWD: $status" >&2
+  return 1
 }
 
 test_assembly() {
-  unity command --caller plugin --skill unity-cli --result-only console clear >/dev/null 2>&1
-  unity command --caller plugin --skill unity-cli --result-only --timeout 540 test run --mode EditMode --filter "$1" --filter_type assembly "${@:2}" | python3 -c '
+  "${command[@]}" console clear >/dev/null 2>&1
+  "${command[@]}" --timeout 540 test run --mode EditMode --filter "$1" --filter_type assembly "${@:2}" | python3 -c '
 import json,sys
 t=sys.stdin.read(); d=json.JSONDecoder().raw_decode(t[t.index("{"):])[0]
 print(d["Summary"])
@@ -34,7 +50,7 @@ sys.exit(1 if failed or d["Summary"]["Total"]==0 else 0)'
 }
 
 eval_file() {
-  unity command --caller plugin --skill unity-cli --result-only --timeout 300 script eval_file --file "$1"
+  "${command[@]}" --timeout 300 script eval_file --file "$1"
 }
 
 case "${1:-}" in

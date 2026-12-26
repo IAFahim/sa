@@ -5,9 +5,9 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{827E0CD3-B72D-47B6-A68D-7590B98EB39B}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SA.Inbetween.Contract", "src\SA.Inbetween.Contract\SA.Inbetween.Contract.csproj", "{6A4B5B05-2E6E-4988-BAEF-6945D0838355}"
-EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SA.Inbetween.Soma", "src\SA.Inbetween.Soma\SA.Inbetween.Soma.csproj", "{2F0A20C0-7CD1-46BB-B08B-A20BDE7EF6F2}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SA.Inbetween.Contract", "src\SA.Inbetween.Contract\SA.Inbetween.Contract.csproj", "{6A4B5B05-2E6E-4988-BAEF-6945D0838355}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SA.Inbetween.Engine", "src\SA.Inbetween.Engine\SA.Inbetween.Engine.csproj", "{93480EF7-D61A-44A9-8748-81F45537B348}"
 EndProject
