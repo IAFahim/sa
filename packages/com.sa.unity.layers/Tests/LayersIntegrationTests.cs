@@ -602,14 +602,22 @@ namespace SA.Layers.Tests
                 update.CommandToken = 1;
                 update.TargetPhase = .75f;
                 commands[0] = update;
+                var fresh = manager.Instantiate(entity);
+                manager.GetBuffer<ClipState>(fresh).Clear();
                 director.Update(world.Unmanaged);
                 manager.CompleteAllTrackedJobs();
 
+                var started = manager.GetBuffer<ClipState>(fresh);
+                Assert.That(started.Length, Is.EqualTo(1));
+                Assert.That(started[0].Mask.Index, Is.EqualTo(2));
                 states = manager.GetBuffer<ClipState>(entity);
                 Assert.That(states.Length, Is.EqualTo(1));
-                Assert.That(states[0].Mask.Index, Is.EqualTo(2));
+                Assert.That(states[0].Mask.Index, Is.EqualTo(started[0].Mask.Index));
+                Assert.That(states[0].Mode, Is.EqualTo(started[0].Mode));
                 Assert.That(states[0].Mode, Is.EqualTo(global::SA.ClipMode.Additive));
-                Assert.That(states[0].Phase, Is.EqualTo(seek ? .75f : .25f));
+                Assert.That(states[0].Phase, Is.EqualTo(seek ? started[0].Phase : .25f));
+                Assert.That(started[0].Phase, Is.EqualTo(seek ? .75f : 0f));
+                manager.DestroyEntity(fresh);
                 commands = manager.GetBuffer<LayerCommand>(entity);
                 update.MaskMode = LayerMaskMode.ArmsOnly;
                 commands[0] = update;
