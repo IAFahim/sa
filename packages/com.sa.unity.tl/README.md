@@ -9,7 +9,7 @@ Use **Window > Package Manager > + > Install package from disk** and choose each
 - **Baked ECS rig** — add `packages/com.sa.motion.unity`, `packages/com.sa.unity` and `packages/com.sa.unity.tl`. Installing `com.sa.unity` enables the systems, baker and **SA/Play Layer**. The [first animation walkthrough](../../README.md#install) explains the rig setup.
 - **Both** — add `packages/com.sa.unity.tl.animator` to the baked rig installation. For a native Unity Animation Track, see the independent [SA Animator Timeline](../com.sa.unity.animator/README.md) package.
 
-New **Play Layer** and **Scrub Clip** clips start at **Weight** 1 with the updated Tl generator. Existing values survive reopening and clip changes. Set **Weight** to **1** to make a silent layer visible.
+New **Play Layer** and **Scrub Clip** clips start at **Weight** 1 with the updated Tl generator. On older clips that still have **Weight** 0, picking the first animation sets it to 1. After that your value stays, including 0, when you reopen the Timeline or pick another animation. The Inspector says so when a clip cannot show.
 
 The optional **Clip Switcher** sample requires the baked ECS rig installation and `com.humanoid.clips` for its mannequin and animations. With that package available, import **Clip Switcher** from **Package Manager > SA Timeline Clips > Samples**, choose **Tools > SA > Build Clip Switcher** and press Play. [Sample instructions](Samples~/ClipSwitcher/README.md)
 

@@ -14,7 +14,10 @@ using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Entities;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Playables;
+using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.Timeline;
 using Hash128 = Unity.Entities.Hash128;
@@ -99,6 +102,95 @@ namespace SA.Tl.Tests
             {
                 AssetDatabase.DeleteAsset(folder);
             }
+        }
+
+        static bool ExplainsItself(SerializedProperty animation) =>
+            new AnimationClipRefDrawer().GetPropertyHeight(animation, GUIContent.none) > EditorGUIUtility.singleLineHeight;
+
+        [TestCase("LayeredClip")]
+        [TestCase("ScrubClip")]
+        public void AClipThatCannotShowExplainsItself(string clip)
+        {
+            var folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "SA.Tl.HintTests"));
+            Assert.That(folder, Is.Not.Empty);
+            try
+            {
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/Hints.playable");
+                var wave = new AnimationClip();
+                AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
+                using var serialized = new SerializedObject(Add(timeline, clip));
+                var data = serialized.FindProperty(nameof(TlClip.Data));
+                var animation = data.FindPropertyRelative(nameof(ScrubClip.Clip));
+                var weight = data.FindPropertyRelative(nameof(ScrubClip.Weight));
+                var parameter = data.FindPropertyRelative(nameof(ScrubClip.Weight) + "_Param");
+                var layer = data.FindPropertyRelative(nameof(ScrubClip.Layer));
+                Assert.That(ExplainsItself(animation), Is.True, "no animation is picked");
+                AnimationClipRefDrawer.Assign(animation, wave);
+                Assert.That(ExplainsItself(animation), Is.False, "the animation shows");
+                weight.floatValue = 0f;
+                Assert.That(ExplainsItself(animation), Is.True, "the weight is 0");
+                parameter.stringValue = "wave_weight";
+                Assert.That(ExplainsItself(animation), Is.False, "the game sets the weight");
+                parameter.stringValue = string.Empty;
+                weight.floatValue = 1f;
+                layer.intValue = LayerArbitration.LayerCount;
+                Assert.That(ExplainsItself(animation), Is.True, "the rig has no such layer");
+            }
+            finally
+            {
+                AssetDatabase.DeleteAsset(folder);
+            }
+        }
+
+        [TestCase("LayeredClip")]
+        [TestCase("PlayClip")]
+        public void AnAnimationThatOneOfTwoCharactersLacksExplainsItself(string clip)
+        {
+            var previous = SceneManager.GetActiveScene();
+            var single = string.IsNullOrEmpty(previous.path);
+            Assert.That(!single || Application.isBatchMode, Is.True, "Open a saved scene first, so this test cannot replace unsaved work.");
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, single ? NewSceneMode.Single : NewSceneMode.Additive);
+            SceneManager.SetActiveScene(scene);
+            var folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "SA.Tl.HintTests"));
+            try
+            {
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/Shared.playable");
+                var wave = new AnimationClip();
+                AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
+                var asset = Add(timeline, clip);
+                var first = Character("First", timeline);
+                var second = Character("Second", timeline);
+                using var serialized = new SerializedObject(asset);
+                var animation = serialized.FindProperty(nameof(TlClip.Data)).FindPropertyRelative(nameof(PlayClip.Clip));
+                AnimationClipRefDrawer.Assign(animation, wave);
+                first.Clips.Add(wave);
+                Assert.That(ExplainsItself(animation), Is.True, "the second character lacks it");
+                first.Clips.Clear();
+                second.Clips.Add(wave);
+                Assert.That(ExplainsItself(animation), Is.True, "the first character lacks it");
+                first.Clips.Add(wave);
+                Assert.That(ExplainsItself(animation), Is.False, "both characters have it");
+            }
+            finally
+            {
+                AssetDatabase.DeleteAsset(folder);
+                if (single)
+                    EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                else
+                {
+                    SceneManager.SetActiveScene(previous);
+                    EditorSceneManager.CloseScene(scene, true);
+                }
+            }
+        }
+
+        static RigAuthoring Character(string label, TimelineAsset timeline)
+        {
+            var actor = new GameObject(label, typeof(PlayableDirector), typeof(RigAuthoring));
+            actor.GetComponent<PlayableDirector>().playableAsset = timeline;
+            return actor.GetComponent<RigAuthoring>();
         }
 
         [UnityTest]
