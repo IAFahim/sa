@@ -11,7 +11,7 @@ class UnitySourceTests(unittest.TestCase):
     def test_sync_repairs_drift_and_check_is_read_only(self):
         root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as scratch:
-            work = Path(scratch)
+            work = Path(scratch).resolve()
             shutil.copyfile(root / "LICENSE", work / "LICENSE")
             bridge = Path("packages/com.sa.motion.unity")
             reactions = Path("packages/com.sa.unity.reactions")
