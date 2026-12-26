@@ -1,0 +1,260 @@
+using System;
+using SA.Animation;
+using SA.Motion.Numerics;
+using Xunit;
+
+namespace SA.Animation.Tests
+{
+    public sealed class GameplayTests
+    {
+        [Fact]
+        public void FootPhaseWrapsSynchronizesAndPicksEntry()
+        {
+            Assert.Equal(0.25f, FootPhase.WrapPhase(1.25f), 4);
+            Assert.Equal(0.75f, FootPhase.WrapPhase(-0.25f), 4);
+            Assert.Equal(0f, FootPhase.WrapPhase(float.NaN));
+
+            Assert.InRange(FootPhase.ShortestPhaseDelta(0.9f, 0.1f) - 0.2f, -1e-4f, 1e-4f);
+            Assert.InRange(FootPhase.ShortestPhaseDelta(0.1f, 0.9f) + 0.2f, -1e-4f, 1e-4f);
+            Assert.Equal(0f, FootPhase.InterpolatePhase(0.9f, 0.1f, 0.5f), 4);
+
+            var advanced = FootPhase.AdvancePhase(0.8f, 0.25f, 0.5f, 1f);
+            Assert.Equal(0.3f, advanced, 4);
+
+            var contact = FootPhase.EvaluateContact(new FootCycleInput
+            {
+                CyclePhase = 0.5f,
+                LeftContactWeight = 0.6f,
+                RightContactWeight = 0.65f,
+                LeftPlantThreshold = 0.5f,
+                RightPlantThreshold = 0.5f
+            });
+            Assert.Equal(StanceFoot.Both, contact.Stance);
+            Assert.Equal(1, contact.PhaseSynced);
+            Assert.Equal(1f, contact.TransitionWindowWeight, 4);
+
+            ReadOnlySpan<float> phases = stackalloc float[] { 0.05f, 0.35f, 0.72f };
+            ReadOnlySpan<StanceFoot> stances = stackalloc StanceFoot[] { StanceFoot.Left, StanceFoot.Right, StanceFoot.Right };
+            Assert.Equal(1, FootPhase.PickBestEntryPhase(0.4f, StanceFoot.Right, phases, stances));
+        }
+
+        [Fact]
+        public void ProportionWarpCompensatesHeightStrideAndSpeed()
+        {
+            var source = RigProportions.HumanoidDefault;
+            var tall = new RigProportions
+            {
+                RootHeight = 1.152f,
+                LegLength = 1.08f,
+                SpineLength = 0.624f,
+                ArmReach = 0.816f,
+                ShoulderWidth = 0.48f
+            };
+            Assert.True(tall.IsValid);
+
+            var scale = ProportionWarp.Compute(source, tall);
+            Assert.Equal(1.2f, scale.LegRatio, 4);
+            Assert.Equal(1.2f, scale.RootHeightRatio, 4);
+            Assert.Equal(1.2f, scale.ArmRatio, 4);
+
+            var warpedDelta = ProportionWarp.WarpTranslation(new Float3(0f, 0.1f, 1.0f), scale);
+            Assert.Equal(0.12f, warpedDelta.Y, 4);
+            Assert.Equal(1.2f, warpedDelta.Z, 4);
+
+            var scaledSpeed = ProportionWarp.WarpRootSpeed(4.0f, scale, preserveWorldSpeed: 0f);
+            Assert.Equal(4.8f, scaledSpeed, 4);
+            Assert.Equal(4.0f, ProportionWarp.WarpRootSpeed(4.0f, scale, preserveWorldSpeed: 1f), 4);
+
+            var rate = ProportionWarp.WarpPlaybackRate(1f, desiredWorldSpeed: 6.0f, clipNaturalSpeed: 5.0f, scale);
+            Assert.Equal(1.0f, rate, 4);
+
+            var reach = ProportionWarp.WarpReachTarget(new Float3(0f, 1.4f, 0f), new Float3(0f, 1.4f, 0.5f), scale);
+            Assert.Equal(0.6f, reach.Z, 4);
+        }
+
+        [Fact]
+        public void TrajectoryMathSmoothsAndPredictsCurvedPath()
+        {
+            var angle = TrajectoryMath.WrapAngle(3.5f * Scalar.Pi);
+            Assert.InRange(angle - (-Scalar.Pi * 0.5f), -1e-4f, 1e-4f);
+
+            var forward = TrajectoryMath.PlanarDirection(Scalar.Pi * 0.5f);
+            var local = TrajectoryMath.WorldToLocalPlanar(forward, Scalar.Pi * 0.5f);
+            Assert.Equal(0f, local.X, 4);
+            Assert.Equal(1f, local.Y, 4);
+
+            var value = 1.0f;
+            var vel = 0.0f;
+            TrajectoryMath.CriticallyDampedSpring(ref value, ref vel, 0.0f, 0.25f, 0.25f);
+            Assert.InRange(value, 0.48f, 0.52f);
+
+            var turn = TrajectoryMath.ComputeTurnAngle(new Float2(0f, 1f), new Float2(1f, 0f));
+            Assert.Equal(Scalar.Pi * 0.5f, turn, 4);
+
+            var input = new TrajectoryInput
+            {
+                CurrentPosition = Float3.Zero,
+                CurrentVelocity = new Float2(0f, 2f),
+                DesiredInputDirection = new Float2(1f, 0f),
+                DesiredSpeed = 4f,
+                CurrentFacingRadians = 0f,
+                DesiredFacingRadians = Scalar.Pi * 0.5f,
+                HalfLifeSeconds = 0.2f,
+                DeltaSeconds = 1f / 60f
+            };
+            Span<float> offsets = stackalloc float[] { 0.2f, 0.4f, 0.6f };
+            Span<TrajectoryPoint> points = stackalloc TrajectoryPoint[3];
+            var written = TrajectoryMath.PredictFuture(input, offsets, points);
+            Assert.Equal(3, written);
+            Assert.True(points[2].LocalPosition.X > points[0].LocalPosition.X);
+            Assert.True(points[2].RelativeFacingRadians > 0.5f);
+
+            Span<float> extremeOffsets = stackalloc float[] { 1000000f, 1e12f, 1e30f };
+            Span<TrajectoryPoint> extremePoints = stackalloc TrajectoryPoint[3];
+            var extremeWritten = TrajectoryMath.PredictFuture(input, extremeOffsets, extremePoints);
+            Assert.Equal(3, extremeWritten);
+            for (var i = 0; i < 3; i++)
+            {
+                Assert.True(extremePoints[i].LocalPosition.IsFinite);
+                Assert.True(extremePoints[i].LocalVelocity.IsFinite);
+                Assert.True(Scalar.IsFinite(extremePoints[i].RelativeFacingRadians));
+                Assert.Equal(4f, extremePoints[i].LocalVelocity.X, 3);
+                Assert.Equal(0f, extremePoints[i].LocalVelocity.Y, 3);
+            }
+
+            var undampedInput = new TrajectoryInput
+            {
+                CurrentPosition = Float3.Zero,
+                CurrentVelocity = new Float2(0f, 1f),
+                DesiredInputDirection = new Float2(0f, 1f),
+                DesiredSpeed = 1f,
+                CurrentFacingRadians = 0f,
+                DesiredFacingRadians = 0f,
+                HalfLifeSeconds = float.MaxValue,
+                DeltaSeconds = 1f / 60f
+            };
+            Span<float> oneSecond = stackalloc float[] { 1f };
+            Span<TrajectoryPoint> undampedPoints = stackalloc TrajectoryPoint[1];
+            Assert.Equal(1, TrajectoryMath.PredictFuture(undampedInput, oneSecond, undampedPoints));
+            Assert.Equal(1f, undampedPoints[0].LocalPosition.Z, 4);
+            Assert.Equal(1f, undampedPoints[0].LocalVelocity.Y, 4);
+
+            undampedInput.DesiredSpeed = 0f;
+            undampedInput.CurrentVelocity = new Float2(1f, 0f);
+            undampedInput.DesiredInputDirection = Float2.Zero;
+            Assert.Equal(1, TrajectoryMath.PredictFuture(undampedInput, oneSecond, undampedPoints));
+            Assert.Equal(1f, undampedPoints[0].LocalPosition.X, 4);
+
+            undampedInput.HalfLifeSeconds = 1e20f;
+            Assert.Equal(1, TrajectoryMath.PredictFuture(undampedInput, oneSecond, undampedPoints));
+            Assert.Equal(1f, undampedPoints[0].LocalPosition.X, 4);
+        }
+
+        [Fact]
+        public void MotionMatchFindsClosestTagFilteredCandidateAndTopK()
+        {
+            Span<MotionFeatureDescriptor> db = stackalloc MotionFeatureDescriptor[3];
+            db[0] = new MotionFeatureDescriptor
+            {
+                TrajPosNear = new Float2(0f, 0.4f),
+                TrajPosMid = new Float2(0f, 0.8f),
+                TrajPosFar = new Float2(0f, 1.2f),
+                TrajDirFar = new Float2(0f, 1f),
+                PlanarVelocity = new Float2(0f, 2f),
+                Tags = 1u,
+                ClipIndex = 10,
+                ClipTimeSeconds = 0.5f,
+                NormalizedPhase = 0.5f
+            };
+            db[1] = new MotionFeatureDescriptor
+            {
+                TrajPosNear = new Float2(0.4f, 0.2f),
+                TrajPosMid = new Float2(0.8f, 0.4f),
+                TrajPosFar = new Float2(1.2f, 0.6f),
+                TrajDirFar = new Float2(1f, 0f),
+                PlanarVelocity = new Float2(1.8f, 1f),
+                Tags = 1u,
+                ClipIndex = 11,
+                ClipTimeSeconds = 0.25f,
+                NormalizedPhase = 0.25f
+            };
+            db[2] = new MotionFeatureDescriptor
+            {
+                TrajPosNear = new Float2(0.4f, 0.2f),
+                TrajPosMid = new Float2(0.8f, 0.4f),
+                TrajPosFar = new Float2(1.2f, 0.6f),
+                TrajDirFar = new Float2(1f, 0f),
+                PlanarVelocity = new Float2(2f, 1f),
+                Tags = 3u,
+                ClipIndex = 12,
+                ClipTimeSeconds = 0.75f,
+                NormalizedPhase = 0.75f
+            };
+
+            var query = db[2];
+            var result = MotionMatch.Search(query, db, MotionFeatureWeights.Default, requiredTags: 1u, forbiddenTags: 2u);
+            Assert.Equal(1, result.Found);
+            Assert.Equal(11, result.ClipIndex);
+
+            Span<MotionMatchResult> top = stackalloc MotionMatchResult[2];
+            var topCount = MotionMatch.TopK(query, db, MotionFeatureWeights.Default, requiredTags: 1u, forbiddenTags: 0u, top);
+            Assert.Equal(2, topCount);
+            Assert.Equal(12, top[0].ClipIndex);
+            Assert.Equal(11, top[1].ClipIndex);
+        }
+
+        [Fact]
+        public void MotionWarpConvergesExactlyToTargetTransformAtWindowEnd()
+        {
+            var window = new MotionWarpWindow
+            {
+                TargetPosition = new Float3(2f, 1f, 3f),
+                TargetRotation = Quaternion.AxisAngle(new Float3(0f, 1f, 0f), Scalar.Pi * 0.5f),
+                StartPhase = 0.2f,
+                EndPhase = 0.8f,
+                WarpTranslation = 1,
+                WarpRotation = 1
+            };
+
+            var pose = Pose.Identity;
+            for (var step = 0; step < 10; step++)
+            {
+                var prev = step * 0.1f;
+                var next = (step + 1) * 0.1f;
+                pose = MotionWarp.WarpPoseWorld(pose, prev, next, window);
+            }
+
+            Assert.Equal(window.TargetPosition.X, pose.Position.X, 3);
+            Assert.Equal(window.TargetPosition.Y, pose.Position.Y, 3);
+            Assert.Equal(window.TargetPosition.Z, pose.Position.Z, 3);
+            Assert.True(Scalar.Abs(Quaternion.Dot(window.TargetRotation, pose.Rotation)) > 0.999f);
+        }
+
+        [Fact]
+        public void LayerArbitrationHandlesActionSuppressionHitReactionAndRagdoll()
+        {
+            Span<LayerRequest> requests = stackalloc LayerRequest[4];
+            requests[0] = new LayerRequest { Slot = AnimationLayerSlot.Locomotion, Weight = 1f, Active = 1 };
+            requests[1] = new LayerRequest { Slot = AnimationLayerSlot.CoverPosture, Weight = 0.8f, Active = 1 };
+            requests[2] = new LayerRequest { Slot = AnimationLayerSlot.AdditiveBreathing, Weight = 1f, Active = 1 };
+            requests[3] = new LayerRequest { Slot = AnimationLayerSlot.HitReaction, Weight = 0.5f, Active = 1 };
+
+            var normal = LayerArbitration.ResolveWeights(requests, ragdollActive: false, hitReactionWeight: 0f, fullBodyActionWeight: 0f);
+            Assert.Equal(1f, normal.Slot0, 4);
+            Assert.Equal(0.8f, normal.Slot3, 4);
+            Assert.True(normal.Slot4 < 0.7f);
+            Assert.Equal(AnimationLayerSlot.Locomotion, LayerArbitration.DominantSlot(normal));
+
+            var action = LayerArbitration.ResolveWeights(requests, ragdollActive: false, hitReactionWeight: 0f, fullBodyActionWeight: 1f);
+            Assert.Equal(0f, action.Slot0);
+            Assert.Equal(0f, action.Slot3);
+            Assert.Equal(1, action.ForcedActionOverride);
+
+            var ragdoll = LayerArbitration.ResolveWeights(requests, ragdollActive: true, hitReactionWeight: 1f, fullBodyActionWeight: 1f);
+            Assert.Equal(0f, ragdoll.Slot0);
+            Assert.Equal(0f, ragdoll.Slot1);
+            Assert.Equal(0f, ragdoll.Slot7);
+            Assert.Equal(ClipMode.Additive, LayerArbitration.DefaultBlendMode(AnimationLayerSlot.AimLookAt));
+        }
+    }
+}

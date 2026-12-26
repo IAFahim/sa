@@ -1,0 +1,38 @@
+--- a/src/SA.Motion/Numerics/Float3.cs
++++ b/src/SA.Motion/Numerics/Float3.cs
+@@ -1,4 +1,5 @@
+ using System;
++using System.Runtime.CompilerServices;
+ using System.Runtime.InteropServices;
+ 
+ namespace SA.Motion.Numerics
+@@ -13,9 +14,13 @@
+         public Float3(float x, float y, float z) { X = x; Y = y; Z = z; }
+         public static Float3 Zero => default;
+         public static Float3 One => new Float3(1f, 1f, 1f);
++        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+         public static Float3 operator +(Float3 a, Float3 b) => new Float3(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
++        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+         public static Float3 operator -(Float3 a, Float3 b) => new Float3(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
++        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+         public static Float3 operator *(Float3 a, float b) => new Float3(a.X * b, a.Y * b, a.Z * b);
++        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+         public static Float3 operator /(Float3 a, float b) => new Float3(a.X / b, a.Y / b, a.Z / b);
+         public static float Dot(Float3 a, Float3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+         public static Float3 Cross(Float3 a, Float3 b) => new Float3(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
+--- a/src/SA.Motion/Numerics/Quaternion.cs
++++ b/src/SA.Motion/Numerics/Quaternion.cs
+@@ -1,4 +1,5 @@
+ using System;
++using System.Runtime.CompilerServices;
+ using System.Runtime.InteropServices;
+ 
+ namespace SA.Motion.Numerics
+@@ -15,6 +16,7 @@
+         public bool IsValidRotation => Scalar.IsFinite(Dot(this, this)) && Dot(this, this) > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon;
+         public Float3 Vector => new Float3(X, Y, Z);
+         public static Quaternion Identity => new Quaternion(0f, 0f, 0f, 1f);
++        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+         public static Quaternion operator -(Quaternion q) => new Quaternion(-q.X, -q.Y, -q.Z, -q.W);
+         public static float Dot(Quaternion a, Quaternion b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z + a.W * b.W;
+         public static Quaternion Multiply(Quaternion a, Quaternion b)

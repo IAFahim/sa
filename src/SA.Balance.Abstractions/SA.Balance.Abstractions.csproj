@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SA.Motion/SA.Motion.csproj" />
+    <ProjectReference Include="../SA.Humanoid/SA.Humanoid.csproj" />
+  </ItemGroup>
+</Project>

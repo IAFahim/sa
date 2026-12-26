@@ -1,0 +1,7 @@
+{
+    "name": "SA.Tl.ClipSwitcher",
+    "rootNamespace": "SA.Tl.ClipSwitcher",
+    "references": ["SA.Tl", "SA.Runtime", "Tl.Core", "Tl.Unity", "Unity.Collections", "Unity.Entities", "Unity.Entities.Hybrid", "Unity.Timeline"],
+    "allowUnsafeCode": false,
+    "autoReferenced": false
+}

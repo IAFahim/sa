@@ -1,0 +1,53 @@
+name: SA Motion multi-leg benchmark
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/sa-motion-multileg.yml"
+      - "tests/SA.Motion.MultiLegBenchmarks/**"
+      - "src/SA.Motion/**"
+      - "src/Directory.Build.props"
+      - "Directory.Build.props"
+      - "Directory.Build.targets"
+      - "global.json"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  multileg-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: "10.0.403"
+      - name: Validate and measure 2, 4, and 6 legs
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          DOTNET_TieredCompilation: "1"
+          DOTNET_TieredPGO: "1"
+        run: |
+          sdk_dir="$RUNNER_TEMP/sa-motion-sdk"
+          mkdir -p "$sdk_dir"
+          printf '%s\n' '{"sdk":{"version":"10.0.403","rollForward":"disable"}}' > "$sdk_dir/global.json"
+          {
+            printf 'PR head: %s\nRevision: ' "$PR_HEAD"
+            git rev-parse HEAD
+            printf 'Motion source tree: '
+            git rev-parse HEAD:src/SA.Motion
+            printf 'Runner: %s %s | %s %s\n' "$RUNNER_OS" "$RUNNER_ARCH" "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
+            uname -a
+            lscpu
+          } | tee "$RUNNER_TEMP/sa-motion-host.txt"
+          cd "$sdk_dir"
+          test "$(dotnet --version)" = 10.0.403
+          dotnet --info | tee -a "$RUNNER_TEMP/sa-motion-host.txt"
+          dotnet run --project "$GITHUB_WORKSPACE/tests/SA.Motion.MultiLegBenchmarks" --configuration Release --disable-build-servers -p:UseSharedCompilation=false | tee "$RUNNER_TEMP/sa-motion-results.txt"
+          {
+            printf '### SA Motion multi-leg benchmark\n\n```text\n'
+            cat "$RUNNER_TEMP/sa-motion-host.txt" "$RUNNER_TEMP/sa-motion-results.txt"
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"

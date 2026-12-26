@@ -1,0 +1,28 @@
+# SA Reactions
+
+Physics-driven characters for Unity Physics (Entities 6.7, Unity 7000.0).
+
+## What it does
+
+- `RagdollAuthoring` on a rig builds a 15-body ragdoll automatically: colliders, masses (published segment fractions), joints and per-joint drives. A humanoid Animator is used when there is one; otherwise the names are mapped by `SA.Humanoid` and validated (Robot Kyle is a generic rig and works that way).
+- Each tick the ragdoll is pulled toward the animation by two things: per-joint angular drives (`PoseDriveSystem`) and velocity tracking of every body toward its animated pose (`PoseTrackSystem`). Strength scales both.
+- `RagdollHit` buffer elements push the character. The impulse spreads over the whole body by mass, a share goes to the struck body, and strength drops with the size of the hit. A big enough hit makes the character limp.
+- After `LimpSeconds` the ragdoll is reset to the animation pose and strength ramps back.
+- Bones keep their animated lengths. Physics supplies rotations, plus the pelvis translation which moves the whole skeleton.
+
+## Setup
+
+Add `com.sa.motion.unity` and `com.sa.unity.reactions` to the project manifest next to `com.sa.unity`. Put `RagdollAuthoring` next to `RigAuthoring` (CPU engine) on a unit-scale rig inside a subscene.
+
+## Demo
+
+Import **Reactions Demo** and choose **Tools > SA > Build Reactions Demo**. With Humanoid Clips installed, the builder opens `ReactionsDemoUAL.unity` in the imported sample folder. **Build Reactions Demo (UAL)** always selects that version. When the project has its own Robot Kyle at `Assets/SA Demo/Kyle SA Cpu.prefab` and `Assets/SA Demo/UpperBody.mask`, the first menu opens `ReactionsDemo.unity` with Kyle instead. Both versions keep the scene and its dependencies together in the sample folder.
+
+Tap **Shove**, **Front**, **Head** or **Knockdown**, or press 1 to 4. Tap **Auto on** to stop the timer and compare impacts by hand. Tap **Auto off** to restart automatic hits. The controls become available when the ragdoll is ready. See [the demo guide](../../docs/demo.md) for details.
+
+## Limits
+
+- Not a balance controller. The character stands because it is tracked toward its animation, not because it steps or shifts weight. The ported balance code in `SA.ReactionControl` is merged but not wired in.
+- Joints are cone-and-twist with limits in the range of Unity's own ragdoll wizard (cone up to 63 degrees, twist -50 to 70). Cones near 170 degrees explode under a hard knockdown; `RagdollAuthoring.JointMode` 1 gives ball-and-socket.
+- No get-up animation: after a knockdown the pose is reset.
+- One unit-scale rig per ragdoll; pooled instances share collision groups.

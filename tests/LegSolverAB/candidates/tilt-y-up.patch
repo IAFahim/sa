@@ -1,0 +1,21 @@
+--- a/src/SA.Motion/Legs/Fulcrum.cs
++++ b/src/SA.Motion/Legs/Fulcrum.cs
+@@ -64,7 +64,17 @@
+         {
+             if (normal.X == up.X && normal.Y == up.Y && normal.Z == up.Z)
+                 return foot;
+-            var tilt = Quaternion.Canonical(TwoBoneIK.FromTo(up, normal));
++            Quaternion rotation;
++            if (BitConverter.SingleToInt32Bits(up.X) == 0 && up.Y == 1f && BitConverter.SingleToInt32Bits(up.Z) == 0
++                && normal.IsFinite && normal.Y > 0f && normal.LengthSquared > 1e-12f)
++            {
++                var n = normal / normal.Length;
++                var cross = Float3.Cross(new Float3(0f, 1f, 0f), n);
++                rotation = Quaternion.Normalize(new Quaternion(cross.X, cross.Y, cross.Z, 1f + n.Y));
++            }
++            else
++                rotation = TwoBoneIK.FromTo(up, normal);
++            var tilt = Quaternion.Canonical(rotation);
+             var sine = LegMath.Length(tilt.Vector);
+             if (!Scalar.IsFinite(sine) || sine <= Scalar.MagnitudeEpsilon)
+                 return foot;

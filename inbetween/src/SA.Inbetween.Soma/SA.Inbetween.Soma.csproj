@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="SA.Inbetween.Contract" />
+    <InternalsVisibleTo Include="SA.Inbetween.Engine" />
+    <InternalsVisibleTo Include="SA.Inbetween.Generators" />
+    <InternalsVisibleTo Include="SA.Inbetween.Tests" />
+    <InternalsVisibleTo Include="SA.Inbetween.Benchmarks" />
+  </ItemGroup>
+</Project>

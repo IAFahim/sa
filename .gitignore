@@ -1,4 +1,7 @@
-/.local/
-/worktrees/
-/models/*.onnx
-/models/*.onnx.data
+**/bin/
+**/obj/
+artifacts/
+TestResults/
+testdata/eval-only/
+__pycache__/
+*.pyc

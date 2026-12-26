@@ -1,0 +1,78 @@
+--- a/src/SA.Motion/Legs/Fulcrum.cs
++++ b/src/SA.Motion/Legs/Fulcrum.cs
+@@ -64,13 +64,41 @@
+         {
+             if (normal.X == up.X && normal.Y == up.Y && normal.Z == up.Z)
+                 return foot;
++            var delta = SlopeRotation(up, normal, weight, maxAngle);
++            return delta.W == 0f ? foot : LegMath.Unit(Quaternion.Multiply(delta, foot));
++        }
++
++        internal struct SlopeCache
++        {
++            Float3 _normal;
++            Quaternion _delta;
++            bool _valid;
++
++            public Quaternion Apply(Quaternion foot, Float3 up, Float3 normal, float weight, float maxAngle)
++            {
++                if (normal.X == up.X && normal.Y == up.Y && normal.Z == up.Z)
++                    return foot;
++                if (!_valid || Bits(normal.X) != Bits(_normal.X) || Bits(normal.Y) != Bits(_normal.Y) || Bits(normal.Z) != Bits(_normal.Z))
++                {
++                    _delta = SlopeRotation(up, normal, weight, maxAngle);
++                    _normal = normal;
++                    _valid = true;
++                }
++                return _delta.W == 0f ? foot : LegMath.Unit(Quaternion.Multiply(_delta, foot));
++            }
++
++            static int Bits(float value) => BitConverter.SingleToInt32Bits(value);
++        }
++
++        static Quaternion SlopeRotation(Float3 up, Float3 normal, float weight, float maxAngle)
++        {
+             var tilt = Quaternion.Canonical(TwoBoneIK.FromTo(up, normal));
+             var sine = LegMath.Length(tilt.Vector);
+             if (!Scalar.IsFinite(sine) || sine <= Scalar.MagnitudeEpsilon)
+-                return foot;
++                return default;
+             var limit = Scalar.IsFinite(maxAngle) ? Scalar.Max(0f, maxAngle) : 0f;
+             var angle = Scalar.Min(2f * (float)Math.Atan2(sine, tilt.W), limit) * Unit(weight);
+-            return LegMath.Unit(Quaternion.Multiply(Quaternion.AxisAngle(tilt.Vector / sine, angle), foot));
++            return Quaternion.AxisAngle(tilt.Vector / sine, angle);
+         }
+ 
+         static float Unit(float value) => !Scalar.IsFinite(value) ? 0f : value < 0f ? 0f : value > 1f ? 1f : value;
+--- a/src/SA.Motion/Legs/LegRig.cs
++++ b/src/SA.Motion/Legs/LegRig.cs
+@@ -39,9 +39,10 @@
+             var count = Math.Min(Math.Min(states.Length, inputs.Length), Math.Min(shapes.Length, poses.Length));
+             var slopeLimit = Planting.SlopeLimit(p.MaxWalkableSlope);
+             var demand = float.PositiveInfinity;
++            var cache = new Fulcrum.SlopeCache();
+             var settled = upAxis * rig.Pelvis.Value;
+             for (var i = 0; i < count; i++)
+-                demand = Scalar.Min(demand, Plan(p, ref states[i], inputs[i], shapes[i], level, upAxis, settled, ahead, slopeLimit, dt, ref poses[i]));
++                demand = Scalar.Min(demand, Plan(ref cache, p, ref states[i], inputs[i], shapes[i], level, upAxis, settled, ahead, slopeLimit, dt, ref poses[i]));
+             var goal = float.IsPositiveInfinity(demand) ? 0f : Clamp(demand, -p.PelvisDrop, p.PelvisRaise) * p.PelvisWeight * p.Weight;
+             rig.Pelvis = CriticalSpring.Step(rig.Pelvis, goal, p.PelvisHalfLife, dt);
+             var shift = upAxis * rig.Pelvis.Value;
+@@ -51,7 +52,7 @@
+         }
+ 
+         [MethodImpl(MethodImplOptions.NoInlining)]
+-        static float Plan(in LegParams p, ref LegState state, in LegInput input, in FootShape shape, Float3 floor, Float3 up, Float3 settled, Float3 ahead, float slopeLimit, float dt, ref LegPose pose)
++        static float Plan(ref Fulcrum.SlopeCache cache, in LegParams p, ref LegState state, in LegInput input, in FootShape shape, Float3 floor, Float3 up, Float3 settled, Float3 ahead, float slopeLimit, float dt, ref LegPose pose)
+         {
+             if (!Valid(input, shape))
+             {
+@@ -84,7 +85,7 @@
+             var speed = state.HasPrevious != 0 && dt > 0f ? LegMath.Length(Flat((contact - state.PreviousContact) / dt - input.GroundVelocity, normal)) : 0f;
+             var footing = wasPlanted && ground ? Float3.Dot(state.Anchor - input.Ground.Point, normal) : 0f;
+             var plant = Planting.Decide(wasPlanted, ground, height, rise, speed, drift, footing, input.ContactAuthored, input.Contact, p) && (wasPlanted || state.ToeOff == 0 || Settled(state.Blend, state.BlendElapsed));
+-            var aligned = plant ? Fulcrum.Tilted(foot, up, wasPlanted ? state.AnchorNormal : normal, p.SlopeAlign, p.MaxSlopeAlign) : foot;
++            var aligned = plant ? cache.Apply(foot, up, wasPlanted ? state.AnchorNormal : normal, p.SlopeAlign, p.MaxSlopeAlign) : foot;
+             var tilted = plant && !Same(aligned, foot);
+             var plantedHeel = tilted ? Quaternion.Rotate(aligned, shape.Heel) : heelArm;
+             var plantedBall = tilted ? Quaternion.Rotate(aligned, shape.Ball) : ballArm;

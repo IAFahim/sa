@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>SA.Animation</PackageId>
+    <Version>0.1.1</Version>
+    <Description>Engine-independent clip playback, motion selection and pose evaluation.</Description>
+    <Authors>SA</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SA.Motion/SA.Motion.csproj" />
+  </ItemGroup>
+</Project>

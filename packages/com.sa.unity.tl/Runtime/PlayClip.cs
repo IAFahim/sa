@@ -1,0 +1,102 @@
+using System;
+using Tl;
+using Unity.Entities;
+
+namespace SA.Tl
+{
+    [Serializable]
+    public struct AnimationClipRef
+    {
+        public uint AssetX;
+        public uint AssetY;
+        public uint AssetZ;
+        public uint AssetW;
+        public long LocalId;
+        public bool Loops;
+
+        public bool IsSet => LocalId != 0;
+
+        public bool Is(in AnimationClipRef other) =>
+            LocalId == other.LocalId && AssetX == other.AssetX && AssetY == other.AssetY && AssetZ == other.AssetZ && AssetW == other.AssetW;
+    }
+
+    public enum ClipEnd : byte
+    {
+        AsClip,
+        Loop,
+        Hold,
+    }
+
+    [TlClip("SA/Play Clip")]
+    public struct PlayClip
+    {
+        public AnimationClipRef Clip;
+        public float BlendSeconds;
+        public ClipEnd End;
+    }
+
+    public struct PlayRequest
+    {
+        public AnimationClipRef Clip;
+        public float BlendSeconds;
+        public bool Loop;
+        public bool UseSourceLoop;
+    }
+
+    public struct PlayClipTrack : ITlTrack<PlayClip>
+    {
+        [Pulse(typeof(PlayClipKind), On = ClipEvent.Start)]
+        public static PlayRequest PlayAtClipStart(in TlFrame<PlayClip> frame) => RequestOf(frame.Clip, frame.Direction > 0);
+
+        public static PlayRequest RequestOf(in PlayClip clip, bool forward) => new PlayRequest
+        {
+            Clip = forward ? clip.Clip : default,
+            BlendSeconds = clip.BlendSeconds,
+            Loop = clip.End == ClipEnd.Loop || clip.End == ClipEnd.AsClip && clip.Clip.Loops,
+            UseSourceLoop = clip.End == ClipEnd.AsClip,
+        };
+    }
+
+    [TlKind(Accepts = KindEntries.Pulses, Mode = KindMode.Each)]
+    public struct PlayClipKind
+    {
+        public static void Apply(in PlayRequest request, ref TimelineClip timeline)
+        {
+            if (!request.Clip.IsSet)
+                return;
+            timeline.Clip = request.Clip;
+            timeline.BlendSeconds = request.BlendSeconds;
+            timeline.Loop = request.Loop;
+            timeline.UseSourceLoop = request.UseSourceLoop;
+            timeline.Requests++;
+        }
+    }
+
+    [TlState]
+    public partial struct TimelineClip
+    {
+        public AnimationClipRef Clip;
+        public float BlendSeconds;
+        public bool Loop;
+        public bool UseSourceLoop;
+        public uint Requests;
+        public uint Played;
+        public uint AppliedRestarts;
+        public ushort AppliedClipIndex;
+    }
+
+    [InternalBufferCapacity(0)]
+    public struct ClipSource : IBufferElementData
+    {
+        public uint AssetX;
+        public uint AssetY;
+        public uint AssetZ;
+        public uint AssetW;
+        public long LocalId;
+        public bool Loop;
+        public bool HasLoopMetadata;
+
+        public bool Is(in AnimationClipRef clip) =>
+            clip.Is(new AnimationClipRef { AssetX = AssetX, AssetY = AssetY, AssetZ = AssetZ, AssetW = AssetW, LocalId = LocalId });
+    }
+}

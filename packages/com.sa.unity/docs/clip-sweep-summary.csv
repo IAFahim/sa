@@ -1,0 +1,35 @@
+section,key,rows,passed,failed,worst_deg,worst_cm,worst_root_cm,worst_root_deg,mid_p50_deg,mid_p90_deg,mid_p99_deg,mid_worst_deg,mid_le_1deg_fraction,mid_le_2deg_fraction,mean_bytes,mean_rate_x,rows_with_jumps_fraction
+character,PolygonSyntyCharacter,1382,1382,0,0.01230,0.01013,0.00021,0.00014,0.903,1.367,1.565,2.278,0.585,0.999,78688,3.10,0.028
+character,Neophyte_RIG,1382,1382,0,0.01256,0.01216,0.00027,0.00016,0.898,1.370,1.689,2.284,0.588,0.999,92796,3.11,0.028
+character,EllenHumanoid,1382,1382,0,0.01228,0.00942,0.00032,0.00031,0.893,1.364,1.570,2.290,0.596,0.999,97136,3.12,0.029
+character,TerraformerHumanoid,1382,1382,0,0.01244,0.01038,0.00024,0.00015,0.898,1.382,1.750,2.358,0.583,0.998,95657,3.16,0.002
+character,SidekickSyntyCharacter,1382,1382,0,0.01250,0.01072,0.00020,0.00021,0.900,1.380,1.563,2.293,0.587,0.999,96691,3.11,0.029
+character,Grruzam_Modeling_Fighter,1382,1382,0,0.01224,0.01160,0.00019,0.00014,0.897,1.366,1.554,2.283,0.591,0.999,94967,3.11,0.028
+character,Armature_Humanoid,1382,1382,0,0.01275,0.01131,0.00022,0.00014,0.903,1.379,1.750,2.361,0.588,0.998,95644,3.15,0.001
+character,PolygonSyntyCharacter@x1.7,1382,1382,0,0.01230,0.01723,0.00065,0.00014,0.903,1.367,1.565,2.278,0.585,0.999,78688,3.10,0.028
+character,Neophyte_RIG@x0.6,1382,1382,0,0.01256,0.00729,0.00017,0.00016,0.898,1.370,1.689,2.284,0.588,0.999,92796,3.11,0.028
+rate,1x,12438,12438,0,0.01228,0.01606,0.00049,0.00009,2.219,11.822,32.070,179.401,0.154,0.429,31573,1.00,0.023
+rate,2x,12438,12438,0,0.01242,0.01676,0.00049,0.00030,1.145,4.524,11.292,16.788,0.436,0.697,58325,2.00,0.023
+rate,4x,12438,12438,0,0.01339,0.01787,0.00065,0.00030,0.437,1.813,3.606,6.868,0.771,0.924,111860,4.00,0.023
+rate,adaptive (default),12438,12438,0,0.01275,0.01723,0.00065,0.00031,0.900,1.370,1.686,2.361,0.588,0.998,91452,3.12,0.023
+clips,humanoid,1382
+clips,nonhumanoid,190
+rate_x_distribution,1:3218;2:4274;4:3136;8:1810
+jump_frames_by_source,beyond-limit:763
+section,key,clips,passed,failed,worst_deg,worst_cm,worst_deg_outside_twist_bones,frames,cannot_play
+playmode,Rukhanka vs avatar truth Neophyte_RIG,1382,1,1381,89.90587,9.86815,20.40839,51620,0
+playmode,Rukhanka vs avatar truth PolygonSyntyCharacter,1382,1,1381,89.90586,7.28872,21.96770,51620,0
+playmode,Rukhanka vs per-bone truth Neophyte_RIG,1382,1379,3,20.40841,9.86814,20.40841,51620,0
+playmode,Rukhanka vs per-bone truth PolygonSyntyCharacter,1382,1379,3,21.96770,7.28872,21.96770,51620,0
+playmode,SA vs avatar truth Neophyte_RIG,1382,1382,0,0.01899,0.03249,0.01164,51620,0
+playmode,SA vs avatar truth PolygonSyntyCharacter,1382,1382,0,0.01786,0.02883,0.01174,51620,0
+playmode,SA vs per-bone truth Neophyte_RIG,1382,1,1381,89.90667,0.03252,0.01164,51620,0
+playmode,SA vs per-bone truth PolygonSyntyCharacter,1382,1,1381,89.90490,0.02888,0.01173,51620,0
+playmode,SA-vs-Rukhanka Neophyte_RIG,1382,1,1381,89.90668,9.86705,20.41135,51620,0
+playmode,SA-vs-Rukhanka PolygonSyntyCharacter,1382,1,1381,89.90491,7.29090,21.97103,51620,0
+playmode,SA.PerBoneTwist vs avatar truth Neophyte_RIG,1382,1,1381,89.90523,0.03344,0.01160,51620,0
+playmode,SA.PerBoneTwist vs avatar truth PolygonSyntyCharacter,1382,1,1381,89.90492,0.02922,0.01264,51620,0
+playmode,SA.PerBoneTwist vs per-bone truth Neophyte_RIG,1382,1382,0,0.01730,0.03344,0.01160,51620,0
+playmode,SA.PerBoneTwist vs per-bone truth PolygonSyntyCharacter,1382,1382,0,0.01734,0.02927,0.01264,51620,0
+playmode,SA.PerBoneTwist-vs-Rukhanka Neophyte_RIG,1382,1379,3,20.40840,9.86759,20.40840,51620,0
+playmode,SA.PerBoneTwist-vs-Rukhanka PolygonSyntyCharacter,1382,1379,3,21.97013,7.28821,21.97013,51620,0

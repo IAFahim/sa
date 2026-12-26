@@ -1,0 +1,7 @@
+{
+    "name": "SA.Tl.ClipSwitcher.Editor",
+    "rootNamespace": "SA.Tl.ClipSwitcher.Editor",
+    "references": ["SA.Tl.ClipSwitcher", "SA.Tl", "SA.Tl.Editor", "SA.Runtime", "SA.Editor", "Tl.Core", "Tl.Unity", "Tl.Unity.Tracks", "Tl.Unity.Tracks.Editor", "Unity.Entities", "Unity.Entities.Hybrid", "Unity.Scenes", "Unity.Timeline"],
+    "includePlatforms": ["Editor"],
+    "autoReferenced": false
+}

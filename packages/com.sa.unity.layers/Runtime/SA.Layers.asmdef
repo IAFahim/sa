@@ -1,0 +1,32 @@
+{
+  "name": "SA.Layers",
+  "rootNamespace": "SA.Layers",
+  "references": [
+    "SA.Runtime",
+    "SA.Motion.Unity",
+    "SA.IK",
+    "SA.Reactions",
+    "SA.Reactions.Character",
+    "SA.Tl",
+    "Tl.Core",
+    "Tl.Unity",
+    "Unity.Burst",
+    "Unity.Collections",
+    "Unity.Entities",
+    "Unity.Mathematics",
+    "Unity.Physics",
+    "Unity.Transforms"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": true,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "SA.Motion.dll",
+    "SA.Animation.dll"
+  ],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

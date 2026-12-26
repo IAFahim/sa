@@ -1,46 +1,48 @@
-# SA
+# SA.Motion
 
-One workspace for the SA animation repositories. Each repository remains independent and is pinned here as a Git submodule.
+SA.Motion is an engine-independent .NET motion library plus thin Unity adapters. Portable inertialization kernels and mechanics live in `src/SA.Motion`, the 15-role humanoid contract/mapping/profile in `src/SA.Humanoid`, a ported reaction controller in `src/SA.ReactionControl`, and five Unity packages with their demos under `packages/`. Everything portable is pure functions over caller-owned `readonly` structs: same input, same output, no throw on bad data. Unity only converts, schedules, and calls.
 
-| Repository | Purpose |
-| --- | --- |
-| [com.sa.unity](https://github.com/IAFahim/com.sa.unity) | Unity ECS animation playback, blending, CPU/GPU skinning, and animation authoring. |
-| [sa-motion](https://github.com/IAFahim/sa-motion) | Portable .NET motion, humanoid, animation, and shape libraries, plus Unity motion, IK, and reaction adapters. |
-| [sa-inbetween](https://github.com/IAFahim/sa-inbetween) | Character motion generation between key poses, with CLI and Unity tools. |
+## What exists today
 
-Clone everything:
+| Layer | Paths | Licence |
+|---|---|---|
+| Portable library | `src/SA.Motion`: inertialization, frames/inertia, bounded quaternion drive | MIT |
+| Humanoid | `src/SA.Humanoid`: roles, rig mapping, cited mass profile, ragdoll layout | MIT |
+| Controller port | `src/SA.ReactionControl`: balance, fall, brace, drive, coordination, get-up | GPL-3.0-only |
+| Unity packages | `packages/com.sa.motion.unity` (bridge to the managed SA.Motion assembly), `packages/com.sa.unity.reactions` (ragdoll and hit reactions), `packages/com.sa.unity.ik` (look-at and two-bone IK), `packages/com.sa.unity.layers` (layered ECS controller: trajectory, motion matching, 8-layer arbitration, warping), `packages/com.sa.unity.tl` (Tl timeline clip that plays an SA clip) | MIT |
+| Demos | `packages/com.sa.unity.reactions/Samples~/ReactionsDemo`: inertialized switcher plus physical-animation ragdoll; `packages/com.sa.unity.tl/Samples~/ClipSwitcher`: a Tl timeline that switches a character's clips | MIT |
 
-```sh
-git clone --recurse-submodules https://github.com/IAFahim/sa.git
-cd sa
+How it fits together: `docs/architecture.md`. Every document: `docs/index.md`. Measured results: `docs/verification.md`.
+
+## Checks
+
+`eng/verify.sh` runs every check in one command; `eng/verify.sh --demo` adds the headless Reactions demo. Real output, run 2026-10-31 on this branch:
+
+```text
+source-rules                   pass     0s
+dotnet-SA.Harness              pass     0s
+dotnet-SA.Harness.Tests        pass     5s
+dotnet-SA.Humanoid.Tests       pass     2s
+dotnet-SA.Motion.Tests         pass     2s
+dotnet-SA.ReactionControl.Tests pass     2s
+bridge-pack                    pass     2s
+humanoid-pack                  pass     1s
+bridge-artifact-consistent     pass     0s
+unity-start                    pass     0s
+unity-compile                  pass   307s
+unity-SA.Tests                 pass     1s
+unity-SA.Motion.Unity.Tests    pass     1s
+unity-SA.Reactions.Tests       pass     1s
+reactions-demo                 pass    35s
+failures: 0 (logs and report.json in artifacts/verify)
 ```
 
-Initialize an existing clone, or check out the versions pinned by this repository:
+That is 290 .NET tests (Motion 146, Humanoid 57, ReactionControl 79, Harness 8), three Unity suites, and 7 of 7 demo telemetry checks (`knockdown puts the pelvis on the floor`: pass). `python3 eng/check_source_rules.py` prints `source rules: ok`.
 
-```sh
-git submodule update --init --recursive
-```
+## Licence map
 
-Commit code changes inside the relevant submodule first, then commit its updated pointer in this repository. Each submodule retains its own build instructions, agent instructions, dependencies, and licence.
+`src/SA.Motion`, `src/SA.Humanoid`, and the five Unity packages are MIT (see `LICENSE`). `src/SA.ReactionControl` and `tests/SA.ReactionControl.Tests` are GPL-3.0-only, translated from Delirium Physics rev `8e4ad4e` under Gate L; any build containing them stays private, with no registry, public repo, or binary release (see `docs/provenance.md`). No GTA files, game values, or unlock bypasses anywhere.
 
-## Local working folders
+## Not built yet
 
-`worktrees/` contains preserved local working folders when present. `.local/` holds the local migration inventory and backups. Both are ignored and are excluded from commits and GitHub pushes. Uncommitted changes inside any repository or worktree remain local.
-
-Compatibility links at the previous folder paths keep existing Unity project references working. The actual repositories and retained working folders live inside this workspace.
-
-## Export code for AI conversations
-
-Run `gc` in this workspace. Saved preferences select C# source plus Unity Runtime/Editor code across the submodules and save Markdown parts of at most 50,000 bytes. Use `gc sa-inbetween/src` to narrow the selection. See [context export](docs/context-export.md).
-
-## Motion generation model
-
-SA Inbetween uses `mmm_v6_soma_fp32.onnx` (757,864,273 bytes). Its filename, SHA-256, and upstream source are recorded in [models/manifest.json](models/manifest.json). See [models/README.md](models/README.md) for the runtime layout. The model binary is supplied separately from this source repository.
-
-## Publish this workspace
-
-```sh
-./scripts/publish.sh
-```
-
-This uses the GitHub CLI to create `IAFahim/sa` as a private repository if needed and push `main`. It publishes the workspace files and submodule pointers. It does not commit or push changes inside the submodules or local worktrees.
+From `docs/work-packets.md`: R9 (assemble and tune one controller from the merged areas), then a GPL adapter package feeding it from `RoleBody` snapshots; recovery animation content (X2, so get-up returns "no suitable clip"); public IL2CPP/platform claims (X3); any release of `SA.ReactionControl` (X4, needs legal advice). From `docs/demo.md`: the demo is physical animation, not a balance controller; limp joints are ball-and-socket; recovery is a reset; single character, no crowd figures.
