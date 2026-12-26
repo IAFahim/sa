@@ -34,8 +34,11 @@ namespace SA.Tl
     [TlClip("SA/Play Clip")]
     public struct PlayClip
     {
+        [System.ComponentModel.Description("Choose an animation from this character's Rig Authoring > Animation packs.")]
         public AnimationClipRef Clip;
+        [System.ComponentModel.Description("Transition time in seconds. 0 switches immediately.")]
         public float BlendSeconds;
+        [System.ComponentModel.Description("Use the animation's Loop Time, loop continuously or hold the final pose.")]
         public ClipEnd End;
     }
 

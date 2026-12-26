@@ -3,6 +3,14 @@ SA Timeline Clips
 
 For an ordinary scene Animator, install [SA Animator Timeline](../com.sa.unity.animator/README.md) and use **Tools > SA > Set Up Animator Timeline**. For the same **SA/Play Clip** and **SA/Scrub Clip** entries on a scene Animator, install [SA Tl Animator](../com.sa.unity.tl.animator/README.md). For baked ECS rigs install com.sa.motion.unity and com.sa.unity explicitly alongside this package. The SA runtime package activates the ECS systems and baker.
 
+## Install
+
+Follow the [Unity 7 URP install and first animation walkthrough](https://github.com/IAFahim/sa/blob/main/README.md#install). Add `com.tl.unity`, `com.sa.motion.unity`, `com.sa.unity` and finally `com.sa.unity.tl`. Use the same SA revision for all three SA packages. The Git example uses Tl `0.4.0-preview.1` at `4a941af2`. Both this revision and the manifest's `0.3.0-preview.2` predate support for field defaults and tooltips. On these revisions set **Weight** to **1** yourself on **Play Layer** and **Scrub Clip**.
+
+The optional **Clip Switcher** sample needs `com.humanoid.clips` for its mannequin and animations. With that package available, import **Clip Switcher** from **Package Manager > SA Timeline Clips > Samples**, choose **Tools > SA > Build Clip Switcher** and press Play. [Sample instructions](Samples~/ClipSwitcher/README.md)
+
+## Play Clip
+
 Play SA animation clips from a Tl timeline. In the Timeline window, add an **SA/Play Clip** clip and drag an animation clip onto its **Clip** field. When the timeline reaches the clip's start, the character switches to that animation.
 
 | Field | What it does |

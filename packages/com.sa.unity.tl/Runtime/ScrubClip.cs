@@ -16,14 +16,24 @@ namespace SA.Tl
     [TlClip("SA/Scrub Clip")]
     public struct ScrubClip
     {
+        [System.ComponentModel.Description("Choose an animation from this character's Rig Authoring > Animation packs.")]
         public AnimationClipRef Clip;
+        [System.ComponentModel.Description("Animation layer from 0 to 7. Layer 0 is the base.")]
         public byte Layer;
+        [System.ComponentModel.Description("Choose how this layer combines with the pose below it.")]
         public BlendModeType BlendMode;
+        [System.ComponentModel.Description("Animation phase at the start, from 0 to 1.")]
         public float StartPhase;
+        [System.ComponentModel.Description("Animation phase at the end, from 0 to 1. Two zero phases play the full animation.")]
         public float EndPhase;
+        [System.ComponentModel.Description("Influence from 0 to 1. Set 1 for full effect or 0 to hide this animation.")]
+        [System.ComponentModel.DefaultValue(1f)]
         public float Weight;
+        [System.ComponentModel.Description("Weight multiplier from 0 to 1 over the duration of this clip.")]
         public TlCurve WeightCurve;
+        [System.ComponentModel.Description("Multiply Weight by the Weight Curve. A flat zero curve hides the animation.")]
         public bool UseWeightCurve;
+        [System.ComponentModel.Description("Hold the sampled pose while editing or scrubbing.")]
         public bool FreezeInEditAndScrub;
     }
 

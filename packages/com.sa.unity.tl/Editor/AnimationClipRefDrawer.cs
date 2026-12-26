@@ -10,7 +10,7 @@ namespace SA.Tl.Editor
         internal const string MissingClip = "This character cannot play this clip yet. Add it to Rig Authoring > Animation packs.";
 
         public override float GetPropertyHeight(SerializedProperty property, GUIContent label) =>
-            EditorGUIUtility.singleLineHeight * (Unavailable(property, AnimationClipRefs.ClipOf(Read(property))) ? 4 : 1);
+            EditorGUIUtility.singleLineHeight * (Hint(property, AnimationClipRefs.ClipOf(Read(property))) != null ? 4 : 1);
 
         public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
         {
@@ -27,11 +27,31 @@ namespace SA.Tl.Editor
                 Write(property, AnimationClipRefs.Of(picked));
             }
             EditorGUI.EndProperty();
-            if (position.height > field.height && Unavailable(property, picked))
+            if (position.height > field.height)
             {
-                var help = new Rect(position.x, field.yMax + 2f, position.width, position.height - field.height - 2f);
-                EditorGUI.HelpBox(help, MissingClip, MessageType.Warning);
+                var hint = Hint(property, picked);
+                if (hint != null)
+                {
+                    var help = new Rect(position.x, field.yMax + 2f, position.width, position.height - field.height - 2f);
+                    EditorGUI.HelpBox(help, hint, MessageType.Warning);
+                }
             }
+        }
+
+        static string Hint(SerializedProperty property, AnimationClip clip)
+        {
+            if (clip == null)
+                return "Pick an animation from Rig Authoring > Animation packs to play this clip.";
+            if (Unavailable(property, clip))
+                return MissingClip;
+            var layer = Sibling(property, nameof(LayeredClip.Layer));
+            if (layer != null && layer.intValue >= SA.Animation.LayerArbitration.LayerCount)
+                return "Set Layer to a number from 0 to 7 so the character can play this animation.";
+            var weight = Sibling(property, nameof(LayeredClip.Weight));
+            var parameter = Sibling(property, "Weight_Param");
+            if (weight != null && weight.floatValue <= 0f && (parameter == null || string.IsNullOrEmpty(parameter.stringValue)))
+                return "Weight hides this animation. Set Weight to 1 to see it at full strength.";
+            return null;
         }
 
         static bool Unavailable(SerializedProperty property, AnimationClip clip)

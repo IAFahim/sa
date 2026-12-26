@@ -2,6 +2,35 @@
 
 SA provides engine-independent .NET libraries for character animation, motion, physical reactions and motion generation. Unity adapters handle authoring, conversion, scheduling and rendering. One [IAFahim/sa](https://github.com/IAFahim/sa) checkout contains both hosts, the tools and their tests. Studio uses `libs/sa`.
 
+## Install
+
+Start with an empty **Unity 7000.0.0b2 Universal 3D (URP)** project and Git on your PATH. For the first animation, bring a skinned character with a valid Avatar and two compatible animations such as idle and walk. You can use your own animated FBX.
+
+Close Unity. Paste these entries **inside the existing `dependencies` object** in the project's `Packages/manifest.json`. Keep the URP entries and put a comma between groups. Unity needs a direct URL for each Git package. Reopen the project and let Unity finish importing and compiling the Timeline menus.
+
+```json
+  "com.tl.unity": "https://github.com/IAFahim/tl.git?path=/unity/com.tl.unity#4a941af2f6945199c00b9a1d1cd52fcecee83600",
+  "com.sa.motion.unity": "https://github.com/IAFahim/sa.git?path=/packages/com.sa.motion.unity#9bc978d2c8b86c4531537668d64dfa02b47972c4",
+  "com.sa.unity": "https://github.com/IAFahim/sa.git?path=/packages/com.sa.unity#9bc978d2c8b86c4531537668d64dfa02b47972c4",
+  "com.sa.unity.tl": "https://github.com/IAFahim/sa.git?path=/packages/com.sa.unity.tl#9bc978d2c8b86c4531537668d64dfa02b47972c4"
+```
+
+For **animation without Tl**, keep just `com.sa.motion.unity` and `com.sa.unity`. These install the motion libraries and ECS character tools. Set **Start animation** on **Rig Authoring** and play the character in a SubScene.
+
+To use **Window > Package Manager > + > Install package from git URL** instead, paste one URL above at a time, without quotes. Wait for each install to finish. For Timeline, add **com.tl.unity**, **com.sa.motion.unity**, **com.sa.unity**, then **com.sa.unity.tl**. For basic playback, add **com.sa.motion.unity** then **com.sa.unity**. The example pins SA `9bc978d2` and Tl `4a941af2`. Keep all SA URLs on one revision when updating.
+
+### Play your first animation
+
+1. Save the main scene. In the Hierarchy, right-click and choose **New Sub Scene > Empty Scene**. Keep the camera and light in the main scene. Drag your character into the open SubScene. Position the camera so you can see the character in the Game view.
+2. Select the character root in the Hierarchy and choose **Tools > SA > Set Up Character**. In **Rig Authoring**, check **Resolved animations**. If the walk is missing, drag its model or folder into **Animation packs**. Choose idle for **Start animation**.
+3. Add **Playable Director** to the same GameObject as **Rig Authoring**. Choose **Assets > Create > Tl > Timeline**, save the asset under Assets and drag it into **Playable**. Enable **Play On Awake**.
+4. Select the character and open **Window > Sequencing > Timeline**. Choose **+ > SA > Play Clip**. Right-click the new track at one second and choose **Add Tl Clip**. Select the block, drag the walk animation from the expanded model in the Project window onto **Clip**, and set **End** to **Loop**.
+5. Save the SubScene and main scene. Close the SubScene for baking, leave the main scene open and press **Play**. Once the character loads, it should idle for a second and then walk in place. If it stays idle, check the clip's Inspector for a missing animation and confirm both components share the same GameObject.
+
+See [SA Timeline Clips](packages/com.sa.unity.tl/README.md) for blending and the optional Clip Switcher sample.
+
+## Projects
+
 Start with the [workspace guide](docs/sa-workspace.md) for cloning, local Unity installation and verification.
 
 | Task | Portable projects | Unity integration |
