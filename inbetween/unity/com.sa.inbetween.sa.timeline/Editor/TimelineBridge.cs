@@ -25,7 +25,6 @@ namespace SA.Inbetween.Timeline.Editor
         public float Degrees;
     }
 
-    /// <summary>A bridge being generated. Finishes on its own; poll <see cref="Done"/> or listen to <see cref="TimelineBridge.Finished"/>.</summary>
     public sealed class BridgeJob
     {
         public TimelineAsset Timeline;
@@ -40,11 +39,6 @@ namespace SA.Inbetween.Timeline.Editor
         public BridgePlacement Placement;
     }
 
-    /// <summary>
-    /// Bridges two clips on an ordinary Animation Track. The bridge is the recipe's exported .anim on a normal
-    /// AnimationPlayableAsset clip; the link back to its recipe is the file itself (<c>X.anim</c> or
-    /// <c>X_Humanoid.anim</c> next to <c>X.asset</c>), so the timeline holds no custom types.
-    /// </summary>
     [global::Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class TimelineBridge
     {
@@ -58,11 +52,9 @@ namespace SA.Inbetween.Timeline.Editor
 
         public static IReadOnlyList<BridgeJob> Pending => Jobs;
 
-        // ---------- neighbours ----------
 
         public static IEnumerable<TimelineClip> Ordered(TrackAsset track) => track.GetClips().OrderBy(c => c.start).ThenBy(c => c.end);
 
-        /// <summary>The clip that follows <paramref name="clip"/> on its track (next start), skipping <paramref name="skip"/>.</summary>
         public static TimelineClip Next(TimelineClip clip, TimelineClip skip = null)
         {
             var track = clip?.GetParentTrack();
@@ -70,7 +62,6 @@ namespace SA.Inbetween.Timeline.Editor
             return Ordered(track).FirstOrDefault(c => c != clip && c != skip && (c.start > clip.start + BridgePlan.Epsilon || (Math.Abs(c.start - clip.start) <= BridgePlan.Epsilon && c.end > clip.end)));
         }
 
-        /// <summary>The clip that ends last before <paramref name="clip"/> starts, skipping <paramref name="skip"/>.</summary>
         public static TimelineClip Previous(TimelineClip clip, TimelineClip skip = null)
         {
             var track = clip?.GetParentTrack();
@@ -94,9 +85,7 @@ namespace SA.Inbetween.Timeline.Editor
 
         public static AnimationClip ClipOf(TimelineClip clip) => (clip?.asset as AnimationPlayableAsset)?.clip;
 
-        // ---------- character ----------
 
-        /// <summary>The bound object of the track (an Animator or its GameObject), or null.</summary>
         public static Animator BoundAnimator(PlayableDirector director, TrackAsset track)
         {
             if (director == null || track == null) return null;
@@ -106,7 +95,6 @@ namespace SA.Inbetween.Timeline.Editor
             return null;
         }
 
-        /// <summary>The model or prefab asset a scene character comes from: its prefab source, else the model file its avatar was made in.</summary>
         public static GameObject CharacterAsset(GameObject sceneCharacter)
         {
             if (sceneCharacter == null) return null;
@@ -129,9 +117,7 @@ namespace SA.Inbetween.Timeline.Editor
             return animator != null && animator.avatar != null && animator.avatar.isHuman;
         }
 
-        // ---------- recipe ----------
 
-        /// <summary>Source frame at the end of A: End when A plays to the last frame of its clip, else the exact time.</summary>
         public static ClipFrame EndOf(TimelineClip a, GameObject character)
         {
             var clip = ClipOf(a);
@@ -143,7 +129,6 @@ namespace SA.Inbetween.Timeline.Editor
             return UnityFrame(clip, character, anchor == BridgeAnchor.End ? FrameWhere.End : FrameWhere.Time, local);
         }
 
-        /// <summary>Source frame at the start of B: Start when B starts at its clip's first frame, else the exact time.</summary>
         public static ClipFrame StartOf(TimelineClip b, GameObject character)
         {
             var clip = ClipOf(b);
@@ -168,7 +153,6 @@ namespace SA.Inbetween.Timeline.Editor
             };
         }
 
-        /// <summary>Points a recipe at A's end and B's start. Returns true when anything changed.</summary>
         public static bool Configure(InbetweenRecipe recipe, TimelineClip a, TimelineClip b, GameObject character, double duration)
         {
             var before = JsonUtility.ToJson(recipe);
@@ -197,11 +181,9 @@ namespace SA.Inbetween.Timeline.Editor
 
         public static string RecipeName(TimelineClip a, TimelineClip b) => "Bridge_" + SafeName(ClipOf(a)?.name ?? a.displayName) + "_to_" + SafeName(ClipOf(b)?.name ?? b.displayName);
 
-        /// <summary>The .anim the Timeline clip plays: the Humanoid export for Humanoid characters, the Generic one otherwise.</summary>
         public static string BridgeClipPath(InbetweenRecipe recipe) =>
             IsHumanoid(SaClipExport.CharacterFor(recipe)) ? SaClipHumanoidExport.ExportPath(recipe) : SaClipExport.ExportPath(recipe);
 
-        /// <summary>The recipe behind a bridge clip, found from the clip's file name (<c>X.anim</c>/<c>X_Humanoid.anim</c> next to <c>X.asset</c>).</summary>
         public static InbetweenRecipe RecipeOf(TimelineClip bridge)
         {
             var clip = ClipOf(bridge);
@@ -223,9 +205,7 @@ namespace SA.Inbetween.Timeline.Editor
 
         public static bool IsBridge(TimelineClip clip) => RecipeOf(clip) != null;
 
-        // ---------- actions ----------
 
-        /// <summary>Makes a recipe for A to B, generates it, then places the bridge on the track (asynchronously).</summary>
         public static BridgeJob Add(PlayableDirector director, TimelineClip a, TimelineClip b, out string error)
         {
             error = NeighbourProblem(a, b);
@@ -247,7 +227,6 @@ namespace SA.Inbetween.Timeline.Editor
             return Begin(new BridgeJob { Timeline = timeline, Track = track, A = a, B = b, Recipe = recipe, Director = director }, out error);
         }
 
-        /// <summary>Re-reads the bridge's neighbours (A = clip ending before it, B = clip after it), regenerates if anything changed, and re-places the same Timeline clip.</summary>
         public static BridgeJob Regenerate(PlayableDirector director, TimelineClip bridge, out string error)
         {
             error = "";
@@ -260,7 +239,6 @@ namespace SA.Inbetween.Timeline.Editor
             var character = CharacterAsset(BoundAnimator(director, track)?.gameObject) ?? SaClipExport.CharacterFor(recipe);
             if (character == null) { error = "Bind the track to a character first."; return null; }
 
-            // The designer sets the length by moving B: the room for the bridge is from A's end to B's start.
             var room = Math.Max(0, b.start - a.end);
             var duration = room > BridgePlan.Epsilon ? BridgePlan.DurationFor(room) : bridge.duration > BridgePlan.Epsilon ? BridgePlan.DurationFor(bridge.duration) : BridgePlan.DefaultSeconds;
             Undo.RecordObject(recipe, "Regenerate bridge");
@@ -307,7 +285,6 @@ namespace SA.Inbetween.Timeline.Editor
             }
         }
 
-        /// <summary>Puts the generated clip on the track between A and B, ripples B and later clips, and matches root offsets. One Undo step.</summary>
         internal static bool Complete(BridgeJob job, out string error)
         {
             error = "";
@@ -354,7 +331,6 @@ namespace SA.Inbetween.Timeline.Editor
             var asset = (AnimationPlayableAsset)bridge.asset;
             asset.clip = clip;
             asset.loop = AnimationPlayableAsset.LoopMode.Off;
-            // The exported Humanoid clip has no IK goal curves; foot IK would pull the feet to empty goals and fold the legs.
             asset.applyFootIK = false;
             asset.ResetOffsets();
             bridge.start = placement.Start;
@@ -378,13 +354,7 @@ namespace SA.Inbetween.Timeline.Editor
             return true;
         }
 
-        // ---------- root matching ----------
 
-        /// <summary>
-        /// Moves the bridge so its hips start where A's hips end, then moves B (and every later clip by the same amount) so B's hips
-        /// start where the bridge's end. Position XYZ and yaw only; the same matrix math as Timeline's Match Offsets, but matched on the
-        /// hips on a hidden copy of the bound character, so the scene is never evaluated or dirtied.
-        /// </summary>
         public static bool MatchOffsets(BridgeJob job, out string note)
         {
             note = "";
@@ -475,7 +445,6 @@ namespace SA.Inbetween.Timeline.Editor
             return seams;
         }
 
-        /// <summary>World rigid delta (yaw + translation) that takes <paramref name="from"/> onto <paramref name="to"/>.</summary>
         public static Matrix4x4 Delta(Pose to, Pose from)
         {
             var twist = to.rotation * Quaternion.Inverse(from.rotation);
@@ -495,7 +464,6 @@ namespace SA.Inbetween.Timeline.Editor
             asset.rotation = next.rotation;
         }
 
-        /// <summary>A hidden copy of the bound character driven by its own director in a preview scene.</summary>
         sealed class TrackProbe : IDisposable
         {
             readonly Scene scene;
@@ -507,7 +475,6 @@ namespace SA.Inbetween.Timeline.Editor
             readonly AnimationTrack track;
             readonly bool sceneOffsets;
 
-            /// <summary>What Timeline puts in front of a clip's offsets: the track offset, or nothing in scene-offset mode (the copy sits at the origin).</summary>
             public Matrix4x4 TrackMatrix => sceneOffsets ? Matrix4x4.identity : Matrix4x4.TRS(track.position, track.rotation, Vector3.one);
 
             public TrackProbe(TimelineAsset timeline, AnimationTrack track, Animator bound)
@@ -522,7 +489,6 @@ namespace SA.Inbetween.Timeline.Editor
                 copy.transform.localRotation = Quaternion.identity;
                 foreach (var other in copy.GetComponentsInChildren<PlayableDirector>(true)) Object.DestroyImmediate(other);
                 var animator = copy.GetComponent<Animator>();
-                // Nothing renders the copy, and a culled Animator skips writing transforms for root-motion clips.
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
                 sceneOffsets = track.trackOffset == TrackOffset.ApplySceneOffsets || (track.trackOffset == TrackOffset.Auto && animator.runtimeAnimatorController != null);
                 hips = HipsOf(animator);

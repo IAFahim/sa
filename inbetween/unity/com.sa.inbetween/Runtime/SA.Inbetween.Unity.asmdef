@@ -1,9 +1,14 @@
 {
   "name": "SA.Inbetween.Unity",
   "rootNamespace": "SA.Inbetween.Unity",
-  "references": [],
+  "references": [
+    "SA.Inbetween.Soma",
+    "SA.Inbetween.Contract",
+    "SA.Inbetween.Engine",
+    "SA.Inbetween.Generators"
+  ],
   "overrideReferences": true,
-  "precompiledReferences": ["SA.Inbetween.Soma.dll", "SA.Inbetween.Contract.dll", "SA.Inbetween.Engine.dll", "SA.Inbetween.Generators.dll"],
+  "precompiledReferences": [],
   "autoReferenced": true,
   "noEngineReferences": false
 }

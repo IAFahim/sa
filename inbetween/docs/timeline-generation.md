@@ -258,7 +258,7 @@ for more timelines. From C#: `GenBake.Start(timeline, director, out error)`, the
 
 ## With tl installed (optional)
 
-tl.unity is installed by git URL, `https://github.com/IAFahim/tl.unity.git?path=/com.tl.unity#main` (newest Unity 7, URP; see its
+tl.unity is installed by git URL, `https://github.com/IAFahim/sa.git?path=/tl/unity/com.tl.unity#main` (newest Unity 7, URP; see its
 `docs/USING-ECS.md`). This package does not depend on it. When it is present, `versionDefines` turns on `SA_TL` and
 `SA.Inbetween.Timeline.TlGlue` compiles; it implements `IGenTimelineEnd` from tl's `TlTimelineSettings` marker:
 
@@ -269,3 +269,17 @@ tl.unity is installed by git URL, `https://github.com/IAFahim/tl.unity.git?path=
 | Next | after a bake that succeeds, the timeline in **Play next** is baked too (each timeline once per chain) |
 
 Any other provider can implement `IGenTimelineEnd` the same way; the first one that answers wins.
+
+## Animation track bridge placement
+
+The bridge uses a standard AnimationPlayableAsset. The importer pairs `X.asset` with
+`X.anim` or `X_Humanoid.anim` in the same folder. Moving B changes the requested gap.
+The planner clamps a positive gap to the generation limits and uses the default for touching
+or overlapping clips. The generator rounds to tokens, so placement uses the returned clip length.
+B and later clips move together by the difference. Source times account for clip-in, speed and
+looping, with a half-frame tolerance at either end.
+
+For root matching the editor uses a separate director on a hidden preview copy, with animation
+culling disabled. It aligns hip position and yaw at both seams, applying the second shift to
+later clips too. The Humanoid export has no IK goal curves, so enabling foot IK on that bridge
+would pull the legs toward empty goals. Placement and matching share one Undo step.

@@ -7,16 +7,15 @@
         "SA.Inbetween.Clips",
         "SA.Inbetween.Clips.Editor",
         "Unity.Timeline",
-        "Unity.Timeline.Editor"
+        "Unity.Timeline.Editor",
+        "SA.Motion",
+        "SA.Animation",
+        "SA.Animation.Content"
     ],
     "includePlatforms": [
         "Editor"
     ],
     "overrideReferences": true,
-    "precompiledReferences": [
-        "SA.Motion.dll",
-        "SA.Animation.dll",
-        "SA.Animation.Content.dll"
-    ],
+    "precompiledReferences": [],
     "autoReferenced": true
 }

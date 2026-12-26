@@ -66,7 +66,6 @@ namespace SA.Inbetween.Timeline.Tests
         [Test]
         public void Generated_length_not_the_asked_length_decides_placement()
         {
-            // The generator rounds to whole tokens; the clip it returns is what goes on the track.
             var p = BridgePlan.Place(2.0, 3.0, 1.0333333);
             Assert.That(p.End, Is.EqualTo(3.0333333).Within(1e-9));
             Assert.That(p.Shift, Is.EqualTo(0.0333333).Within(1e-9));

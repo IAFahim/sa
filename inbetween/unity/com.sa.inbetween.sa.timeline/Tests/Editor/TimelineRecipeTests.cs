@@ -103,7 +103,7 @@ namespace SA.Inbetween.Timeline.Tests
         {
             var a = Add(jump, 0.0);
             a.clipIn = 0.25;
-            a.duration = 1.0; // A plays 0.25..1.25 of its clip
+            a.duration = 1.0;
             var b = Add(idle, 1.75);
             b.clipIn = 0.5;
             var recipe = ScriptableObject.CreateInstance<InbetweenRecipe>();

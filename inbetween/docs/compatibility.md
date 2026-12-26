@@ -3,6 +3,10 @@
 What SA Inbetween 0.10.0 was built and tested with. "Tested" means a run with its counts recorded in
 `docs/playtest.md` or `docs/reports/`; anything else is marked.
 
+## Unified checkout
+
+Use [the integrated install paths](install.md) for current development. The table below records the standalone release.
+
 ## Packages that go together
 
 | Package | Version | Git ref in `Packages/manifest.json` |

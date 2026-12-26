@@ -38,7 +38,7 @@ Write down anything that is unclear, not only what fails.
 
 ## C. Report
 
-Open a [bug report](https://github.com/IAFahim/sa-inbetween/issues/new?template=bug-report.md) (even when all
+Open a [bug report](https://github.com/IAFahim/sa/issues/new) (even when all
 passed; title it `[playtest] Windows result`) with:
 
 - `windows-smoke-report.txt` from part A,

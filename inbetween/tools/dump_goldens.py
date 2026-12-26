@@ -1,11 +1,3 @@
-# Golden vectors for the MotionBricks SOMA engine logic (docs/engine/spec.md).
-#
-# Run ONLY with the motionbricks venv python, from anywhere:
-#   ~/GitHub/motionbricks/.venv/bin/python tools/dump_goldens.py [--out DIR]
-# It runs the OFFICIAL engine (TensorRT FP32, batch 1, no CUDA graph) on 12 seeded
-# synthetic requests, step by step in the exact order of model/engine.py:114-135,
-# dumps every intermediate, then checks tools/engine_reference.py (the spec in NumPy)
-# against those dumps. Output is evaluation-only, NVIDIA-derived data: never ship it.
 from __future__ import annotations
 
 import argparse
@@ -30,17 +22,13 @@ from motionbricks.utils.space_conversion_utils import FacingDirectionType, Space
 
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
-import engine_reference as ref  # noqa: E402
+import engine_reference as ref
 
 WORKTREE = TOOLS.parent
 DEFAULT_OUT = WORKTREE / "testdata" / "eval-only" / "goldens"
 CACHE_DIR = WORKTREE / ".trt-cache"
 DEG = np.pi / 180.0
 
-# Requests: seed, target pose count, allowed token counts (None = default 8..14),
-# heading_alignment, correct_generated_diff, model_to_runtime ("mujoco" | "identity"),
-# chain_from (request index whose final last 4 frames become the context), ik (bool),
-# turn (target yaw change, deg), distance (m).
 REQUESTS = [
     dict(seed=100, targets=4, tokens=None, heading=(1.0, 0.0), correct=True, m2r="mujoco", chain=None, ik=False, turn=0, dist=2.0),
     dict(seed=101, targets=1, tokens=(6,), heading=(1.0, 0.0), correct=True, m2r="mujoco", chain=None, ik=False, turn=20, dist=0.8),
@@ -57,7 +45,7 @@ REQUESTS = [
 ]
 
 
-def qy(angle):  # rotation about model up (+Y); the SOMA reference pose is Y up
+def qy(angle):
     return np.array([0.0, np.sin(angle / 2), 0.0, np.cos(angle / 2)])
 
 
@@ -71,7 +59,7 @@ def synth_poses(rng, ref_local, n, start_xz, yaw, speed, offs0, offs1, m2r_np):
     about +Y; joint rotations = reference * small offsets; root placed by m2r_np."""
     j = ref_local.shape[0]
     out = np.empty((n, j, 7))
-    facing = PHI0 + yaw  # heading angle, atan2(fwd.x, fwd.z), as spec E2
+    facing = PHI0 + yaw
     fwd = np.array([np.sin(facing), np.cos(facing)])
     for f in range(n):
         t = f / max(n - 1, 1)
@@ -111,7 +99,6 @@ def run_request(engine, skel, req, ctx_local, rng, ref_local):
         last_yaw = yaw0
         last_xz = start + np.array([np.sin(PHI0 + yaw0), np.cos(PHI0 + yaw0)]) * 1.2 * 3 / 30.0
     else:
-        # Chained: ground position and heading of the last context pose, in model space.
         w = ref.forward_kinematics(ctx_local[3:4], PARENTS, ref.tinv(m2r_np))[0]
         last_xz = w[0, [0, 2]]
         last_yaw = ref.heading_from_hips(w[RIGHT_LEG, :3], w[LEFT_LEG, :3]) - PHI0
@@ -133,7 +120,6 @@ def run_request(engine, skel, req, ctx_local, rng, ref_local):
     ctx.update_from_poses(wp_tf(ctx_local), stream=engine.stream)
     tgt.update_from_poses(wp_tf(tgt_local), stream=engine.stream)
 
-    # Same order as MotionBricksEngine.generate_animation (model/engine.py:114-135).
     t0 = time.perf_counter()
     engine._prepare_generation(ctx, tgt, out)
     out.num_frames = 0
@@ -166,7 +152,6 @@ def run_request(engine, skel, req, ctx_local, rng, ref_local):
     d["final_contacts"] = out.foot_contacts.numpy()[:n].copy()
     d["trimmed_pred"] = d["net_pred_global_motions"][0, ref.BOUNDARY:ref.BOUNDARY + n].copy()
 
-    # Cross-check: the public API gives bit-identical results to the stepwise run.
     out2 = engine.create_output(skel)
     engine.generate_animation(ctx, tgt, out2, config=config)
     same = bool(np.array_equal(out2.poses.numpy()[:n], d["final_frames"])
@@ -200,7 +185,7 @@ def run_request(engine, skel, req, ctx_local, rng, ref_local):
 def reference_check(d, meta, skel_np, m2r):
     """Run tools/engine_reference.py on the dumped inputs; return max errors per step."""
     parents, ref_local, model_to_pose, pose_to_model, rl, ll = skel_np
-    f64 = lambda a: np.asarray(a, dtype=np.float64)  # noqa: E731
+    f64 = lambda a: np.asarray(a, dtype=np.float64)
     r = {}
     ctx_tok, _ = ref.pad_token(f64(d["context_local"]))
     tgt_tok, _ = ref.pad_token(f64(d["target_local"]))
@@ -208,7 +193,6 @@ def reference_check(d, meta, skel_np, m2r):
     r2m = ref.tinv(m2r)
     world = np.concatenate([ref.forward_kinematics(ctx_tok, parents, r2m), ref.forward_kinematics(tgt_tok, parents, r2m)])
     r["fk_pos_mm"], r["fk_rot_deg"] = ref.transform_error(world, f64(d["guide_world"]))
-    # Encode from the official guide_world to isolate each step.
     gw = f64(d["guide_world"])
     al = ref.compute_alignment(gw, rl, ll, meta["config"]["heading_alignment"])
     r["alignment_max_abs"] = float(np.abs(al - d["alignment"][0]).max())
@@ -306,7 +290,6 @@ def main():
                 np.save(rdir / f"{k}.npy", v)
             (rdir / "request.json").write_text(json.dumps(meta, indent=1, sort_keys=True) + "\n")
             print(f"req{i:02d}: tokens={meta['token_count']} frames={meta['valid_frames']} api_identical={meta['public_api_identical']} {ms:.1f} ms")
-        # Warm timing of the public API, 50 calls on the last request.
         engine = engines["mujoco"]
         with wp.ScopedStream(engine.stream):
             c, t, o = engine.create_input(skel), engine.create_input(skel), engine.create_output(skel)

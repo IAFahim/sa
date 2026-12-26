@@ -1,9 +1,3 @@
-# Builds a local pose library for Inbetween Studio from the BVH clips shipped with MotionBricks.
-#
-#   ~/GitHub/motionbricks/.venv/bin/python tools/make_pose_library.py --out ~/sa-inbetween-library
-#
-# Each entry is four consecutive poses (30 Hz) so it works as a context or as a target.
-# Output is NVIDIA-derived sample data: keep it local, do not commit it.
 from __future__ import annotations
 
 import argparse
