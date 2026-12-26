@@ -2,6 +2,8 @@
   "format": "source",
   "assemblies": {
     "SA.Humanoid": "3e39c6905b426efdf6723a4c278f359a68fa4298ccaafd18120f500588e80f22",
-    "SA.Balance": "136acc6f754a1470d2bfcc535cbdd5ab85bad84bc9a9e7110e25024aa4d5c454"
+    "SA.Balance": "136acc6f754a1470d2bfcc535cbdd5ab85bad84bc9a9e7110e25024aa4d5c454",
+    "SA.Balance.Abstractions": "1c330500938227a1adbe176d5a93655eb4ed975dc31b1c19b3eaebf39c8df7be",
+    "SA.Balance.Arms": "673c9eeb25331b3276021b31f91769cb6563347df00b24c2ec76a2117fd96a02"
   }
 }

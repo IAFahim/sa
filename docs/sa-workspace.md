@@ -10,15 +10,33 @@ scripts/verify-sa.sh --no-unity
 
 Use Bash, Python 3 and the .NET 10 SDKs selected by [global.json](../global.json) and [inbetween/global.json](../inbetween/global.json). SDK 10.0.404 satisfies both. Run commands from the indicated module so the CLI selects the correct test runner.
 
-| Module | Portable code and tools | Unity packages |
+| Module | Portable solution | Standalone use |
 | --- | --- | --- |
-| Motion, animation, humanoids and shape | `src/`, `tools/`, `tests/`, `SA.Motion.sln` | `packages/com.sa.motion.unity` |
-| ECS playback and skinning | Uses the motion bridge | `packages/com.sa.unity` |
-| Optional features | Balance and reaction control under `src/` | `packages/com.sa.unity.ik`, `packages/com.sa.unity.reactions`, `packages/com.sa.unity.layers`, `packages/com.sa.unity.tl` |
-| Standalone Inbetween and CLI | `inbetween/src/`, `inbetween/apps/`, `inbetween/SA.Inbetween.sln` | `inbetween/unity/com.sa.inbetween` |
-| Optional generated clip playback and Timeline | `tools/SA.Soma.Bake` converts `.saib` to `.saclip` | `inbetween/unity/com.sa.inbetween.sa`, `inbetween/unity/com.sa.inbetween.sa.timeline` |
+| Motion and animation | `SA.Motion.sln`, projects in `src/`, tests in `tests/` | Reference a library project or run the tools in `tools/` |
+| Inbetween | `inbetween/SA.Inbetween.sln`, projects in `inbetween/src/`, tests in `inbetween/tests/` | Generate a `.saib` with `inbetween/apps/SA.Inbetween.Cli` |
 
-For .NET, reference the required `.csproj` directly. Keep Unity references in the host packages. Inbetween runs independently through `.saib` generation. The [model and its notices](../models/README.md) are separate from the source checkout.
+For .NET, reference the required `.csproj` directly. Inbetween generation needs the [model](../models/README.md). To convert a generated clip for playback, run this from the repository root with your own input and output paths.
+
+```sh
+dotnet run --project tools/SA.Soma.Bake -- families/humanoid-v1.safamily walk.saib walk.saclip
+```
+
+## Unity packages
+
+The first six directories are under `packages/`. The last four are under `inbetween/unity/`. Each directory matches its package ID.
+
+| Package | Role |
+| --- | --- |
+| `com.sa.motion.unity` | Unity conversions and five portable assemblies covering motion, animation, content, shape and SOMA retargeting |
+| `com.sa.unity` | ECS character authoring, playback, blending and CPU/GPU skinning |
+| `com.sa.unity.ik` | Look-at and two-bone IK |
+| `com.sa.unity.reactions` | Ragdolls and hits, plus portable humanoid mapping, balance, controller contracts and arm assistance |
+| `com.sa.unity.tl` | SA clip playback on Tl (`com.tl.unity`) |
+| `com.sa.unity.layers` | Layered locomotion, motion matching and warping |
+| `com.sa.inbetween` | Standalone Unity adapters and portable Contract, Engine, Generators and Soma assemblies |
+| `com.sa.inbetween.sa` | Import and play baked `.saclip` files with SA Animation |
+| `com.sa.inbetween.sa.timeline` | Author and bake generated sequences in Unity Timeline |
+| `com.sa.inbetween.install` | Install published tools and packages from a release |
 
 ## Install local Unity packages
 
@@ -31,14 +49,18 @@ With Unity closed, point your project's `Packages/manifest.json` dependencies at
 }
 ```
 
-Add each optional package and its SA dependencies from the same checkout. Check `package.json` for the Unity dependencies. For clip authoring include FBX Exporter and for Timeline include Unity Timeline. The standalone Inbetween core package needs `inbetween/build/pack-unity.sh` before import to build its plugin DLLs. The release installer (`com.sa.inbetween.install`) targets published tools and can rewrite the manifest. Use the local paths above for source development. See the [Inbetween guide](../inbetween/README.md) for tools and project settings.
+For optional packages, include their SA dependencies from the same checkout. Check each `package.json` for external dependencies. For example, the generated clip importer uses the two packages above plus `file:../../sa/inbetween/unity/com.sa.inbetween.sa`. Standalone generation uses `file:../../sa/inbetween/unity/com.sa.inbetween`. See the [Inbetween guide](../inbetween/README.md) for tools, model and project settings. The release installer can rewrite the manifest, so omit it for local development.
+
+Unity compiles the checked-in source mirrors. A fresh checkout is ready for import. Add explicit asmdef references for the portable APIs you call. For example, `SA.Soma` retargets clips and `SA.Inbetween.Soma` provides Inbetween's rig data. The reactions package exposes `SA.Balance.Abstractions` for the controller contract and `SA.Balance.Arms` for the optional implementation. The [GPL controller](provenance.md) stays outside both package trees.
 
 ## Verify and update
 
-`scripts/verify-sa.sh --no-unity` runs [Motion verification](../eng/verify.sh) and [Inbetween verification](../scripts/verify-inbetween.sh), including both benchmark builds, formatting and all four Inbetween test projects. Each module reports its own results. Motion logs go to `artifacts/verify/`. Private evaluation data controls the availability of corpus tests.
+From the checkout root, run `tools/sync-unity.sh --check` to verify both sets of source mirrors. After portable edits run `tools/sync-unity.sh` and repeat the check. Commit the generated sources, assembly definitions, manifests and metadata with the originals.
 
-For the existing Unity checks use `SA_PROJECT=/absolute/path/to/project scripts/verify-sa.sh` with a configured test project. This packs the bridge assemblies and runs the [configured assemblies](../eng/unity-test-assemblies.txt) through the shared Editor. `--demo` adds the Reactions demo. Run optional package tests separately with the package in manifest `testables` and the matching assembly, for example `SA_PROJECT=/absolute/path/to/project eng/unity.sh test SA.Inbetween.Clips.Tests`.
+Run `eng/verify.sh --no-unity` for Motion or `scripts/verify-inbetween.sh` for Inbetween. `scripts/verify-sa.sh --no-unity` runs both. Motion logs go to `artifacts/verify/`. Some tests need private evaluation data.
 
-For an [older workspace](legacy-workspace.md), save local edits in each checkout and clone to a fresh sibling directory. Keep the original worktrees, ignored models and `.local/` data. Back up the Unity manifest and lock file, replace the old package paths as a group and check the resolved directories after reopening. For later updates, close Unity, check `git status`, save edits, then use `git pull --ff-only` on the tracking branch or switch to a reviewed revision. Rebuild generated plugins and repeat verification.
+For the existing Unity checks use `SA_PROJECT=/absolute/path/to/project scripts/verify-sa.sh` with a configured test project. This checks the source mirrors and runs the [configured assemblies](../eng/unity-test-assemblies.txt) through the shared Editor. `--demo` adds the Reactions demo. Run optional package tests separately with the package in manifest `testables` and the matching assembly, for example `SA_PROJECT=/absolute/path/to/project eng/unity.sh test SA.Inbetween.Clips.Tests`.
+
+For an [older workspace](legacy-workspace.md), save local edits in each checkout and clone to a fresh sibling directory. Keep the original worktrees, ignored models and `.local/` data. Back up the Unity manifest and lock file, replace the old package paths as a group and check the resolved directories after reopening. For later updates, close Unity, check `git status`, save edits, then use `git pull --ff-only` on the tracking branch or switch to a reviewed revision. Repeat the mirror check and verification.
 
 Preserve the [root licence](../LICENSE), [component provenance including GPL-3.0-only reaction control](provenance.md), package notices and Inbetween's [Apache-2.0 licence](../inbetween/LICENSE) and [NOTICE](../inbetween/NOTICE).

@@ -18,7 +18,7 @@ Canonical sources are `packages/com.sa.motion.unity/Samples~/PlayerProof` and `e
 python3 eng/stage_player_probe.py --project /home/i/ruk2
 unity command --project-path /home/i/ruk2 script recompile
 unity command --project-path /home/i/ruk2 script recompile_status
-unity command --project-path /home/i/ruk2 --timeout 600 script eval_file --file /home/i/GitHub/sa-motion/eng/build_player_probe.cs --timeout 600
+unity command --project-path /home/i/ruk2 --timeout 600 script eval_file --file /home/i/GitHub/sa/eng/build_player_probe.cs --timeout 600
 python3 eng/run_player_probe.py
 ```
 

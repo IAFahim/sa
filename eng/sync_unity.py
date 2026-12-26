@@ -13,8 +13,11 @@ assemblies = {
     "SA.Animation": bridge,
     "SA.Animation.Content": bridge,
     "SA.Shape": bridge,
+    "SA.Soma": bridge,
     "SA.Humanoid": reactions,
     "SA.Balance": reactions,
+    "SA.Balance.Abstractions": reactions,
+    "SA.Balance.Arms": reactions,
 }
 fixture = bridge / "Tests/Resources/SA.Motion/PackageSmoke.json"
 

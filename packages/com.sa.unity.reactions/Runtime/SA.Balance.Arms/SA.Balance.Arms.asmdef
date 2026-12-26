@@ -1,0 +1,15 @@
+{
+  "name": "SA.Balance.Arms",
+  "rootNamespace": "SA.Balance.Arms",
+  "references": [
+    "SA.Balance",
+    "SA.Balance.Abstractions",
+    "SA.Humanoid",
+    "SA.Motion"
+  ],
+  "allowUnsafeCode": true,
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "noEngineReferences": true
+}
