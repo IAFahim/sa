@@ -16,7 +16,9 @@ using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Physics;
 using Unity.Transforms;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using Hash128 = Unity.Entities.Hash128;
 using Material = UnityEngine.Material;
@@ -918,18 +920,41 @@ namespace SA.Layers.Tests
             }
         }
 
+        static void WithPreviewRoot(string name, Action<GameObject> verify)
+        {
+            var scene = EditorSceneManager.NewPreviewScene();
+            try
+            {
+                var root = new GameObject(name);
+                SceneManager.MoveGameObjectToScene(root, scene);
+                verify(root);
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(scene);
+            }
+        }
+
+        static Transform AddBone(string name, Transform parent)
+        {
+            var bone = new GameObject(name);
+            SceneManager.MoveGameObjectToScene(bone, parent.gameObject.scene);
+            bone.transform.SetParent(parent);
+            return bone.transform;
+        }
+
         [Test]
         public void LayeredCharacterSetupConfiguresGpuRigAndCollectsDatabaseClips()
         {
-            var go = new GameObject("TestLayeredHero");
-            var hips = new GameObject("Hips").transform;
-            var leftFoot = new GameObject("LeftFoot").transform;
-            var rightFoot = new GameObject("RightFoot").transform;
-            var chest = new GameObject("Chest").transform;
-            hips.SetParent(go.transform);
-            leftFoot.SetParent(hips);
-            rightFoot.SetParent(hips);
-            chest.SetParent(hips);
+            WithPreviewRoot("TestLayeredHero", CheckGpuRigAndDatabaseClips);
+        }
+
+        static void CheckGpuRigAndDatabaseClips(GameObject go)
+        {
+            var hips = AddBone("Hips", go.transform);
+            var leftFoot = AddBone("LeftFoot", hips);
+            var rightFoot = AddBone("RightFoot", hips);
+            AddBone("Chest", hips);
 
             var mesh = new Mesh();
             mesh.vertices = new[] { Vector3.zero, Vector3.right, Vector3.up };
@@ -974,7 +999,6 @@ namespace SA.Layers.Tests
                 UnityEngine.Object.DestroyImmediate(getupClip);
                 UnityEngine.Object.DestroyImmediate(mat);
                 UnityEngine.Object.DestroyImmediate(mesh);
-                UnityEngine.Object.DestroyImmediate(go);
             }
         }
 
@@ -1684,23 +1708,17 @@ namespace SA.Layers.Tests
         [Test]
         public void LayeredCharacterSetupPreservesCpuEngineOnExistingRagdoll()
         {
-            var go = new GameObject("TestRagdollHero");
-            var hips = new GameObject("Hips").transform;
-            hips.SetParent(go.transform);
-            var rig = go.AddComponent<RigAuthoring>();
-            rig.Engine = Engine.Cpu;
-            go.AddComponent<RagdollAuthoring>();
-
-            try
+            WithPreviewRoot("TestRagdollHero", go =>
             {
+                AddBone("Hips", go.transform);
+                var rig = go.AddComponent<RigAuthoring>();
+                rig.Engine = Engine.Cpu;
+                go.AddComponent<RagdollAuthoring>();
+
                 var layered = LayeredCharacterSetup.Configure(go);
                 Assert.That(layered.EnableFootLock, Is.False);
                 Assert.That(go.GetComponent<RigAuthoring>().Engine, Is.EqualTo(Engine.Cpu));
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(go);
-            }
+            });
         }
 
         [Test]
