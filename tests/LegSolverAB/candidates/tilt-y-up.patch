@@ -1,6 +1,6 @@
 --- a/src/SA.Motion/Legs/Fulcrum.cs
 +++ b/src/SA.Motion/Legs/Fulcrum.cs
-@@ -64,7 +64,17 @@
+@@ -69,7 +69,17 @@
          {
              if (normal.X == up.X && normal.Y == up.Y && normal.Z == up.Z)
                  return foot;

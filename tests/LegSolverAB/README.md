@@ -1,6 +1,8 @@
 # Portable leg solver A/B
 
-This experiment for issue #2 changes no shipped source. It builds the same pinned SA.Motion core in a temporary directory five ways: reference, identical control, a per-call slope cache, a Y-up specialization, and five C# operator inlining hints. Each candidate patch is applied **alone**. The checkout, packages, Unity and public API are untouched. A changed core source tree requires explicitly rebasing the experiment.
+This experiment for issue #2 changes no shipped source. It builds the same pinned SA.Motion core in a temporary directory five ways: reference, identical control, a per-call slope cache, a Y-up specialization, and removal of five C# operator inlining hints. Each candidate patch is applied **alone**. The checkout, packages, Unity and public API are untouched. A changed core source tree requires explicitly rebasing the experiment.
+
+The reference now uses SA.Motion tree `2b810147c2b3e389f2e409cc4e16031eb443936c` from `1e19d8a`. Since `d40b10e` already added the five hints tested against tree `8c794ec7f16113524b082f9aa5df10402571a786`, the direction of `five-operators` has reversed. The candidate drops only the hints on binary Float3 addition, subtraction, multiplication and division and unary Quaternion negation. A negative paired change for this variant means the unhinted operators ran faster. The environment record identifies the direction in `five_operators`.
 
 Run with Python 3, Git and .NET SDK 10.0.403: `python tests/LegSolverAB/run.py`. Add `--smoke` for a single Linux-equivalent configuration on any supported host. The Actions workflow uses standard hosted Linux, Windows and macOS runners. Direct Roslyn builds use bundled .NET 10.0.14 reference assemblies and runtime, without NuGet restore. The source fingerprint and scratch patch application use canonical LF to tolerate Git checkouts with CRLF. No patch fuzz or whitespace ignoring is enabled.
 

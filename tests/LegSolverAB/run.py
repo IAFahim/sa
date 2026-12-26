@@ -3,8 +3,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SDK, RUNTIME = '10.0.403', '10.0.14'
-TREE = '8c794ec7f16113524b082f9aa5df10402571a786'
-SOURCE = 'cdea6511c95a133281332901d48c6d1d9de1a08dc288a2deb398e6718ce8c5c4'
+TREE = '2b810147c2b3e389f2e409cc4e16031eb443936c'
+SOURCE = 'cf4f39db585953a1fe0c487ffbb0bfc9f65cad0def7175db7270181ba6458a78'
 CASES = {'reference': (), 'control': (), 'tilt-cache': ('Legs/Fulcrum.cs','Legs/LegRig.cs'),
          'tilt-y-up': ('Legs/Fulcrum.cs',), 'five-operators': ('Numerics/Float3.cs','Numerics/Quaternion.cs')}
 
@@ -56,7 +56,8 @@ def main():
     if not refs: raise ValueError('No pinned runtime reference assemblies')
     record(kind='environment',head=git('rev-parse','HEAD'),tree=TREE,source_digest=SOURCE,cpu=cpu(),
            os=platform.platform(),arch=platform.machine(),runner=os.getenv('RUNNER_NAME','local'),
-           image=os.getenv('ImageVersion'),sdk=SDK,runtime=RUNTIME,modules=list(CASES),smoke=args.smoke)
+           image=os.getenv('ImageVersion'),sdk=SDK,runtime=RUNTIME,modules=list(CASES),smoke=args.smoke,
+           five_operators='reference hinted, candidate unhinted')
     with tempfile.TemporaryDirectory() as temp:
         d=Path(temp)
         def build(name,sources,exe=False,links=()):

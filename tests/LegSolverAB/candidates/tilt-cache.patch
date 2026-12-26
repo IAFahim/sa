@@ -1,6 +1,6 @@
 --- a/src/SA.Motion/Legs/Fulcrum.cs
 +++ b/src/SA.Motion/Legs/Fulcrum.cs
-@@ -64,13 +64,41 @@
+@@ -69,13 +69,41 @@
          {
              if (normal.X == up.X && normal.Y == up.Y && normal.Z == up.Z)
                  return foot;
@@ -43,7 +43,7 @@
 +            return Quaternion.AxisAngle(tilt.Vector / sine, angle);
          }
  
-         static float Unit(float value) => !Scalar.IsFinite(value) ? 0f : value < 0f ? 0f : value > 1f ? 1f : value;
+         [MethodImpl(MethodImplOptions.AggressiveInlining)]
 --- a/src/SA.Motion/Legs/LegRig.cs
 +++ b/src/SA.Motion/Legs/LegRig.cs
 @@ -39,9 +39,10 @@
@@ -61,7 +61,7 @@
 @@ -51,7 +52,7 @@
          }
  
-         [MethodImpl(MethodImplOptions.NoInlining)]
+         [MethodImpl(MethodImplOptions.AggressiveInlining)]
 -        static float Plan(in LegParams p, ref LegState state, in LegInput input, in FootShape shape, Float3 floor, Float3 up, Float3 settled, Float3 ahead, float slopeLimit, float dt, ref LegPose pose)
 +        static float Plan(ref Fulcrum.SlopeCache cache, in LegParams p, ref LegState state, in LegInput input, in FootShape shape, Float3 floor, Float3 up, Float3 settled, Float3 ahead, float slopeLimit, float dt, ref LegPose pose)
          {
