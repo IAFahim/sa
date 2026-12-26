@@ -3,6 +3,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SDK, RUNTIME = '10.0.403', '10.0.14'
+DEFINES = ('TRACE','RELEASE','NET','NET10_0','NETCOREAPP',
+           'NET5_0_OR_GREATER','NET6_0_OR_GREATER','NET7_0_OR_GREATER','NET8_0_OR_GREATER',
+           'NET9_0_OR_GREATER','NET10_0_OR_GREATER','NETCOREAPP1_0_OR_GREATER','NETCOREAPP1_1_OR_GREATER',
+           'NETCOREAPP2_0_OR_GREATER','NETCOREAPP2_1_OR_GREATER','NETCOREAPP2_2_OR_GREATER',
+           'NETCOREAPP3_0_OR_GREATER','NETCOREAPP3_1_OR_GREATER')
 TREE = '2b810147c2b3e389f2e409cc4e16031eb443936c'
 SOURCE = 'cf4f39db585953a1fe0c487ffbb0bfc9f65cad0def7175db7270181ba6458a78'
 CASES = {'reference': (), 'control': (), 'tilt-cache': ('Legs/Fulcrum.cs','Legs/LegRig.cs'),
@@ -16,6 +21,15 @@ def run(cmd, **kw):
 
 def lf(path):
     return path.read_bytes().replace(b'\r\n',b'\n')
+
+def operator_direction(patch):
+    hint=b'[MethodImpl(MethodImplOptions.AggressiveInlining)]'
+    edits=[line[:1] for line in patch.splitlines() if line[:1] in (b'+',b'-') and line[1:].strip()==hint]
+    if edits==[b'-']*5:
+        return 'reference hinted, candidate unhinted'
+    if edits==[b'+']*5:
+        return 'reference unhinted, candidate hinted'
+    raise ValueError('Expected five operator inlining hints added or removed together.')
 
 def cpu():
     if sys.platform == 'linux':
@@ -54,14 +68,16 @@ def main():
     csc=sdk/SDK/'Roslyn/bincore/csc.dll'
     refs=sorted((sdk.parent/'packs/Microsoft.NETCore.App.Ref'/RUNTIME/'ref/net10.0').glob('*.dll'))
     if not refs: raise ValueError('No pinned runtime reference assemblies')
+    patches={name:lf(HERE/'candidates'/(name+'.patch')) for name,edited in CASES.items() if edited}
     record(kind='environment',head=git('rev-parse','HEAD'),tree=TREE,source_digest=SOURCE,cpu=cpu(),
            os=platform.platform(),arch=platform.machine(),runner=os.getenv('RUNNER_NAME','local'),
            image=os.getenv('ImageVersion'),sdk=SDK,runtime=RUNTIME,modules=list(CASES),smoke=args.smoke,
-           five_operators='reference hinted, candidate unhinted')
+           defines=DEFINES,five_operators=operator_direction(patches['five-operators']))
     with tempfile.TemporaryDirectory() as temp:
         d=Path(temp)
         def build(name,sources,exe=False,links=()):
             opts=['-nologo','-langversion:latest','-optimize+','-deterministic+','-unsafe+','-nullable:enable',
+                  '-define:'+';'.join(DEFINES),
                   '-target:'+('exe' if exe else 'library'),'-out:'+str(d/(name+'.dll'))]
             rsp=d/(name+'.rsp')
             rsp.write_text('\n'.join('"'+v+'"' for v in [*opts,*('-r:'+str(p) for p in refs),*links,*map(str,sources)]),encoding='utf-8')
@@ -76,7 +92,7 @@ def main():
                 p.write_bytes(lf(src/rel))
             if edited:
                 patch=d/(name+'.patch')
-                patch.write_bytes(lf(HERE/'candidates'/patch.name))
+                patch.write_bytes(patches[name])
                 run(['git','apply','--no-index','--whitespace=error',str(patch)],cwd=root,
                     env={**os.environ,'GIT_CEILING_DIRECTORIES':str(d)})
             build(name,[*(root/'src/SA.Motion'/p.relative_to(src) if p.relative_to(src).as_posix() in edited else p for p in files),HERE/'Population.cs'],links=[probe])
