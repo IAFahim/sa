@@ -168,6 +168,111 @@ namespace SA.Tests
             return root;
         }
 
+        static TextAsset ShapeSource(Animation.AssetId target, int channel)
+        {
+            var bytes = new List<byte>();
+            foreach (var part in new[] { target.A, target.B, target.C, target.D })
+                bytes.AddRange(BitConverter.GetBytes(part));
+            var key = BitConverter.ToString(bytes.ToArray()).Replace("-", "").ToLowerInvariant();
+            var text = "{\"schemaVersion\":1,\"targetRigId\":\"" + key + "\",\"units\":\"metres\",\"up\":\"+Y\",\"grounding\":\"Free\","
+                + "\"supports\":[{\"bone\":1,\"offset\":[0,0,0]},{\"bone\":2,\"offset\":[0,0,0]}],"
+                + "\"channels\":[{\"id\":" + channel + ",\"name\":\"Height\",\"min\":-1,\"max\":1}]}";
+            var path = Folder + "/Source" + channel + ".txt";
+            File.WriteAllText(path, text);
+            AssetDatabase.ImportAsset(path);
+            return AssetDatabase.LoadAssetAtPath<TextAsset>(path);
+        }
+
+        static IEnumerator AwaitShape(World world, uint channel, List<Animation.AssetId> definitions)
+        {
+            var timer = Stopwatch.StartNew();
+            while (timer.Elapsed.TotalSeconds < LoadSeconds)
+            {
+                yield return null;
+                world.Update();
+                world.EntityManager.CompleteAllTrackedJobs();
+                var entity = Find(world.EntityManager, "ShapeProbe");
+                if (entity == Entity.Null || !world.EntityManager.HasComponent<Shape.Unity.ShapeDefinitionRef>(entity))
+                    continue;
+                var blob = world.EntityManager.GetComponentData<Shape.Unity.ShapeDefinitionRef>(entity).Value;
+                if (blob.Value.Channels.Length == 1 && blob.Value.Channels[0].Id == channel)
+                {
+                    definitions.Add(blob.Value.Definition);
+                    yield break;
+                }
+            }
+            Assert.Fail("Expected baked shape channel " + channel);
+        }
+
+        [UnityTest]
+        public IEnumerator DefinitionSourceChangesMatchCleanShapeBake()
+        {
+            var scene = NewScene();
+            AssetDatabase.CreateFolder("Assets", "SA.BakeProbe");
+            var material = new Material(Shader.Find("SA/Skinned Lit"));
+            AssetDatabase.CreateAsset(material, Folder + "/Skin.mat");
+            Mesh mesh = null;
+            AnimationClip clip = null;
+            var root = Character("ShapeProbe", SharedBones.Entities, ref mesh, material, ref clip, false);
+            SceneManager.MoveGameObjectToScene(root, scene);
+            var family = root.GetComponent<SharedFamilyAuthoring>();
+            Assert.IsTrue(ShapeRigContext.Describe(family.Rig, family, out _, out _, out var target, out var error), error);
+            var first = ShapeSource(target, 11);
+            var second = ShapeSource(target, 22);
+            var definition = ScriptableObject.CreateInstance<Shape.Unity.ShapeDefinitionAsset>();
+            AssetDatabase.CreateAsset(definition, Folder + "/Shape.asset");
+            var shape = root.AddComponent<Shape.Unity.ShapeAuthoring>();
+            shape.Family = family;
+            shape.Definition = definition;
+            var path = Folder + "/Shape.unity";
+            Assert.IsTrue(EditorSceneManager.SaveScene(scene, path));
+            Close(scene);
+            var definitions = new List<Animation.AssetId>();
+            var host = NewScene();
+            try
+            {
+                var holder = new GameObject("ShapeSubScene");
+                SceneManager.MoveGameObjectToScene(holder, host);
+                holder.SetActive(false);
+                var subScene = holder.AddComponent<SubScene>();
+                LogAssert.Expect(LogType.Error, "SA: shape 'ShapeProbe': no shape definition assigned. Fix: assign a .sashape TextAsset on a ShapeDefinitionAsset, then rebake.");
+                subScene.SceneAsset = AssetDatabase.LoadAssetAtPath<SceneAsset>(path);
+                holder.SetActive(true);
+                SubSceneUtility.EditScene(subScene);
+                Assert.IsTrue(subScene.IsLoaded);
+                yield return null;
+                var world = World.DefaultGameObjectInjectionWorld;
+                Assert.IsNotNull(world, "Live baking requires the Editor world.");
+                var timer = Stopwatch.StartNew();
+                while (Find(world.EntityManager, "ShapeProbe") == Entity.Null)
+                {
+                    if (timer.Elapsed.TotalSeconds > LoadSeconds)
+                        Assert.Fail("The open SubScene did not bake the shared rig.");
+                    yield return null;
+                    world.Update();
+                }
+                LogAssert.NoUnexpectedReceived();
+                var sources = new[] { first, second };
+                for (var i = 0; i < sources.Length; i++)
+                {
+                    using var serialized = new SerializedObject(definition);
+                    serialized.FindProperty("Source").objectReferenceValue = sources[i];
+                    Assert.IsTrue(serialized.ApplyModifiedPropertiesWithoutUndo());
+                    AssetDatabase.SaveAssetIfDirty(definition);
+                    yield return AwaitShape(world, i == 0 ? 11u : 22u, definitions);
+                }
+            }
+            finally
+            {
+                Close(host);
+            }
+            using var clean = Load(path, out var sceneEntity);
+            yield return AwaitShape(clean, 22u, definitions);
+            Assert.AreNotEqual(definitions[0], definitions[1]);
+            Assert.AreEqual(definitions[1], definitions[2]);
+            Assert.IsTrue(SceneSystem.IsSceneLoaded(clean.Unmanaged, sceneEntity));
+        }
+
         const double LoadSeconds = 600.0;
 
         static World Load(string scenePath, out Entity sceneEntity)

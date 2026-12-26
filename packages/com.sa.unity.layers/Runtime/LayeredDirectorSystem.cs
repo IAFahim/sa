@@ -169,16 +169,26 @@ namespace SA.Layers
                 var speed = cmd.Speed != 0f ? cmd.Speed : 1f;
                 var needsSeek = cmd.SeekPhase != 0 && cmd.CommandToken != cmd.AppliedToken;
 
+                var mask = Names.ResolveMask(masks, cmd.MaskMode);
+                if (mask.IsNone)
+                {
+                    Playback.Stop(ref states, layer, 0f);
+                    continue;
+                }
+
                 var existingIdx = Playback.Find(states, layer, cmd.Clip);
                 if (existingIdx >= 0 && Playback.IsPlaying(states, layer, cmd.Clip))
                 {
                     var wantMirror = cmd.Mirror != 0;
-                    var mirrorChanged = states[existingIdx].Mirror != wantMirror;
+                    var existing = states[existingIdx];
+                    var mirrorChanged = existing.Mirror != wantMirror;
+                    existing.Mask = mask;
+                    existing.Mode = cmd.Mode;
                     if (needsSeek || mirrorChanged)
                     {
                         if (hasInertial && layer == 0)
                             TransitionPlayback.Inertialize(ref intents, blend);
-                        var seeking = states[existingIdx];
+                        var seeking = existing;
                         if (needsSeek)
                             seeking.Phase = Sampling.Wrapped(cmd.TargetPhase, cmd.Wrap);
                         seeking.Wrap = cmd.Wrap;
@@ -195,7 +205,6 @@ namespace SA.Layers
                     }
                     else
                     {
-                        var existing = states[existingIdx];
                         existing.Wrap = cmd.Wrap;
                         existing.Weight = math.saturate(resolvedWeight);
                         existing.Speed = speed;
@@ -203,10 +212,6 @@ namespace SA.Layers
                     }
                     continue;
                 }
-
-                var mask = Names.ResolveMask(masks, cmd.MaskMode);
-                if (mask.IsNone)
-                    continue;
 
                 var options = PlayOptions.Default
                     .WithLayer(layer)

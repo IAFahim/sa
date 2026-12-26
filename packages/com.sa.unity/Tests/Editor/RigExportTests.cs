@@ -3,6 +3,8 @@ using System.IO;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using SA.Editor;
+using Unity.Collections;
+using Unity.Entities;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -82,6 +84,52 @@ namespace SA.Tests
             Assert.AreEqual(first, File.ReadAllText(path));
         }
 
+        [TestCase(61, true)]
+        [TestCase(60, true)]
+        [TestCase(59, false)]
+        public void BakedClipKeysAgreeWithExportAtUtf8Boundary(int prefixLength, bool collision)
+        {
+            var second = Object.Instantiate(clip);
+            try
+            {
+                second.name = "Other";
+                rig.Clips.Add(clip);
+                rig.Clips.Add(second);
+                var prefix = new string('A', prefixLength);
+                var firstKey = prefix + (prefixLength == 61 ? "X" : "\u00e9");
+                var secondKey = prefix + (prefixLength == 61 ? "Y" : "\u00f8");
+                rig.ClipOptions.Clear();
+                rig.ClipOptions.Add(new ClipSettings { Clip = clip, Name = firstKey });
+                rig.ClipOptions.Add(new ClipSettings { Clip = second, Name = secondKey });
+                var errors = new System.Collections.Generic.List<string>();
+                var hashes = RigBuilder.ClipHashes(rig, AnimationDiscovery.Clips(rig), errors);
+                var path = Path.Combine(directory, "rig.json");
+                if (collision)
+                {
+                    Assert.AreEqual(1, errors.Count);
+                    StringAssert.Contains(firstKey, errors[0]);
+                    StringAssert.Contains(secondKey, errors[0]);
+                    StringAssert.Contains("Clip Options", errors[0]);
+                    Assert.Throws<InvalidDataException>(() => RigJsonExport.Save(rig, path));
+                    Assert.IsFalse(File.Exists(path));
+                    return;
+                }
+                Assert.IsEmpty(errors);
+                RigJsonExport.Save(rig, path);
+                var clips = JObject.Parse(File.ReadAllText(path))["clips"];
+                using var builder = new BlobBuilder(Allocator.Temp);
+                builder.ConstructRoot<Clip>();
+                using var value = builder.CreateBlobAssetReference<Clip>(Allocator.Persistent);
+                var baked = new[] { new ClipAsset { Value = value, NameHash = hashes[0] }, new ClipAsset { Value = value, NameHash = hashes[1] } };
+                for (var i = 0; i < baked.Length; i++)
+                    Assert.AreEqual(i, Names.Clip(baked, RigBuilder.Hash((string)clips[i]["key"])).Index);
+            }
+            finally
+            {
+                Object.DestroyImmediate(second);
+            }
+        }
+
         [Test]
         public void DuplicateSourceNamesNeedStableKeysAndKeepTheirOwnOverrides()
         {
@@ -121,6 +169,47 @@ namespace SA.Tests
             rig.ClipOptions.Add(new ClipSettings { Clip = clip, Name = "Conflict" });
             Assert.Throws<InvalidDataException>(() => RigJsonExport.Save(rig, path, true));
             Assert.AreEqual("prior", File.ReadAllText(path));
+        }
+
+        [Test]
+        public void SharedClipOnlyBoneRequiresMatchingBakedSkeletons()
+        {
+            var holder = new GameObject("Skin");
+            holder.transform.SetParent(actor.transform, false);
+            var skin = holder.AddComponent<SkinAuthoring>();
+            skin.Rig = rig;
+            skin.Bones = new[] { rig.MotionBone };
+            var tool = new GameObject("Tool").transform;
+            tool.SetParent(actor.transform, false);
+            var family = actor.AddComponent<SharedFamilyAuthoring>();
+            family.Rig = rig;
+            var action = new AnimationClip { name = "Equip" };
+            try
+            {
+                AnimationUtility.SetEditorCurve(action, EditorCurveBinding.FloatCurve("Tool", typeof(Transform), "m_LocalPosition.x"),
+                    AnimationCurve.Linear(0, 0, 1, 1));
+                family.Clips.Add(action);
+                var errors = new System.Collections.Generic.List<string>();
+                var expected = RigBuilder.Skeleton(actor.transform, family.Clips, new[] { skin }, errors, rig.ExtraBones);
+                Assert.IsEmpty(errors);
+                CollectionAssert.Contains(expected, tool);
+                var path = Path.Combine(directory, "rig.json");
+                var error = Assert.Throws<InvalidDataException>(() => RigJsonExport.Save(rig, path));
+                StringAssert.Contains("Tool", error.Message);
+                StringAssert.Contains("Extra Bones", error.Message);
+                Assert.IsFalse(File.Exists(path));
+                rig.ExtraBones.Add(tool);
+                RigJsonExport.Save(rig, path);
+                var json = JObject.Parse(File.ReadAllText(path));
+                CollectionAssert.AreEqual(expected.ConvertAll(bone => AnimationUtility.CalculateTransformPath(bone, actor.transform)),
+                    json["bones"].ToObject<string[]>());
+                Assert.AreEqual(1, (int)json["rigClipCount"]);
+                Assert.AreEqual("Equip", (string)json["clips"][1]["key"]);
+            }
+            finally
+            {
+                Object.DestroyImmediate(action);
+            }
         }
 
         [Test]

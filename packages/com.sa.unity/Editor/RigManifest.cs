@@ -56,6 +56,19 @@ namespace SA.Editor
             var bones = RigBuilder.Skeleton(rig.transform, clips.Take(count).ToList(), skins, errors, rig.ExtraBones);
             if (errors.Count > 0)
                 throw new InvalidDataException(string.Join("\n", errors));
+            if (family != null && family.Clips.Count > 0)
+            {
+                var familySkins = rig.GetComponentsInChildren<SkinAuthoring>()
+                    .Where(skin => (skin.Rig == rig || skin.Rig == null) && RigBuilder.InRig(rig.transform, skin.transform)).ToList();
+                var familyBones = RigBuilder.Skeleton(rig.transform, family.Clips.Distinct().ToList(), familySkins, errors, rig.ExtraBones);
+                if (errors.Count > 0)
+                    throw new InvalidDataException(string.Join("\n", errors));
+                if (!bones.SequenceEqual(familyBones))
+                {
+                    var difference = familyBones.Except(bones).Concat(bones.Except(familyBones)).First();
+                    throw new InvalidDataException($"Rig and Shared Family clips bake different skeletons. Add '{Bone(difference)}' to Extra Bones on '{rig.name}' and export again.");
+                }
+            }
             if (rig.MotionBone != null && !bones.Contains(rig.MotionBone))
                 throw new InvalidDataException("Choose a Motion Bone from this rig's skeleton.");
 
@@ -85,7 +98,10 @@ namespace SA.Editor
         JArray Catalog(List<AnimationClip> clips, int boneCount)
         {
             var result = new JArray();
-            var hashes = new HashSet<uint>();
+            var errors = new List<string>();
+            RigBuilder.ClipHashes(rig, clips, errors);
+            if (errors.Count > 0)
+                throw new InvalidDataException(string.Join("\n", errors));
             var footIK = AnimationDiscovery.FootIKClips(rig);
             var sourceNames = new HashSet<string>(StringComparer.Ordinal);
             foreach (var clip in clips)
@@ -94,8 +110,6 @@ namespace SA.Editor
                 if (!sourceNames.Add(clip.name) && string.IsNullOrWhiteSpace(option.Name))
                     throw new InvalidDataException($"Give the other '{clip.name}' clip an explicit name in Clip Options.");
                 var key = Key(AnimationDiscovery.Name(rig, clip, clips), "clip");
-                if (!hashes.Add(RigBuilder.Hash(key)))
-                    throw new InvalidDataException($"Rename '{key}' in Clip Options. Its SA lookup key clashes with another clip.");
                 if (!float.IsFinite(clip.length) || clip.length <= 0 || !RigBuilder.FitsClipBudget(clip, rig.SampleRate, boneCount))
                     throw new InvalidDataException($"Check the duration and sample budget for '{key}'.");
                 keys.Add(clip, key);
