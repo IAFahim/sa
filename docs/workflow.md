@@ -21,6 +21,8 @@
 ## Setting up a character in Unity
 
 1. Select the model and run **Tools > SA > Set Up Character**. It finds the bones, the Avatar and the clips, converts the skinned meshes and adds **Rig Authoring**.
+
+   If a gameplay object moves the character, put **Rig Authoring** on that object and assign it to **Rig** on each **Skin Authoring**. The imported model can keep its Animator, offset transforms and meshes in place. Move and turn the rig to move the whole character. Animate bones through clips. The GPU baker preserves each mesh's placement relative to the rig when it removes bone entities.
 2. Add the motions it needs with the **Add Single / 1D / 2D / 8-way** buttons on Rig Authoring. Each one is its own component; dropping a clip into a slot is enough, because the clip joins the character's animations automatically.
 
 | Component | Plays | You write at runtime |
