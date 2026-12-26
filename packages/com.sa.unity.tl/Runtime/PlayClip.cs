@@ -2,6 +2,8 @@ using System;
 using Tl;
 using Unity.Entities;
 
+[assembly: Tl.Unity.TlMenuEntries]
+
 namespace SA.Tl
 {
     [Serializable]

@@ -10,6 +10,7 @@
         "Tl.Unity",
         "Tl.Unity.Bake",
         "Tl.Unity.Editor",
+        "Tl.Unity.Tracks.Editor",
         "Unity.Collections",
         "Unity.Entities",
         "Unity.Mathematics",
