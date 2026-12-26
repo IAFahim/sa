@@ -1,6 +1,7 @@
 Unreleased
 ----------
 
+- **SA/Skinned Lit** follows URP exposure (**Use Exposure** in **Project Settings > Graphics**, on by default), as URP Lit does. Characters converted by **Set Up Character** used to look too dark, or too bright, next to the original wherever exposure was not neutral.
 - Showcase and Crowd sample: **Tools/SA/Build Showcase and Crowd** builds a playable scene from the Humanoid Clips mannequin and clips (needs `com.humanoid.clips` and URP): a CPU hero with head look in front of a 100-character GPU crowd. Showcase Actor Authoring now holds the clips it plays (Idle, Walk, Run, Sprint, Gesture) and an optional gesture mask as Inspector references instead of hard-coded Robot Kyle clip names that the package never shipped; an empty slot is left out of the blend, and the gesture defaults to the rig's own Upper Body mask. The Crowd prefab must carry Showcase Actor Authoring; the Crowd baker logs an error naming it otherwise.
 
 0.4.2

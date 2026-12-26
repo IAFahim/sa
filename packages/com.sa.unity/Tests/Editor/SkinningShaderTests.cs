@@ -7,6 +7,7 @@ using Unity.Mathematics;
 using Unity.Transforms;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using Hash128 = Unity.Entities.Hash128;
 
 namespace SA.Tests
@@ -173,6 +174,65 @@ namespace SA.Tests
             Assert.IsNotNull(shader);
             Assert.IsTrue(shader.isSupported);
             Assert.IsFalse(UnityEditor.ShaderUtil.ShaderHasError(shader));
+        }
+
+        [Test]
+        public void SkinnedLitIsAsBrightAsUrpLitUnderTheProjectExposure()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                Assert.Ignore("no graphics device (-nographics): cameras do not render");
+            if (GraphicsSettings.currentRenderPipeline == null)
+                Assert.Ignore("no render pipeline asset in this project");
+            const int layer = 31;
+            var expected = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            var skinned = new Material(AssetDatabase.LoadAssetAtPath<Shader>("Packages/com.sa.unity/Runtime/Shaders/Skinned Lit.shader"));
+            var ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            var sun = new GameObject("Sun").AddComponent<Light>();
+            var camera = new GameObject("Camera").AddComponent<Camera>();
+            var target = new RenderTexture(64, 64, 24);
+            try
+            {
+                foreach (var material in new[] { expected, skinned })
+                {
+                    material.SetColor("_BaseColor", new Color(.2f, .2f, .2f));
+                    material.SetFloat("_Smoothness", 0);
+                }
+                ball.layer = layer;
+                sun.type = LightType.Directional;
+                sun.cullingMask = 1 << layer;
+                camera.cullingMask = 1 << layer;
+                camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.backgroundColor = Color.black;
+                camera.transform.position = new Vector3(0, 0, -1.2f);
+                camera.targetTexture = target;
+                var urp = CentreColor(camera, ball.GetComponent<MeshRenderer>(), expected);
+                var sa = CentreColor(camera, ball.GetComponent<MeshRenderer>(), skinned);
+                Assert.Greater(urp.maxColorComponent, .02f);
+                Assert.AreEqual(urp.r, sa.r, .02f);
+                Assert.AreEqual(urp.g, sa.g, .02f);
+                Assert.AreEqual(urp.b, sa.b, .02f);
+            }
+            finally
+            {
+                camera.targetTexture = null;
+                foreach (var made in new Object[] { target, camera.gameObject, sun.gameObject, ball, skinned, expected })
+                    Object.DestroyImmediate(made);
+            }
+        }
+
+        static Color CentreColor(Camera camera, MeshRenderer renderer, Material material)
+        {
+            renderer.sharedMaterial = material;
+            for (var i = 0; i < 4; i++)
+                camera.Render();
+            var image = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            var previous = RenderTexture.active;
+            RenderTexture.active = camera.targetTexture;
+            image.ReadPixels(new Rect(32, 32, 1, 1), 0, 0);
+            RenderTexture.active = previous;
+            var color = image.GetPixel(0, 0);
+            Object.DestroyImmediate(image);
+            return color;
         }
 
         static Affine AffineOf(float4x4 matrix) => new Affine(Motion(matrix.c0.xyz), Motion(matrix.c1.xyz), Motion(matrix.c2.xyz), Motion(matrix.c3.xyz));
