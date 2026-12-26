@@ -3,6 +3,7 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEditor.SceneManagement;
+using UnityEditor.Timeline;
 using UnityEngine;
 using UnityEngine.Playables;
 using UnityEngine.SceneManagement;
@@ -70,9 +71,65 @@ namespace SA.AnimatorTimeline.Tests
             return director;
         }
 
+        void AddAppearance()
+        {
+            var material = new Material(Shader.Find("Sprites/Default")) { color = Color.cyan };
+            AssetDatabase.CreateAsset(material, folder + "/Costume.mat");
+            var renderer = actor.gameObject.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+        }
+
+        void AssertCharacter()
+        {
+            Assert.That(actor.runtimeAnimatorController, Is.EqualTo(AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/Idle.controller")));
+            var renderer = actor.GetComponent<MeshRenderer>();
+            Assert.That(renderer.enabled, Is.True);
+            Assert.That(renderer.sharedMaterial, Is.EqualTo(AssetDatabase.LoadAssetAtPath<Material>(folder + "/Costume.mat")));
+            Assert.That(renderer.sharedMaterial.color, Is.EqualTo(Color.cyan));
+            Assert.That(renderer.shadowCastingMode, Is.EqualTo(UnityEngine.Rendering.ShadowCastingMode.Off));
+            Assert.That(renderer.receiveShadows, Is.False);
+        }
+
+        [Test]
+        public void HierarchyMenuOpensTheBoundTimelineTwice()
+        {
+            Assert.That(TimelineEditor.GetWindow() == null, Is.True,
+                "Close Timeline before running this disposable window test.");
+            AddAppearance();
+            var host = new GameObject("Sequence");
+            actor.transform.SetParent(host.transform, false);
+            var director = host.AddComponent<PlayableDirector>();
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            AssetDatabase.CreateAsset(timeline, folder + "/Menu.playable");
+            director.playableAsset = timeline;
+            var selection = Selection.objects;
+            try
+            {
+                Selection.activeGameObject = actor.gameObject;
+                Assert.That(EditorApplication.ExecuteMenuItem("Tools/SA/Set Up Animator Timeline"), Is.True);
+                Assert.That(TimelineEditor.inspectedDirector, Is.EqualTo(director));
+                var track = timeline.GetOutputTracks().OfType<AnimationTrack>().Single();
+                Assert.That(director.GetGenericBinding(track), Is.EqualTo(actor));
+                AssertCharacter();
+                Selection.activeGameObject = actor.transform.Find("Hand").gameObject;
+                Assert.That(EditorApplication.ExecuteMenuItem("Tools/SA/Set Up Animator Timeline"), Is.True);
+                Assert.That(TimelineEditor.inspectedDirector, Is.EqualTo(director));
+                Assert.That(timeline.GetOutputTracks().Single(), Is.EqualTo(track));
+                AssertCharacter();
+            }
+            finally
+            {
+                TimelineEditor.GetWindow()?.Close();
+                Selection.objects = selection;
+            }
+        }
+
         [Test]
         public void UndoNewDirectorWithoutEditingPrefabOrController()
         {
+            AddAppearance();
             var prefab = PrefabUtility.SaveAsPrefabAsset(actor.gameObject, folder + "/Actor.prefab");
             actor = ((GameObject)PrefabUtility.InstantiatePrefab(prefab, scene)).GetComponent<Animator>();
             var controller = actor.runtimeAnimatorController;
@@ -82,6 +139,7 @@ namespace SA.AnimatorTimeline.Tests
             Undo.PerformUndo();
             Assert.That(director == null, Is.True);
             Assert.That(actor.runtimeAnimatorController, Is.EqualTo(controller));
+            AssertCharacter();
             Assert.That(prefab.GetComponent<PlayableDirector>(), Is.Null);
             Assert.That(PrefabUtility.HasPrefabInstanceAnyOverrides(actor.gameObject, false), Is.False);
         }
@@ -116,7 +174,9 @@ namespace SA.AnimatorTimeline.Tests
         [Test]
         public void ReopenSceneAndScrubARealClipInBothDirections()
         {
+            AddAppearance();
             var director = CreateSequence();
+            AssertCharacter();
             var timeline = (TimelineAsset)director.playableAsset;
             var track = (AnimationTrack)timeline.GetOutputTracks().Single();
             var clip = new AnimationClip();
@@ -132,6 +192,7 @@ namespace SA.AnimatorTimeline.Tests
                 EditorSceneManager.CloseScene(scene, true);
             scene = EditorSceneManager.OpenScene(path, single ? OpenSceneMode.Single : OpenSceneMode.Additive);
             actor = scene.GetRootGameObjects().Single(root => root.name == "Actor").GetComponent<Animator>();
+            AssertCharacter();
             director = AnimatorTimelineSetup.Setup(actor, out _);
             Assert.That(AssetDatabase.GetAssetPath(director.playableAsset), Is.EqualTo(sequencePath));
             Assert.That(scene.rootCount, Is.EqualTo(2));
@@ -139,9 +200,13 @@ namespace SA.AnimatorTimeline.Tests
             director.Play();
             Assert.That(director.state, Is.EqualTo(PlayState.Playing));
             Sample(director, actor, 0.75);
+            director.Pause();
+            Assert.That(director.state, Is.EqualTo(PlayState.Paused));
             Sample(director, actor, 0.25);
+            director.Resume();
+            Assert.That(director.state, Is.EqualTo(PlayState.Playing));
             director.Stop();
-            Assert.That(actor.runtimeAnimatorController, Is.EqualTo(AssetDatabase.LoadAssetAtPath<AnimatorController>(folder + "/Idle.controller")));
+            AssertCharacter();
         }
 
         static void Sample(PlayableDirector director, Animator animator, double time)
@@ -154,6 +219,7 @@ namespace SA.AnimatorTimeline.Tests
         [Test]
         public void RebindDisableAndDestroyLeaveIndependentCharacterPlaying()
         {
+            AddAppearance();
             var director = CreateSequence();
             var timeline = (TimelineAsset)director.playableAsset;
             var track = (AnimationTrack)timeline.GetOutputTracks().Single();
@@ -167,6 +233,9 @@ namespace SA.AnimatorTimeline.Tests
             independent.Play();
             Sample(independent, neighbor, 0.25);
             var replacement = Character("Replacement");
+            director.Play();
+            Sample(director, actor, 0.5);
+            director.Stop();
             director.SetGenericBinding(track, replacement);
             Assert.That(AnimatorTimelineSetup.Setup(replacement, out _), Is.EqualTo(director));
             director.Play();
@@ -176,7 +245,7 @@ namespace SA.AnimatorTimeline.Tests
             Object.DestroyImmediate(director.gameObject);
             Sample(independent, neighbor, 0.75);
             independent.Stop();
-            Assert.That(actor.runtimeAnimatorController, Is.Not.Null);
+            AssertCharacter();
             Assert.That(actor.GetComponent<PlayableDirector>(), Is.Null);
         }
     }

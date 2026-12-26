@@ -1,6 +1,6 @@
 {
     "name": "SA.AnimatorTimeline.Tests",
-    "references": ["SA.AnimatorTimeline.Editor", "Unity.Timeline", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "references": ["SA.AnimatorTimeline.Editor", "Unity.Timeline", "Unity.Timeline.Editor", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
     "includePlatforms": ["Editor"],
     "autoReferenced": false,
     "overrideReferences": true,
