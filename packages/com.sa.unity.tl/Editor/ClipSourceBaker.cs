@@ -43,7 +43,7 @@ namespace SA.Tl.Editor
         {
             if (GetComponent<TlDirector>() != null)
                 return;
-            TimelineClipValidation.Validate(director, DependsOn);
+            TimelineClipValidation.Validate(director, value => DependsOn(value));
         }
     }
 
