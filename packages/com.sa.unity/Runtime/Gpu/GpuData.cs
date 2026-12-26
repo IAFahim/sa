@@ -210,9 +210,17 @@ namespace SA
             {
                 current = null;
 #if UNITY_EDITOR
-                LastWorldReleased?.Invoke();
-#endif
+                try
+                {
+                    LastWorldReleased?.Invoke();
+                }
+                finally
+                {
+                    Dispose();
+                }
+#else
                 Dispose();
+#endif
             }
         }
 
