@@ -199,21 +199,23 @@ namespace SA.Tl.Editor
                         if (actor == null)
                             continue;
                         var rig = actor.GetComponentInParent<RigAuthoring>();
+#if SA_TL_ANIMATOR
+                        if (actor.TryGetComponent<Animator>(out _) &&
+                            (rig == null || (rig.gameObject != actor && director.TryGetComponent<TlDirector>(out _))))
+                        {
+                            if (layered)
+                                hosts.HasUnsupportedAnimator = true;
+                            else
+                                hosts.HasAnimator = true;
+                            continue;
+                        }
+#endif
                         if (rig != null)
                         {
                             hosts.HasRig = true;
                             if (rigs != null && !rigs.Contains(rig))
                                 rigs.Add(rig);
                         }
-#if SA_TL_ANIMATOR
-                        else if (actor.TryGetComponent<Animator>(out _))
-                        {
-                            if (layered)
-                                hosts.HasUnsupportedAnimator = true;
-                            else
-                                hosts.HasAnimator = true;
-                        }
-#endif
                     }
                 }
             }

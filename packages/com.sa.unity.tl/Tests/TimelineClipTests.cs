@@ -500,6 +500,12 @@ namespace SA.Tl.Tests
                 LogAssert.Expect(LogType.Warning, $"SA: '{rig.name}', '{rigClip.name}': {AnimationClipRefDrawer.MissingClip}");
                 TimelineClipValidation.Validate(walk);
                 LogAssert.NoUnexpectedReceived();
+#if SA_TL_ANIMATOR
+                anim.transform.SetParent(rig.transform, false);
+                walk.gameObject.AddComponent<TlDirector>();
+                Assert.That(AnimationClipRefDrawer.Hint(animRef, wave), Is.Null);
+                Assert.That(AnimationClipRefDrawer.Hint(layeredRef, wave), Is.EqualTo(AnimationClipRefDrawer.UnsupportedAnimatorLayer));
+#endif
             });
         }
 
