@@ -97,6 +97,7 @@ namespace SA.AnimatorTimeline.Tests
         {
             Assert.That(TimelineEditor.GetWindow() == null, Is.True,
                 "Close Timeline before running this disposable window test.");
+            var graphics = SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null;
             AddAppearance();
             var host = new GameObject("Sequence");
             actor.transform.SetParent(host.transform, false);
@@ -109,21 +110,49 @@ namespace SA.AnimatorTimeline.Tests
             {
                 Selection.activeGameObject = actor.gameObject;
                 Assert.That(EditorApplication.ExecuteMenuItem("Tools/SA/Set Up Animator Timeline"), Is.True);
-                Assert.That(TimelineEditor.inspectedDirector, Is.EqualTo(director));
+                AssertTimelineWindow(director);
+                Assert.That(director.playableAsset, Is.EqualTo(timeline));
                 var track = timeline.GetOutputTracks().OfType<AnimationTrack>().Single();
                 Assert.That(director.GetGenericBinding(track), Is.EqualTo(actor));
                 AssertCharacter();
                 Selection.activeGameObject = actor.transform.Find("Hand").gameObject;
                 Assert.That(EditorApplication.ExecuteMenuItem("Tools/SA/Set Up Animator Timeline"), Is.True);
-                Assert.That(TimelineEditor.inspectedDirector, Is.EqualTo(director));
+                AssertTimelineWindow(director);
+                Assert.That(director.playableAsset, Is.EqualTo(timeline));
                 Assert.That(timeline.GetOutputTracks().Single(), Is.EqualTo(track));
+                Assert.That(director.GetGenericBinding(track), Is.EqualTo(actor));
                 AssertCharacter();
             }
             finally
             {
-                TimelineEditor.GetWindow()?.Close();
+                if (graphics)
+                    TimelineEditor.GetWindow()?.Close();
                 Selection.objects = selection;
             }
+        }
+
+        static void AssertTimelineWindow(PlayableDirector director)
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                Assert.That(TimelineEditor.GetWindow() == null, Is.True);
+            else
+                Assert.That(TimelineEditor.inspectedDirector, Is.EqualTo(director));
+        }
+
+        [Test]
+        public void RepeatedSetupPreservesTheAssignedGenericAvatar()
+        {
+            var avatar = AvatarBuilder.BuildGenericAvatar(actor.gameObject, "");
+            Assert.That(avatar, Is.Not.Null);
+            AssetDatabase.CreateAsset(avatar, folder + "/Actor.asset");
+            Assert.That(avatar.isValid, Is.True);
+            actor.avatar = avatar;
+            var director = CreateSequence();
+            Assert.That(actor.avatar, Is.EqualTo(avatar));
+            Assert.That(AnimatorTimelineSetup.Setup(actor, out var track), Is.EqualTo(director));
+            Assert.That(director.GetGenericBinding(track), Is.EqualTo(actor));
+            Assert.That(actor.avatar, Is.EqualTo(avatar));
+            Assert.That(actor.avatar.isValid, Is.True);
         }
 
         [Test]

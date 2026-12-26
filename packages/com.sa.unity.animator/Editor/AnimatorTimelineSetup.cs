@@ -34,10 +34,15 @@ namespace SA.AnimatorTimeline
             var director = Setup(animator, out var track);
             if (!director)
                 return;
-            TimelineEditor.GetOrCreateWindow().SetTimeline(director);
-            TimelineEditor.Refresh(RefreshReason.ContentsAddedOrRemoved);
             if (!director.isActiveAndEnabled || !animator.isActiveAndEnabled || track.mutedInHierarchy)
                 Debug.LogWarning($"Enable {director.name} and {animator.name} and unmute {track.name} before previewing.", director);
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            {
+                Debug.Log($"Bound {track.name} to {animator.name} on {director.name}. Open Timeline with graphics enabled to preview the sequence.", director);
+                return;
+            }
+            TimelineEditor.GetOrCreateWindow().SetTimeline(director);
+            TimelineEditor.Refresh(RefreshReason.ContentsAddedOrRemoved);
             Debug.Log($"Opened {director.playableAsset.name} for {animator.name}. Drag an AnimationClip onto the {track.name} Animation Track and scrub the playhead.", director);
         }
 
