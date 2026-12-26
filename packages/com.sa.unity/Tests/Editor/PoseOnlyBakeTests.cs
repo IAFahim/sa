@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.Entities.Hybrid.Baking;
 using Unity.Mathematics;
 using Unity.Rendering;
 using Unity.Scenes;
@@ -25,54 +26,42 @@ namespace SA.Tests
 {
     public class PoseOnlyBakeTests
     {
-        const string Folder = "Assets/SA.BakeProbe";
-        const string MeshPath = Folder + "/Mesh.asset";
+        const string ProbeKey = "SA.Tests.PoseOnlyBakeTests.Folder";
+        static string Folder => SessionState.GetString(ProbeKey, string.Empty);
+        static string MeshPath => Folder + "/SaBakeMesh.asset";
         const string WithBones = "SaBakeEntities";
         const string PoseOnly = "SaBakePoseOnly";
         const string VisualsRig = "SaBakeVisuals";
         const string Attached = "SaBakeAttached";
-        const string Cache = "Assets/SceneDependencyCache";
-
+        const string ActiveSceneKey = ProbeKey + ".ActiveScene";
         bool single;
-        bool hadCache;
-        readonly HashSet<string> cached = new HashSet<string>();
 
-        static IEnumerable<string> CacheEntries()
+        static void CreateFolder()
         {
-            if (!AssetDatabase.IsValidFolder(Cache))
-                yield break;
-            foreach (var guid in AssetDatabase.FindAssets(string.Empty, new[] { Cache }))
-                yield return AssetDatabase.GUIDToAssetPath(guid);
-        }
-
-        [SetUp]
-        public void SetUp()
-        {
-            hadCache = AssetDatabase.IsValidFolder(Cache);
-            cached.Clear();
-            foreach (var entry in CacheEntries())
-                cached.Add(entry);
-            Remove();
+            var name = "SA.BakeProbe." + Guid.NewGuid().ToString("N");
+            Assert.IsNotEmpty(AssetDatabase.CreateFolder("Assets", name));
+            SessionState.SetString(ProbeKey, "Assets/" + name);
         }
 
         [TearDown]
         public void TearDown()
         {
+            if (Application.isPlaying || SceneManager.GetSceneByPath(NestedHost).isLoaded)
+                return;
             if (single)
                 EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             single = false;
-            Remove();
-            foreach (var entry in new List<string>(CacheEntries()))
-                if (!cached.Contains(entry))
-                    AssetDatabase.DeleteAsset(entry);
-            if (!hadCache && AssetDatabase.IsValidFolder(Cache) && AssetDatabase.FindAssets(string.Empty, new[] { Cache }).Length == 0)
-                AssetDatabase.DeleteAsset(Cache);
-        }
-
-        static void Remove()
-        {
-            if (AssetDatabase.IsValidFolder(Folder))
+            var previous = SessionState.GetString(ActiveSceneKey, string.Empty);
+            if (!string.IsNullOrEmpty(previous))
+            {
+                var scene = SceneManager.GetSceneByPath(previous);
+                if (scene.isLoaded)
+                    Assert.IsTrue(SceneManager.SetActiveScene(scene));
+                SessionState.EraseString(ActiveSceneKey);
+            }
+            if (Folder.StartsWith("Assets/SA.BakeProbe.", StringComparison.Ordinal) && AssetDatabase.IsValidFolder(Folder))
                 AssetDatabase.DeleteAsset(Folder);
+            SessionState.EraseString(ProbeKey);
         }
 
         Scene NewScene()
@@ -81,15 +70,18 @@ namespace SA.Tests
                 if (SceneManager.GetSceneAt(i).isDirty)
                     Assert.Ignore("An open scene has unsaved changes. This test creates and closes scenes, so in a windowed Editor it will not run over unsaved work.");
             var active = SceneManager.GetActiveScene();
-            if (!string.IsNullOrEmpty(active.path))
+            if (!string.IsNullOrEmpty(active.path) || SceneManager.sceneCount > 1)
+            {
+                SessionState.SetString(ActiveSceneKey, active.path);
                 return EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            }
             single = true;
             return EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         }
 
         void Close(Scene scene)
         {
-            if (single)
+            if (single || SceneManager.sceneCount == 1)
             {
                 EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
                 single = false;
@@ -121,6 +113,23 @@ namespace SA.Tests
             return mesh;
         }
 
+        static Mesh SaveSkinMesh(Mesh mesh)
+        {
+            try
+            {
+                UnityEditorInternal.InternalEditorUtility.SaveToSerializedFileAndForget(new UnityEngine.Object[] { mesh }, MeshPath, false);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(mesh);
+            }
+            AssetDatabase.ImportAsset(MeshPath, ImportAssetOptions.ForceSynchronousImport);
+            var saved = AssetDatabase.LoadAssetAtPath<Mesh>(MeshPath);
+            Assert.IsTrue(saved != null, MeshPath);
+            Assert.AreEqual(MeshPath, AssetDatabase.GetAssetPath(saved));
+            return saved;
+        }
+
         static GameObject Character(string name, SharedBones mode, ref Mesh mesh, Material material, ref AnimationClip clip, bool attachment)
         {
             var root = FamilyClipsTests.MixamoRig(out var lookup, name, true);
@@ -135,10 +144,7 @@ namespace SA.Tests
             holder.transform.localRotation = Quaternion.Euler(20f, 40f, -10f);
             holder.transform.localScale = new Vector3(1f, 0.8f, 1.2f);
             if (mesh == null)
-            {
-                mesh = SkinMesh(holder.transform, bones.ToArray());
-                AssetDatabase.CreateAsset(mesh, MeshPath);
-            }
+                mesh = SaveSkinMesh(SkinMesh(holder.transform, bones.ToArray()));
             if (clip == null)
             {
                 clip = FamilyClipsTests.SyntheticClip(lookup, root.transform);
@@ -262,14 +268,19 @@ namespace SA.Tests
             }
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void ManualOverrideSkinKeepsItsRigRelativePlacementWhenABakedParentIsStripped(bool intermediateParent)
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        public void ManualOverrideSkinKeepsItsRigRelativePlacementWhenABakedParentIsStripped(bool intermediateParent, bool poseOnly)
         {
             using var world = new World("SA.PoseOnly.ManualOverride");
             var manager = world.EntityManager;
             var rig = manager.CreateEntity();
-            var bone = manager.CreateEntity(typeof(BakingOnlyEntity));
+            if (poseOnly)
+                manager.AddComponent<CpuEngine>(rig);
+            var bone = manager.CreateEntity();
+            manager.AddBuffer<BakedBone>(rig).Add(new BakedBone { Value = bone });
             manager.AddComponentData(bone, new Parent { Value = rig });
             var parent = bone;
             if (intermediateParent)
@@ -283,15 +294,312 @@ namespace SA.Tests
             manager.AddComponentData(renderer, LocalTransform.Identity);
             manager.AddComponentData(renderer, new PostTransformMatrix { Value = float4x4.identity });
             var rigFromMesh = float4x4.TRS(new float3(0.12f, -0.05f, 0.2f), quaternion.Euler(0.2f, 0.4f, -0.1f), new float3(1f, 0.8f, 1.2f));
-            manager.AddBuffer<BakedSkin>(rig).Add(new BakedSkin { Renderer = renderer, PoseOnly = true, RigFromMesh = rigFromMesh });
+            var second = manager.CreateEntity(typeof(MaterialMeshInfo));
+            manager.AddComponentData(second, new Parent { Value = parent });
+            var unrelated = manager.CreateEntity();
+            var additional = manager.AddBuffer<AdditionalEntitiesBakingData>(renderer);
+            additional.Add(new AdditionalEntitiesBakingData { Value = second });
+            additional.Add(new AdditionalEntitiesBakingData { Value = unrelated });
+            manager.AddBuffer<BakedSkin>(rig).Add(new BakedSkin { Renderer = renderer, RigFromMesh = rigFromMesh });
 
+            world.GetOrCreateSystemManaged<BoneBakingSystem>().Update();
             world.GetOrCreateSystemManaged<SkinBindingBakingSystem>().Update();
 
-            Assert.AreEqual(rig, manager.GetComponentData<Parent>(renderer).Value);
-            Assert.AreEqual(rig, manager.GetComponentData<Skin>(renderer).Rig);
-            var local = manager.GetComponentData<LocalTransform>(renderer).ToMatrix();
-            var post = manager.GetComponentData<PostTransformMatrix>(renderer).Value;
-            Assert.AreEqual(rigFromMesh, math.mul(local, post));
+            Assert.IsTrue(manager.HasComponent<BakingOnlyEntity>(bone));
+            Assert.IsFalse(manager.HasComponent<Parent>(unrelated));
+            Assert.IsFalse(manager.HasComponent<LocalTransform>(unrelated));
+            Assert.IsFalse(manager.HasComponent<PostTransformMatrix>(unrelated));
+            foreach (var part in new[] { renderer, second })
+            {
+                Assert.AreEqual(rig, manager.GetComponentData<Parent>(part).Value);
+                Assert.AreEqual(rig, manager.GetComponentData<Skin>(part).Rig);
+                var local = manager.GetComponentData<LocalTransform>(part).ToMatrix();
+                var post = manager.GetComponentData<PostTransformMatrix>(part).Value;
+                Assert.AreEqual(rigFromMesh, math.mul(local, post));
+            }
+        }
+
+        static string NestedPath => Folder + "/Nested.unity";
+        static string NestedHost => Folder + "/Host.unity";
+
+        static void SaveNestedScene(Scene scene, Mesh mesh)
+        {
+            foreach (var root in scene.GetRootGameObjects())
+                foreach (var filter in root.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    Assert.IsTrue(EditorUtility.IsPersistent(filter.sharedMesh), filter.name);
+                    if (filter.TryGetComponent<SkinAuthoring>(out _))
+                        Assert.AreEqual(mesh, filter.sharedMesh, filter.name);
+                }
+            Assert.IsTrue(EditorSceneManager.SaveScene(scene, NestedPath));
+        }
+
+        static void SaveClosedHost(Scene host)
+        {
+            SceneManager.SetActiveScene(host);
+            var sub = new GameObject("Characters").AddComponent<SubScene>();
+            sub.enabled = false;
+            sub.SceneAsset = AssetDatabase.LoadAssetAtPath<SceneAsset>(NestedPath);
+            Assert.IsNotNull(sub.SceneAsset);
+            Assert.IsTrue(EditorSceneManager.SaveScene(host, NestedHost));
+        }
+
+        static Mesh PreloadMesh(out SubScene characters)
+        {
+            if (!EntitiesGraphicsSystem.EntitiesGraphicsEnabled)
+            {
+                for (var i = 0; i < 4; i++)
+                    LogAssert.Expect(LogType.Log, "No SRP present, no compute shader support, or running with -nographics. Mesh Deformation Systems disabled.");
+                LogAssert.Expect(LogType.Log, "No SRP present, no compute shader support, or running with -nographics. Entities Graphics package disabled");
+            }
+            var mesh = AssetDatabase.LoadAssetAtPath<Mesh>(MeshPath);
+            Assert.IsTrue(mesh != null, MeshPath);
+            characters = SceneManager.GetSceneByPath(NestedHost).GetRootGameObjects()[0].GetComponent<SubScene>();
+            Assert.IsFalse(characters.enabled);
+            return mesh;
+        }
+
+        [UnityTearDown]
+        public IEnumerator CloseNestedHost()
+        {
+            if (!SceneManager.GetSceneByPath(NestedHost).isLoaded)
+                yield break;
+            if (Application.isPlaying)
+                yield return new ExitPlayMode();
+            var host = SceneManager.GetSceneByPath(NestedHost);
+            if (host.isLoaded)
+                Close(host);
+            TearDown();
+        }
+
+        static float4x4 NestedPlacement(int depth)
+        {
+            var placement = float4x4.identity;
+            for (var i = 0; i < depth; i++)
+                placement = math.mul(placement, float4x4.TRS(new float3(0.5f, 0.2f, 0.1f), quaternion.RotateY(0.4f), new float3(1.2f, 1f, 0.8f)));
+            return math.mul(placement, float4x4.Translate(new float3(0.2f, 0.1f, -0.3f)));
+        }
+
+        static GameObject NestedCharacter(int index, Material[] materials, ref Mesh mesh)
+        {
+            var root = new GameObject("Player" + index);
+            root.transform.position = new Vector3(index * 4f, 0f, 2f);
+            var rig = root.AddComponent<RigAuthoring>();
+            rig.DiscoverClips = false;
+            rig.Engine = index == 3 ? Engine.Cpu : Engine.Gpu;
+            var model = new GameObject("Model").transform;
+            model.SetParent(root.transform, false);
+            model.gameObject.AddComponent<Animator>();
+            var parent = model;
+            for (var i = 0; i < index % 3; i++)
+            {
+                if (i > 0)
+                {
+                    parent = new GameObject("Offset").transform;
+                    parent.SetParent(model, false);
+                }
+                parent.localPosition = new Vector3(0.5f, 0.2f, 0.1f);
+                parent.localRotation = Quaternion.AngleAxis(0.4f * Mathf.Rad2Deg, Vector3.up);
+                parent.localScale = new Vector3(1.2f, 1f, 0.8f);
+            }
+            var holder = new GameObject("Mesh").transform;
+            holder.SetParent(index == 0 ? root.transform : parent, false);
+            holder.localPosition = new Vector3(0.2f, 0.1f, -0.3f);
+            var bones = new Transform[4];
+            for (var i = 0; i < bones.Length; i++)
+            {
+                bones[i] = new GameObject("Bone" + i).transform;
+                bones[i].SetParent(parent, false);
+                bones[i].localPosition = new Vector3(i % 2, i / 2, 0f);
+            }
+            if (mesh == null)
+            {
+                mesh = SkinMesh(holder, bones);
+                mesh.subMeshCount = 2;
+                mesh.SetTriangles(new[] { 0, 1, 2 }, 0);
+                mesh.SetTriangles(new[] { 2, 1, 3 }, 1);
+                mesh = SaveSkinMesh(mesh);
+            }
+            var renderer = holder.gameObject.AddComponent<SkinnedMeshRenderer>();
+            renderer.sharedMesh = mesh;
+            renderer.sharedMaterials = materials;
+            renderer.bones = bones;
+            renderer.rootBone = bones[0];
+            Assert.AreEqual(1, SkinnedMeshConversion.Convert(root));
+            Assert.AreEqual(MeshPath, AssetDatabase.GetAssetPath(holder.GetComponent<MeshFilter>().sharedMesh));
+            var clip = new AnimationClip { name = "Lift" + index };
+            var path = AnimationUtility.CalculateTransformPath(bones[3], model);
+            clip.SetCurve(path, typeof(Transform), "m_LocalPosition.x", AnimationCurve.Constant(0f, 1f, 1f));
+            clip.SetCurve(path, typeof(Transform), "m_LocalPosition.y", AnimationCurve.Constant(0f, 1f, 1.25f));
+            clip.SetCurve(path, typeof(Transform), "m_LocalPosition.z", AnimationCurve.Constant(0f, 1f, 0f));
+            AssetDatabase.CreateAsset(clip, Folder + "/Lift" + index + ".anim");
+            rig.Clips.Add(clip);
+            return root;
+        }
+
+        static Entity[] Players(EntityManager manager, float height)
+        {
+            var players = new Entity[4];
+            using var query = manager.CreateEntityQuery(typeof(Skin), typeof(SkinBinding), typeof(LocalToWorld));
+            using var skins = query.ToEntityArray(Allocator.Temp);
+            foreach (var skin in skins)
+            {
+                var rig = manager.GetComponentData<Skin>(skin).Rig;
+                if (!manager.HasComponent<LocalTransform>(rig) || manager.GetComponentData<SkinBinding>(skin).MatrixBase == 0)
+                    continue;
+                var position = manager.GetComponentData<LocalTransform>(rig).Position;
+                var index = (int)math.round(position.x / 4f);
+                if (index >= 0 && index < players.Length && math.distance(position, new float3(index * 4f, height, 2f)) < 0.001f)
+                    players[index] = rig;
+            }
+            return players;
+        }
+
+        static void CheckSkinnedPlayers(World world, Entity[] players, float4x4[] roots, bool moved)
+        {
+            var manager = world.EntityManager;
+            var skinning = world.GetExistingSystemManaged<SkinningSystem>();
+            using var query = manager.CreateEntityQuery(typeof(Skin), typeof(SkinBinding));
+            using var skins = query.ToEntityArray(Allocator.Temp);
+            for (var i = 0; i < players.Length; i++)
+            {
+                var rig = players[i];
+                Assert.AreEqual(i == 3, manager.HasComponent<CpuEngine>(rig));
+                var count = 0;
+                foreach (var skin in skins)
+                {
+                    if (manager.GetComponentData<Skin>(skin).Rig != rig)
+                        continue;
+                    count++;
+                    var actual = manager.GetComponentData<LocalToWorld>(skin).Value;
+                    var expected = math.mul(roots[i], NestedPlacement(i % 3));
+                    for (var column = 0; column < 4; column++)
+                        Assert.Less(math.cmax(math.abs(expected[column] - actual[column])), 1e-4f, "Player" + i + " column " + column);
+                    var matrices = Palette(skinning, manager, skin);
+                    Assert.AreEqual(4, matrices.Length);
+                    for (var b = 0; b < matrices.Length; b++)
+                    {
+                        var vertex = new float3(b % 2, b / 2, 0f) - new float3(0.2f, 0.1f, -0.3f);
+                        var skinned = math.transform(actual, math.transform(matrices[b], vertex));
+                        if (moved && i != 0 && b == 3)
+                            vertex.y += 0.25f;
+                        var target = math.transform(expected, vertex);
+                        Assert.Less(math.distance(target, skinned), 1e-4f, $"Player{i} vertex {b} moved={moved} expected={target} actual={skinned} palette={matrices[b]}");
+                    }
+                }
+                Assert.Greater(count, 0, "Player" + i + " lost its skin");
+            }
+        }
+
+        static IEnumerator WaitForSkinning(World world)
+        {
+            var skinning = world.GetExistingSystemManaged<SkinningSystem>();
+            var version = skinning.LastSystemVersion;
+            var timer = Stopwatch.StartNew();
+            while (skinning.LastSystemVersion == version)
+            {
+                Assert.Less(timer.Elapsed.TotalSeconds, LoadSeconds, "waiting for the updated skin palette");
+                yield return null;
+            }
+        }
+
+        static IEnumerator MoveNestedPlayers(float height, GameObject retire = null)
+        {
+            var world = World.DefaultGameObjectInjectionWorld;
+            var manager = world.EntityManager;
+            var timer = Stopwatch.StartNew();
+            var players = Players(manager, height);
+            while (Array.IndexOf(players, Entity.Null) >= 0)
+            {
+                Assert.Less(timer.Elapsed.TotalSeconds, LoadSeconds, "waiting for four bound skins");
+                yield return null;
+                players = Players(manager, height);
+            }
+            var roots = new float4x4[players.Length];
+            for (var i = 0; i < players.Length; i++)
+                roots[i] = float4x4.Translate(new float3(i * 4f, height, 2f));
+            CheckSkinnedPlayers(world, players, roots, false);
+            for (var i = 1; i < players.Length; i++)
+            {
+                var local = manager.GetComponentData<LocalTransform>(players[i]);
+                local.Position.z += 3f;
+                local.Scale = 1f + 0.25f * i;
+                local.Rotation = quaternion.RotateY(0.3f * i);
+                manager.SetComponentData(players[i], local);
+                roots[i] = local.ToMatrix();
+                var states = manager.GetBuffer<ClipState>(players[i]);
+                var clips = manager.GetBuffer<ClipAsset>(players[i]);
+                Playback.Play(ref states, Names.ClipAt(clips.AsNativeArray().AsReadOnlySpan(), 0), PlayOptions.Default.WithWrap(Wrap.Loop));
+            }
+            for (var i = 1; i < players.Length; i++)
+            {
+                while (manager.GetBuffer<ClipState>(players[i], true)[0].Phase == 0f)
+                {
+                    Assert.Less(timer.Elapsed.TotalSeconds, LoadSeconds, "waiting for Lift playback on Player" + i);
+                    yield return null;
+                }
+            }
+            yield return WaitForSkinning(world);
+            CheckSkinnedPlayers(world, players, roots, true);
+            if (retire == null)
+                yield break;
+            retire.SetActive(false);
+            EditorUtility.SetDirty(retire);
+            while (manager.Exists(players[2]) && !manager.HasComponent<Disabled>(players[2]))
+            {
+                Assert.Less(timer.Elapsed.TotalSeconds, LoadSeconds, "waiting for the edited player to leave");
+                yield return null;
+            }
+            yield return WaitForSkinning(world);
+            Array.Resize(ref players, 2);
+            CheckSkinnedPlayers(world, players, roots, true);
+        }
+
+        [UnityTest]
+        [Timeout(900000)]
+        public IEnumerator NestedSkinsFollowTheirOwnRigInClosedAndOpenSubScenes()
+        {
+            TestRigs.RequireGpu();
+            var scene = NewScene();
+            SceneManager.SetActiveScene(scene);
+            CreateFolder();
+            var materials = new Material[2];
+            for (var i = 0; i < materials.Length; i++)
+            {
+                materials[i] = new Material(Shader.Find("SA/Skinned Lit"));
+                AssetDatabase.CreateAsset(materials[i], Folder + "/Part" + i + ".mat");
+            }
+            Mesh mesh = null;
+            for (var i = 0; i < 4; i++)
+                NestedCharacter(i, materials, ref mesh);
+            SaveNestedScene(scene, mesh);
+            Close(scene);
+            SaveClosedHost(NewScene());
+            yield return new EnterPlayMode();
+            mesh = PreloadMesh(out var characters);
+            characters.enabled = true;
+            Assert.IsFalse(characters.IsLoaded);
+            yield return MoveNestedPlayers(0f);
+            GC.KeepAlive(mesh);
+            Unity.Scenes.Editor.SubSceneUtility.EditScene(characters);
+            yield return null;
+            Assert.IsTrue(characters.IsLoaded);
+            GameObject retire = null;
+            foreach (var player in characters.EditingScene.GetRootGameObjects())
+            {
+                var filter = player.GetComponentInChildren<SkinAuthoring>().GetComponent<MeshFilter>();
+                Assert.AreEqual(MeshPath, AssetDatabase.GetAssetPath(filter.sharedMesh));
+                player.transform.position += Vector3.up;
+                EditorUtility.SetDirty(player.transform);
+                if (player.name == "Player2")
+                    retire = player;
+            }
+            Assert.IsNotNull(retire);
+            yield return MoveNestedPlayers(1f, retire);
+            var editingScene = characters.EditingScene;
+            yield return SceneManager.UnloadSceneAsync(editingScene);
+            Assert.IsFalse(editingScene.isLoaded);
+            LogAssert.NoUnexpectedReceived();
         }
 
         [UnityTest]
@@ -300,7 +608,7 @@ namespace SA.Tests
         {
             TestRigs.RequireGpu();
             var scene = NewScene();
-            AssetDatabase.CreateFolder("Assets", "SA.BakeProbe");
+            CreateFolder();
             var shader = Shader.Find("SA/Skinned Lit");
             Assert.IsNotNull(shader, "the SA skinned shader was not found");
             var material = new Material(shader);
