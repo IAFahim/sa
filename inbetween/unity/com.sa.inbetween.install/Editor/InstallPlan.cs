@@ -76,12 +76,25 @@ namespace SA.Inbetween.Install
             return url.Substring(0, query) + "?path=" + folder + sibling + reference;
         }
 
+        static string AnimationSource(string ownSource, string package, string standalone)
+        {
+            if (string.IsNullOrEmpty(ownSource)) return standalone;
+            var normalized = ownSource.Replace('\\', '/');
+            const string installer = "inbetween/unity/com.sa.inbetween.install";
+            var start = normalized.LastIndexOf(installer, StringComparison.Ordinal);
+            if (start < 0) return standalone;
+            var end = start + installer.Length;
+            var suffix = normalized.Substring(end).TrimStart('/');
+            if (suffix.Length > 0 && suffix[0] != '#') return standalone;
+            return normalized.Substring(0, start) + "packages/" + package + suffix;
+        }
+
         public static List<PackageNeed> Needs(string ownName, string ownSource)
         {
             var needs = new List<PackageNeed>
             {
-                new PackageNeed("com.sa.motion.unity", MotionPackage),
-                new PackageNeed("com.sa.unity", SaUnityPackage),
+                new PackageNeed("com.sa.motion.unity", AnimationSource(ownSource, "com.sa.motion.unity", MotionPackage)),
+                new PackageNeed("com.sa.unity", AnimationSource(ownSource, "com.sa.unity", SaUnityPackage)),
             };
             foreach (var sibling in Siblings)
             {

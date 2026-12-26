@@ -10,17 +10,17 @@
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
         "Unity.Scenes",
-        "Unity.Transforms"
+        "Unity.Transforms",
+        "SA.Animation",
+        "SA.Animation.Content",
+        "SA.Motion"
     ],
     "includePlatforms": [
         "Editor"
     ],
     "overrideReferences": true,
     "precompiledReferences": [
-        "nunit.framework.dll",
-        "SA.Animation.dll",
-        "SA.Animation.Content.dll",
-        "SA.Motion.dll"
+        "nunit.framework.dll"
     ],
     "autoReferenced": false,
     "defineConstraints": [

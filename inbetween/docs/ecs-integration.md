@@ -21,7 +21,7 @@ request -> PortedGenerator (worker thread) -> .saib -> sa-soma-bake -> SA shared
    identical requests give bit-identical motion, so repeats never need to run again.
 5. Generated clips are 18 to 58 frames at 30 fps. Chain with several `--target` options, or
    crossfade between baked clips in the runtime, instead of generating per frame.
-6. The retarget and bake run in sa-motion (`tools/SA.Soma.Bake`, `SA.Soma`), not in the ECS
+6. The retarget and bake run in the SA checkout (`../tools/SA.Soma.Bake`, `SA.Soma`), not in the ECS
    runtime. Lanes join only through `.saib` and the SA clip file.
 
 ## Where each step runs

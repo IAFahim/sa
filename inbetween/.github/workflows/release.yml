@@ -7,6 +7,10 @@ on:
 permissions:
   contents: write
 
+defaults:
+  run:
+    working-directory: inbetween
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -16,13 +20,9 @@ jobs:
       CI: "true"
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: IAFahim/sa-motion
-          path: sa-motion
       - uses: actions/setup-dotnet@v4
         with:
-          global-json-file: global.json
+          global-json-file: inbetween/global.json
       - name: Test
         run: |
           dotnet build SA.Inbetween.sln -c Release -warnaserror
@@ -32,13 +32,16 @@ jobs:
           dotnet test --no-build -c Release --project tests/SA.Inbetween.Cli.Tests
           dotnet test --no-build -c Release --project tests/SA.Inbetween.Onnx.Tests
       - name: Package
-        run: SA_MOTION_DIR="$PWD/sa-motion" build/package-release.sh "${GITHUB_REF_NAME}"
+        run: build/package-release.sh "${GITHUB_REF_NAME}"
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "${GITHUB_REF_NAME}" dist/* --title "${GITHUB_REF_NAME}" --generate-notes
 
   windows-smoke:
+    defaults:
+      run:
+        working-directory: .
     needs: release
     runs-on: windows-latest
     steps:

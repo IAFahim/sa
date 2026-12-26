@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    working-directory: inbetween
+
 jobs:
   build-test:
     strategy:
@@ -22,7 +26,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          global-json-file: global.json
+          global-json-file: inbetween/global.json
+      - name: Check Unity sources
+        shell: bash
+        run: tools/test-sync-unity.sh
       - name: Restore
         run: dotnet restore SA.Inbetween.sln
       - name: Build (warnings as errors)

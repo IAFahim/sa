@@ -43,6 +43,18 @@ namespace SA.Inbetween.Install.Tests
             Assert.That(needs[0].Request, Does.StartWith("https://github.com/IAFahim/sa-motion.git?path=packages/com.sa.motion.unity#"));
         }
 
+        [TestCase("file:../libs/sa/", "")]
+        [TestCase("https://github.com/IAFahim/sa.git?path=/", "#revision")]
+        public void Unified_install_uses_one_checkout_for_all_packages(string prefix, string revision)
+        {
+            var source = prefix + "inbetween/unity/com.sa.inbetween.install" + revision;
+            var needs = InstallPlan.Needs("com.sa.inbetween.install", source);
+            Assert.That(needs[0].Request, Is.EqualTo(prefix + "packages/com.sa.motion.unity" + revision));
+            Assert.That(needs[1].Request, Is.EqualTo(prefix + "packages/com.sa.unity" + revision));
+            Assert.That(needs[2].Request, Is.EqualTo(prefix + "inbetween/unity/com.sa.inbetween.sa" + revision));
+            Assert.That(needs[3].Request, Is.EqualTo(prefix + "inbetween/unity/com.sa.inbetween.sa.timeline" + revision));
+        }
+
         [TestCase(null, true, true)]
         [TestCase("{}", true, true)]
         [TestCase("{\"testables\":[\"com.sa.inbetween.sa\"],\"scopedRegistries\":[{\"scopes\":[\"com.sa.inbetween.sa.timeline\"]}],\"dependencies\":{}}", true, true)]

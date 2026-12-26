@@ -5,3 +5,5 @@
 *.saib binary
 *.pose binary
 *.dll binary
+*.asmdef text eol=lf
+*.rsp text eol=lf

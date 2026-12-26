@@ -7,7 +7,6 @@ using UnityEngine.Timeline;
 
 namespace SA.Inbetween.Timeline.Editor
 {
-    /// <summary>Right-click one clip (bridges to the next clip) or two neighbouring clips on an Animation Track.</summary>
     [MenuEntry("Add Inbetween bridge", MenuPriority.CustomClipActionSection.customClipAction)]
     sealed class AddBridgeAction : ClipAction
     {

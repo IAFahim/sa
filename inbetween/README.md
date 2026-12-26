@@ -27,7 +27,7 @@ Generation never runs in an ECS system. It makes a finished clip once, and only 
 | A .NET library | `SA.Inbetween.*` projects under `src/` |
 | Unity Editor window and clip playback for SA characters | `unity/com.sa.inbetween.sa` |
 
-The retarget and bake step (`sa-soma-bake`) lives in the SA motion repository, not here, so the last two stages above need that repository and the `com.sa.unity` package. Everything up to the `.saib` file works on its own.
+The retarget and bake step (`sa-soma-bake`) lives in `../tools/SA.Soma.Bake` in the unified SA checkout. Playback uses `../packages/com.sa.unity`. Everything up to the `.saib` file works on its own.
 
 ## Install
 
@@ -54,7 +54,7 @@ sa-inbetween inspect walk.saib
 
 ### In Unity (SA characters)
 
-Install: Package Manager > **+** > **Install package from git URL** > `https://github.com/IAFahim/sa-inbetween.git?path=unity/com.sa.inbetween.install#v0.10.0`. That one package adds the others, downloads the tools and, after asking you once, NVIDIA's model (`docs/install.md`). New here: choose `SA > Inbetween > Create Demo Scene` and press the three buttons. Otherwise select two clips in the Project window, choose `Assets > Create > SA > Inbetween Bridge` and press **Generate** in the Inspector. The tools folder is set once in `Edit > Project Settings > SA Inbetween`. Step by step: `docs/designer-guide.md`.
+Install: Package Manager > **+** > **Install package from git URL** > `https://github.com/IAFahim/sa.git?path=/inbetween/unity/com.sa.inbetween.install#main`. That one package adds the others, downloads the tools and, after asking you once, NVIDIA's model (`docs/install.md`). New here: choose `SA > Inbetween > Create Demo Scene` and press the three buttons. Otherwise select two clips in the Project window, choose `Assets > Create > SA > Inbetween Bridge` and press **Generate** in the Inspector. The tools folder is set once in `Edit > Project Settings > SA Inbetween`. Step by step: `docs/designer-guide.md`.
 
 To chain moves on one Timeline row, add an **SA Inbetween/Chain Track** and put clips on it (run, jump, land, roll, walk): every gap becomes a generated in-between that bakes on its own, plays in the Timeline window, and the whole chain is written as one `.saclip`. Try `SA > Inbetween > Create Chain Demo`. To author single generations, `com.sa.inbetween.sa.timeline` (0.3.0) also has Source, Generate, Start/Goal Pose, Retarget / Bake, Export and Label clips on an **SA Inbetween/Generation Track**; **Bake Timeline** writes the same files and puts the result on the timeline. Try `SA > Inbetween > Create Generation Demo`. Designers: `docs/designer-guide.md` ("Author a generation on a Timeline"); programmers adding clip types: `docs/timeline-generation.md`.
 
@@ -70,7 +70,7 @@ For use from your own C# code, read `apps/SA.Inbetween.Cli/Program.cs` (a comple
 | `src/SA.Inbetween.Generators` | `PortedGenerator` (engine + `INetwork`), `SidecarGenerator` (TCP) |
 | `src/SA.Inbetween.Onnx` | `OnnxNetwork` (ONNX Runtime, net10.0) |
 | `apps/SA.Inbetween.Cli` | `sa-inbetween` tool |
-| `unity/com.sa.inbetween` | Unity package of the core libraries (`build/pack-unity.sh` builds the DLLs; they are not committed) |
+| `unity/com.sa.inbetween` | Unity source package for the four portable libraries and their Unity adapter |
 | `unity/com.sa.inbetween.sa` | Unity package: Inbetween Bridge recipes, `.saclip` importer and `SaClipPlayer` (needs `com.sa.unity`) |
 | `unity/com.sa.inbetween.sa.timeline` | Unity package: chain and generation timelines (author and bake in the Timeline window) and the right-click Timeline bridge |
 | `unity/com.sa.inbetween.install` | Unity package: the one Git URL to install (adds the other packages, tools, NVIDIA files after asking, settings) |
@@ -90,7 +90,21 @@ Known deviations (documented, not bugs):
 
 ## Develop
 
+Work from `inbetween/`. Edit the portable code in `src/`. Run `tools/sync-unity.sh` (Bash and Python 3)
+to refresh the checked-in Unity sources under `unity/com.sa.inbetween/Runtime/Portable`.
+The sync copies Soma, Contract, Engine and Generators verbatim, derives assembly references and
+friend access from their projects, and enables C# 10 and nullable checking per assembly.
+Unity compiles these sources directly. Remove any old `Plugins/SA.Inbetween.*.dll` files from local
+installations before upgrading. The .NET CLI, ONNX host and benchmark tools stay outside Unity.
+
+Install the portable package from disk using `unity/com.sa.inbetween/package.json`.
+For the bridge, installer and timeline see [Install](docs/install.md).
+`build/pack-unity.sh` forwards to the sync tool for older scripts.
+With a standalone checkout, set `SA_MOTION_DIR` to an SA checkout to include the baker in tool archives.
+
 ```bash
+tools/sync-unity.sh --check
+tools/test-sync-unity.sh
 dotnet build SA.Inbetween.sln -warnaserror
 dotnet test --project tests/SA.Inbetween.Tests
 dotnet test --project tests/SA.Inbetween.Architecture.Tests

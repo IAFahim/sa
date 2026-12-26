@@ -1,0 +1,5 @@
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SA.Inbetween.Contract")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SA.Inbetween.Engine")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SA.Inbetween.Generators")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SA.Inbetween.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SA.Inbetween.Benchmarks")]

@@ -233,3 +233,17 @@ forward at 1.0-1.2 m/s; targets 0.8-3.5 m away with -120..150 deg turns. Run tim
 `generate_animation` median 5.25 ms; stages encode 0.11, inference 4.67, decode 0.09,
 post_process 0.01 ms). Two separate runs produce identical manifests (aggregate
 `d3407ecd1ee2ec38a5df53cdd8748163d87a07220fd6a283a657bf4f2698bd41`, 306 files).
+
+## Reproducing local reference comparisons
+
+Run `tools/dump_goldens.py` only in the upstream motionbricks virtual environment.
+The evaluation run uses TensorRT FP32 with batch size one and CUDA graphs disabled.
+It sends twelve seeded synthetic requests, compares the public and stepwise engine outputs,
+then checks each intermediate against `tools/engine_reference.py`, the independent NumPy
+implementation of this specification. Chain requests take the previous result's last
+four frames. The timing sample uses 50 calls on the last request.
+Quaternions use XYZW and transforms store position XYZ followed by that quaternion.
+
+The pose library tool reads local BVH clips in groups of four consecutive poses at 30 Hz
+for context and target use. Keep the library and all evaluation dumps local. They contain
+NVIDIA-derived data and must never be shipped or committed.

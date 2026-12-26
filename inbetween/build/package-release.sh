@@ -9,7 +9,7 @@ for rid in linux-x64 win-x64; do
   cp LICENSE NOTICE README.md "stage/cli-$rid/"
   (cd stage && if [ "$rid" = win-x64 ]; then zip -qr "../dist/sa-inbetween-$version-$rid.zip" "cli-$rid"; else tar -czf "../dist/sa-inbetween-$version-$rid.tar.gz" "cli-$rid"; fi)
 done
-motion="${SA_MOTION_DIR:-../sa-motion}"
+motion="${SA_MOTION_DIR:-..}"
 if [ -d "$motion/tools/SA.Soma.Bake" ]; then
   for rid in linux-x64 win-x64; do
     tools="stage/tools-$rid/SaInbetween"
@@ -21,7 +21,7 @@ if [ -d "$motion/tools/SA.Soma.Bake" ]; then
     (cd "stage/tools-$rid" && if [ "$rid" = win-x64 ]; then zip -qr "../../dist/SaInbetween-tools-$version-$rid.zip" SaInbetween; else tar -czf "../../dist/SaInbetween-tools-$version-$rid.tar.gz" SaInbetween; fi)
   done
 fi
-build/pack-unity.sh >/dev/null
+tools/sync-unity.sh --check
 tar -czf "dist/com.sa.inbetween-$version.tgz" -C unity com.sa.inbetween
 tar -czf "dist/com.sa.inbetween.sa-$version.tgz" -C unity com.sa.inbetween.sa
 tar -czf "dist/com.sa.inbetween.sa.timeline-$version.tgz" -C unity com.sa.inbetween.sa.timeline

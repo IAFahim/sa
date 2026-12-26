@@ -14,9 +14,9 @@ namespace SA.Inbetween.Clips.Editor
     {
         public const string ModelSha256 = "856419dc72aeb14e591eebf4dd0ea05734a2506ddb00bcd39dd6dac2ad60f4fb";
         public const long ModelBytes = 757864273;
-        public const string IssuesUrl = "https://github.com/IAFahim/sa-inbetween/issues/new?template=bug-report.md";
-        public const string GuideUrl = "https://github.com/IAFahim/sa-inbetween/blob/main/docs/designer-guide.md";
-        public const string InstallUrl = "https://github.com/IAFahim/sa-inbetween/blob/main/docs/install.md";
+        public const string IssuesUrl = "https://github.com/IAFahim/sa/issues/new";
+        public const string GuideUrl = "https://github.com/IAFahim/sa/blob/main/inbetween/docs/designer-guide.md";
+        public const string InstallUrl = "https://github.com/IAFahim/sa/blob/main/inbetween/docs/install.md";
 
         static readonly string[] Packages =
         {

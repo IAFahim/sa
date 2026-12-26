@@ -8,17 +8,16 @@
     "Unity.Formats.Fbx.Editor",
     "Autodesk.Fbx",
     "Unity.Scenes",
-    "Unity.Entities"
+    "Unity.Entities",
+    "SA.Motion",
+    "SA.Animation",
+    "SA.Animation.Content"
   ],
   "includePlatforms": [
     "Editor"
   ],
   "overrideReferences": true,
-  "precompiledReferences": [
-    "SA.Motion.dll",
-    "SA.Animation.dll",
-    "SA.Animation.Content.dll"
-  ],
+  "precompiledReferences": [],
   "autoReferenced": true,
   "versionDefines": [
     {

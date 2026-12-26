@@ -1,9 +1,21 @@
 {
   "name": "SA.Inbetween.Unity.Tests",
-  "references": ["SA.Inbetween.Unity", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
-  "includePlatforms": ["Editor"],
+  "references": [
+    "SA.Inbetween.Unity",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner",
+    "SA.Inbetween.Soma",
+    "SA.Inbetween.Contract"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
   "overrideReferences": true,
-  "precompiledReferences": ["nunit.framework.dll", "SA.Inbetween.Soma.dll", "SA.Inbetween.Contract.dll"],
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
   "autoReferenced": false,
-  "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ]
 }

@@ -1,6 +1,3 @@
-# Independent NumPy reference of docs/engine/spec.md.
-# It never imports motionbricks or warp. dump_goldens.py runs it against the official
-# engine's dumps to prove the spec is complete. Section numbers refer to spec.md.
 from __future__ import annotations
 
 import numpy as np
@@ -18,8 +15,6 @@ ROTATION_OFFSET_OUT = 5 + (NUM_MODEL_JOINTS - 1) * 3
 ROTATION_OFFSET_IN = (NUM_MODEL_JOINTS - 1) * 3
 
 
-# S2 quaternion and transform primitives. Quaternions are [x, y, z, w]; transforms are
-# [px, py, pz, qx, qy, qz, qw].
 def qmul(a, b):
     ax, ay, az, aw = a
     bx, by, bz, bw = b
@@ -139,7 +134,6 @@ def blend_transform(t0, t1, w):
     return np.concatenate([p, qslerp(t0[3:], t1[3:], w)])
 
 
-# S3 skeleton binding.
 def bind_pose_skeleton(skeleton_names, parents, model_joint_names, heading_joints=("RightLeg", "LeftLeg")):
     index = {n: i for i, n in enumerate(skeleton_names)}
     model_to_pose = np.array([index[n] for n in model_joint_names], dtype=np.int32)
@@ -152,7 +146,6 @@ def bind_pose_skeleton(skeleton_names, parents, model_joint_names, heading_joint
     return model_to_pose, pose_to_model, index[heading_joints[0]], index[heading_joints[1]]
 
 
-# S4 token padding and forward kinematics.
 def pad_token(poses):
     n = poses.shape[0]
     return np.stack([poses[min(i, n - 1)] for i in range(POSES_PER_TOKEN)]), n
@@ -167,7 +160,6 @@ def forward_kinematics(local, parents, root_tx):
     return world
 
 
-# S5 heading and alignment.
 def heading_from_hips(right, left):
     across = np.array([right[0] - left[0], 0.0, right[2] - left[2]])
     n = np.sqrt(np.dot(across, across))
@@ -200,7 +192,6 @@ def align_world(world8, alignment):
     return out
 
 
-# S6 encode.
 def encode_inputs(world8, alignment, model_to_pose, right_leg, left_leg):
     grv = np.zeros((1, 8, 5))
     lrv = np.zeros((1, 8, 4))
@@ -226,7 +217,6 @@ def encode_inputs(world8, alignment, model_to_pose, right_leg, left_leg):
     return grv, lrv, lp, aligned
 
 
-# S7 conditions.
 def conditions(num_target_poses, allowed_token_counts):
     bits = 0
     for c in allowed_token_counts:
@@ -245,7 +235,6 @@ def conditions(num_target_poses, allowed_token_counts):
     return hg, hl, hp, allowed
 
 
-# S8 decode.
 def rotation_from_6d(a, b):
     x = vnormalize(a)
     z = vnormalize(np.cross(x, b))
@@ -291,7 +280,6 @@ def decode_output(pred, token_count, alignment, model_to_runtime, parents, pose_
     return frames, contacts
 
 
-# S9 endpoint correction.
 def root_endpoint_delta(generated, guide):
     rot = qmul(qconj(qnormalize(generated[3:])), qnormalize(guide[3:]))
     return np.concatenate([guide[:3] - generated[:3], qnormalize(rot)])
@@ -328,7 +316,6 @@ def apply_endpoint_correction(frames, start, end):
     return out
 
 
-# S11 optional target pose IK.
 SOMA_IK_CHAINS = (
     (1, "LeftArm", "LeftForeArm", "LeftHand", (0.0, -0.25, 0.0)),
     (2, "RightArm", "RightForeArm", "RightHand", (0.0, 0.25, 0.0)),
@@ -399,7 +386,6 @@ def apply_ik(pose, weight, pin_mask, pinned, chains, parents):
     return out
 
 
-# Comparison helpers.
 def rotation_error_deg(qa, qb):
     qa = qa / np.linalg.norm(qa, axis=-1, keepdims=True)
     qb = qb / np.linalg.norm(qb, axis=-1, keepdims=True)

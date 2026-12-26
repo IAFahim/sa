@@ -1,20 +1,25 @@
 # Install for a Unity project
 
-One Git URL. Tested on Unity 7000.0.0a16 with a new, empty **Universal 3D (URP)** project on Linux (0.10.0). Unity fetches the
-packages with Git, so `git` must be on the PATH (Windows: Git for Windows).
+From a unified SA checkout, use **Window > Package Manager > + > Install package from disk** and select
+`inbetween/unity/com.sa.inbetween.install/package.json`. Studio checks out SA at `libs/sa`.
+For a local manifest use a path relative to the project's Packages folder, such as
+`file:../../libs/sa/inbetween/unity/com.sa.inbetween.install` for a project directly beside libs.
+The installer resolves SA packages in that same checkout. Install the independent
+`inbetween/unity/com.sa.inbetween/package.json` directly for the SOMA API and Unity vector adapter.
+The bridge and timelines run the tools as external processes and can be installed independently of that API.
 
 ## 1. Add the installer by Git URL
 
 **Window > Package Manager > + > Install package from git URL**, paste, **Install**:
 
 ```
-https://github.com/IAFahim/sa-inbetween.git?path=unity/com.sa.inbetween.install#v0.10.0
+https://github.com/IAFahim/sa.git?path=/inbetween/unity/com.sa.inbetween.install#main
 ```
 
-That is the only line you type. The installer (`com.sa.inbetween.install`, no dependencies of its own) then:
+That is the only line you type. The installer (`com.sa.inbetween.install`, uses Newtonsoft JSON) then:
 
 1. **Adds the other packages to `Packages/manifest.json`**, because Package Manager cannot follow a Git dependency from a
-   package by itself: `com.sa.motion.unity` (sa-motion `e56b12f`), `com.sa.unity` 0.3.7, `com.sa.inbetween.sa` 0.10.0 and
+   package by itself: `com.sa.motion.unity` 0.1.3, `com.sa.unity` 0.4.2, `com.sa.inbetween.sa` 0.10.0 and
    `com.sa.inbetween.sa.timeline` 0.3.0 from the same Git revision as the installer, and `com.unity.formats.fbx` 5.1.6 (only
    needed for Export > FBX). Unity resolves and compiles them; the Console shows no errors.
 2. **Downloads the tools** from the matching GitHub release (`SaInbetween-tools-v0.10.0-linux-x64.tar.gz` or
@@ -79,19 +84,19 @@ question, and `-executeMethod SA.Inbetween.Install.InbetweenSetup.BatchFixAll` r
 If you prefer to edit `Packages/manifest.json` yourself, these are the lines it adds:
 
 ```json
-"com.sa.motion.unity": "https://github.com/IAFahim/sa-motion.git?path=packages/com.sa.motion.unity#e56b12fe81fb7166c2c8a0984025220e3c07bb48",
-"com.sa.unity": "https://github.com/IAFahim/com.sa.unity.git#v0.3.7",
-"com.sa.inbetween.sa": "https://github.com/IAFahim/sa-inbetween.git?path=unity/com.sa.inbetween.sa#v0.10.0",
-"com.sa.inbetween.sa.timeline": "https://github.com/IAFahim/sa-inbetween.git?path=unity/com.sa.inbetween.sa.timeline#v0.10.0",
+"com.sa.motion.unity": "https://github.com/IAFahim/sa.git?path=/packages/com.sa.motion.unity#main",
+"com.sa.unity": "https://github.com/IAFahim/sa.git?path=/packages/com.sa.unity#main",
+"com.sa.inbetween.sa": "https://github.com/IAFahim/sa.git?path=/inbetween/unity/com.sa.inbetween.sa#main",
+"com.sa.inbetween.sa.timeline": "https://github.com/IAFahim/sa.git?path=/inbetween/unity/com.sa.inbetween.sa.timeline#main",
 "com.unity.formats.fbx": "5.1.6",
 ```
 
-All three SA lines are needed: `com.sa.unity` depends on `com.sa.motion.unity`, and Unity cannot fetch that one by itself
+All four SA lines are needed: `com.sa.unity` depends on `com.sa.motion.unity`, and Unity cannot fetch that one by itself
 (without it: `Package [com.sa.motion.unity@0.1.0] cannot be found`). The tools archive is on the
 [v0.10.0 release page](https://github.com/IAFahim/sa-inbetween/releases/tag/v0.10.0) with `SHA256SUMS`
 (`sha256sum -c SHA256SUMS --ignore-missing`); unpack it into the project folder so it becomes `<project>/SaInbetween`.
 
-Optional, only if the project also uses Tl: `"com.tl.unity": "https://github.com/IAFahim/tl.unity.git?path=/com.tl.unity#main"`.
+Optional, only if the project also uses Tl: `"com.tl.unity": "https://github.com/IAFahim/sa.git?path=/tl/unity/com.tl.unity#main"`.
 The SA packages do not need it. With it, a generation timeline's Tl Settings (When it ends: Loop or Next) are honoured by Bake.
 
 ## Notes
