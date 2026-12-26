@@ -1,0 +1,52 @@
+{
+  "name": "SA.Layers.Tl.Tests",
+  "rootNamespace": "SA.Layers.Tests",
+  "references": [
+    "SA.Layers.Tests",
+    "SA.Layers.Tl",
+    "SA.Layers.Tl.Editor",
+    "SA.Layers",
+    "SA.Layers.Editor",
+    "SA.Runtime",
+    "SA.Editor",
+    "SA.Motion.Unity",
+    "SA.IK",
+    "SA.Reactions",
+    "SA.Reactions.Character",
+    "SA.Tl",
+    "Tl.Core",
+    "Tl.Unity",
+    "Tl.Unity.Bake",
+    "Tl.Unity.Editor",
+    "Unity.Burst",
+    "Unity.Collections",
+    "Unity.Entities",
+    "Unity.Mathematics",
+    "Unity.Physics",
+    "Unity.Transforms",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner",
+    "SA.Motion",
+    "SA.Animation"
+  ],
+  "allowUnsafeCode": true,
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS",
+    "SA_LAYERS_TL"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.sa.unity.tl",
+      "expression": "0.1.3",
+      "define": "SA_LAYERS_TL"
+    }
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ]
+}

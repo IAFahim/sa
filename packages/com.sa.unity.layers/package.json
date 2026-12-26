@@ -2,7 +2,7 @@
   "name": "com.sa.unity.layers",
   "version": "0.2.0",
   "displayName": "SA Layered ECS Controller",
-  "description": "Unmanaged Burst ECS locomotion trajectory, motion matching, 8-layer animation arbitration, motion warping, and IK/physics timeline bridge for SA.",
+  "description": "Unmanaged Burst ECS locomotion, motion matching, eight-layer animation arbitration, motion warping and IK/physics support for SA. Optional Timeline integration with com.sa.unity.tl.",
   "unity": "7000.0",
   "license": "MIT",
   "dependencies": {
@@ -10,7 +10,6 @@
     "com.sa.motion.unity": "0.1.4",
     "com.sa.unity.ik": "0.1.2",
     "com.sa.unity.reactions": "0.2.2",
-    "com.sa.unity.tl": "0.1.3",
     "com.unity.physics": "6.7.0"
   }
 }

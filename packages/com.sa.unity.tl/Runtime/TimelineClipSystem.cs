@@ -266,51 +266,8 @@ namespace SA.Tl
             }
         }
 
-        public static unsafe MaskId ResolveMask(in DynamicBuffer<MaskAsset> masks, LayerMaskMode mode)
-        {
-            if (mode == LayerMaskMode.FullBody)
-                return MaskId.Full;
-            if (!masks.IsCreated || masks.Length == 0)
-            {
-                UnityEngine.Debug.LogWarning("SA: Requested LayerMaskMode mask is missing because the character has no MaskAsset buffer.");
-                return MaskId.None;
-            }
-
-            var buf = stackalloc byte[10];
-            int len;
-            switch (mode)
-            {
-                case LayerMaskMode.UpperBody:
-                    len = 9;
-                    buf[0] = (byte)'U'; buf[1] = (byte)'p'; buf[2] = (byte)'p'; buf[3] = (byte)'e'; buf[4] = (byte)'r';
-                    buf[5] = (byte)'B'; buf[6] = (byte)'o'; buf[7] = (byte)'d'; buf[8] = (byte)'y';
-                    break;
-                case LayerMaskMode.ArmsOnly:
-                    len = 8;
-                    buf[0] = (byte)'A'; buf[1] = (byte)'r'; buf[2] = (byte)'m'; buf[3] = (byte)'s';
-                    buf[4] = (byte)'O'; buf[5] = (byte)'n'; buf[6] = (byte)'l'; buf[7] = (byte)'y';
-                    break;
-                case LayerMaskMode.HeadFace:
-                    len = 8;
-                    buf[0] = (byte)'H'; buf[1] = (byte)'e'; buf[2] = (byte)'a'; buf[3] = (byte)'d';
-                    buf[4] = (byte)'F'; buf[5] = (byte)'a'; buf[6] = (byte)'c'; buf[7] = (byte)'e';
-                    break;
-                case LayerMaskMode.SpineAndUp:
-                    len = 10;
-                    buf[0] = (byte)'S'; buf[1] = (byte)'p'; buf[2] = (byte)'i'; buf[3] = (byte)'n'; buf[4] = (byte)'e';
-                    buf[5] = (byte)'A'; buf[6] = (byte)'n'; buf[7] = (byte)'d'; buf[8] = (byte)'U'; buf[9] = (byte)'p';
-                    break;
-                default:
-                    UnityEngine.Debug.LogWarning("SA: Requested LayerMaskMode mask is unsupported.");
-                    return MaskId.None;
-            }
-
-            var hash = xxHash3.Hash64(buf, len).x;
-            var found = Names.Mask(masks.AsNativeArray().AsReadOnlySpan(), hash);
-            if (found.IsNone)
-                UnityEngine.Debug.LogWarning("SA: Requested LayerMaskMode mask was not found on this character rig.");
-            return found;
-        }
+        public static MaskId ResolveMask(in DynamicBuffer<MaskAsset> masks, LayerMaskMode mode) =>
+            Names.ResolveMask(masks, mode);
 
         public static PlayOptions OptionsOf(in TimelineClip timeline) => PlayOptions.Default
             .WithWrap(timeline.Loop ? Wrap.Loop : Wrap.Clamp)
