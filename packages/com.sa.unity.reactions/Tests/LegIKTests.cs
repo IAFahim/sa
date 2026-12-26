@@ -121,6 +121,33 @@ namespace SA.Reactions.Tests
             LogAssert.Expect(UnityEngine.LogType.Log, "SA Leg IK on 'watcher rig': feet are planted. Green crosses in the Scene view mark each planted foot (Tools > SA > Show Leg IK Contacts turns them off).");
             watch.Update(world.Unmanaged);
             watch.Update(world.Unmanaged);
+            for (var i = 0; i < 64; i++)
+            {
+                var transient = manager.CreateEntity(typeof(LegIK), typeof(LegIKFoot), typeof(LocalToWorld));
+                watch.Update(world.Unmanaged);
+                Assert.AreEqual(2, world.Unmanaged.GetUnsafeSystemRef<LegIKWatchSystem>(watch).WatchCount);
+                manager.DestroyEntity(transient);
+            }
+            watch.Update(world.Unmanaged);
+            Assert.AreEqual(1, world.Unmanaged.GetUnsafeSystemRef<LegIKWatchSystem>(watch).WatchCount);
+            manager.AddComponent<Disabled>(rig);
+            watch.Update(world.Unmanaged);
+            Assert.AreEqual(0, world.Unmanaged.GetUnsafeSystemRef<LegIKWatchSystem>(watch).WatchCount);
+            manager.RemoveComponent<Disabled>(rig);
+            manager.SetComponentData(rig, new LegIK { Weight = 0f });
+            leg.State.Planted = 0;
+            feet = manager.GetBuffer<LegIKFoot>(rig);
+            feet[0] = leg;
+            world.SetTime(new TimeData(1, 1f));
+            watch.Update(world.Unmanaged);
+            var warning = "SA Leg IK on 'watcher rig': " + LegIKAdvice.Message(LegIKCause.WeightZero);
+            LogAssert.Expect(UnityEngine.LogType.Warning, warning);
+            for (var tick = 1; tick <= 12; tick++)
+            {
+                world.SetTime(new TimeData(1 + tick * 0.25, 0.25f));
+                watch.Update(world.Unmanaged);
+            }
+            watch.Update(world.Unmanaged);
             LogAssert.NoUnexpectedReceived();
         }
 
