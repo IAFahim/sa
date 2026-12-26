@@ -412,8 +412,19 @@ namespace SA.Editor
             return size.x <= size.y && size.x <= size.z ? 0 : size.y <= size.z ? 1 : 2;
         }
 
-        public static BlobAssetReference<Clip> BuildClip(Transform root, List<Transform> skeleton, AnimationClip clip, float sampleRate, Hash128 rigId, Hash128 id, bool inPlace = false, Transform motionBone = null, List<string> notes = null, bool footIK = false) =>
-            BuildClipWithBudget(root, skeleton, clip, sampleRate, rigId, id, out _, inPlace, motionBone, notes, footIK);
+        public static BlobAssetReference<Clip> BuildClip(Transform root, List<Transform> skeleton, AnimationClip clip, float sampleRate, Hash128 rigId, Hash128 id, bool inPlace = false, Transform motionBone = null, List<string> notes = null, bool footIK = false)
+        {
+            var baked = BuildClipWithBudget(root, skeleton, clip, sampleRate, rigId, id, out var budget, inPlace, motionBone, notes, footIK);
+            if (!baked.IsCreated)
+            {
+                var message = budget.Rejection(clip);
+                if (notes != null)
+                    notes.Add(message);
+                else
+                    Debug.LogError($"SA: {root.name}: {message}", root);
+            }
+            return baked;
+        }
 
         internal static BlobAssetReference<Clip> BuildClipWithBudget(Transform root, List<Transform> skeleton, AnimationClip clip, float sampleRate, Hash128 rigId, Hash128 id, out ClipBudget budget, bool inPlace = false, Transform motionBone = null, List<string> notes = null, bool footIK = false)
         {
