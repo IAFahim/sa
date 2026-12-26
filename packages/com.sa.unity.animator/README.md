@@ -15,4 +15,6 @@ Use Unity's **Animation Track** for an Animator. The **SA/Play Clip** and **SA/S
 
 ## Edit Mode checks
 
-Open [tests/AnimatorTimeline](../../tests/AnimatorTimeline) in a disposable Unity 7 checkout. Its manifest installs this local package and Test Framework. Run `SA.AnimatorTimeline.Tests` in Edit Mode. The fixture creates a temporary additive scene, controller, prefab, Timeline and clip and removes its assets during teardown. For the manual check, repeat steps 1–4 after reopening the saved scene. Running the menu again should open the same bound track.
+Run `SA.AnimatorTimeline.Tests` in Edit Mode in a disposable Unity 7 checkout of [tests/AnimatorTimeline](../../tests/AnimatorTimeline). Its manifest installs this local package and Test Framework. For an interactive run, open a saved scene and close the Timeline window first. The menu test selects a character and its child, opens Timeline twice and closes the window it created.
+
+The fixture uses an additive scene alongside a saved scene. In batch mode it can replace a single clean untitled startup scene with an empty test scene. It stops before creating test assets if the active untitled scene has unsaved edits. Teardown removes the fixture assets. For the manual check, reopen your saved character scene and repeat steps 1–4. Running the menu again should open the same bound track.
