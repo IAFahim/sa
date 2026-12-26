@@ -1,6 +1,7 @@
 using UnityEditor;
 using UnityEngine;
 #if SA_TL_ECS
+using System.Collections.Generic;
 using Tl.Unity;
 using UnityEngine.Playables;
 using UnityEngine.Timeline;
@@ -12,6 +13,7 @@ namespace SA.Tl.Editor
     public sealed class AnimationClipRefDrawer : PropertyDrawer
     {
         internal const string MissingClip = "This character cannot play this clip yet. Add it to Rig Authoring > Animation packs.";
+        internal const string ZeroWeight = "Weight is 0, so this animation will not show. Set Weight above 0.";
 
         public override float GetPropertyHeight(SerializedProperty property, GUIContent label) =>
             EditorGUIUtility.singleLineHeight * (Hint(property, AnimationClipRefs.ClipOf(Read(property))) != null ? 4 : 1);
@@ -24,14 +26,7 @@ namespace SA.Tl.Editor
             EditorGUI.BeginChangeCheck();
             var picked = (AnimationClip)EditorGUI.ObjectField(field, label, current, typeof(AnimationClip), false);
             if (EditorGUI.EndChangeCheck())
-            {
-#if SA_TL_ECS
-                var blend = Sibling(property, nameof(PlayClip.BlendSeconds));
-                if (current == null && picked != null && blend != null && blend.floatValue == 0f && !TargetsAnimator(property, out _))
-                    blend.floatValue = AnimationClipRefs.FirstBlendSeconds;
-#endif
-                Write(property, AnimationClipRefs.Of(picked));
-            }
+                Assign(property, picked);
             EditorGUI.EndProperty();
             if (position.height > field.height)
             {
@@ -44,16 +39,38 @@ namespace SA.Tl.Editor
             }
         }
 
+        public static void Assign(SerializedProperty property, AnimationClip clip)
+        {
+            var reference = AnimationClipRefs.Of(clip);
+            if (reference.IsSet && !Read(property).IsSet)
+            {
+#if SA_TL_ECS
+                if (!TargetsAnimator(property, new List<RigAuthoring>()))
+                    SetIfZero(Sibling(property, nameof(PlayClip.BlendSeconds)), AnimationClipRefs.FirstBlendSeconds);
+#endif
+                SetIfZero(Sibling(property, nameof(ScrubClip.Weight)), AnimationClipRefs.FirstWeight);
+            }
+            Write(property, reference);
+        }
+
+        static void SetIfZero(SerializedProperty value, float first)
+        {
+            if (value != null && value.floatValue == 0f)
+                value.floatValue = first;
+        }
+
         static string Hint(SerializedProperty property, AnimationClip clip)
         {
             var layer = Sibling(property, nameof(ScrubClip.Layer));
 #if SA_TL_ECS
-            if (!TargetsAnimator(property, out var rig))
+            var rigs = new List<RigAuthoring>();
+            if (!TargetsAnimator(property, rigs))
             {
                 if (clip == null)
                     return "Pick an animation from Rig Authoring > Animation packs to play this clip.";
-                if (rig != null && !SA.Editor.AnimationDiscovery.Clips(rig).Contains(clip))
-                    return MissingClip;
+                foreach (var rig in rigs)
+                    if (!SA.Editor.AnimationDiscovery.Clips(rig).Contains(clip))
+                        return MissingClip;
                 if (layer != null && layer.intValue >= SA.Animation.LayerArbitration.LayerCount)
                     return "Set Layer to a number from 0 to 7 so the character can play this animation.";
             }
@@ -67,30 +84,30 @@ namespace SA.Tl.Editor
                     return "For a scene Animator, set Layer to 0 and Blend Mode to Override.";
             }
             var weight = Sibling(property, nameof(ScrubClip.Weight));
-            var parameter = Sibling(property, "Weight_Param");
+            var parameter = Sibling(property, nameof(ScrubClip.Weight) + "_Param");
             if (weight != null && weight.floatValue <= 0f && (parameter == null || string.IsNullOrEmpty(parameter.stringValue)))
-                return "Weight hides this animation. Set Weight to 1 to see it at full strength.";
+                return ZeroWeight;
             return null;
         }
 
 #if SA_TL_ECS
-        static bool TargetsAnimator(SerializedProperty property, out RigAuthoring rig)
+        static bool TargetsAnimator(SerializedProperty property, List<RigAuthoring> rigs)
         {
-            rig = null;
             if (!(property.serializedObject.targetObject is TlClip clip) || clip.Data == null)
                 return false;
             var path = AssetDatabase.GetAssetPath(clip);
             if (string.IsNullOrEmpty(path))
                 return false;
+            var animator = false;
             foreach (var director in Object.FindObjectsByType<PlayableDirector>(FindObjectsInactive.Include))
             {
                 if (!(director.playableAsset is TimelineAsset timeline) || AssetDatabase.GetAssetPath(timeline) != path)
                     continue;
                 if (clip.Data.ClipType == typeof(LayeredClip))
                 {
-                    rig = director.GetComponentInParent<RigAuthoring>();
-                    if (rig != null)
-                        return false;
+                    var character = director.GetComponentInParent<RigAuthoring>();
+                    if (character != null)
+                        rigs.Add(character);
                     continue;
                 }
                 foreach (var output in timeline.GetOutputTracks())
@@ -104,12 +121,15 @@ namespace SA.Tl.Editor
                         var actor = TlTrack.TargetOf(director, track);
                         if (actor == null)
                             continue;
-                        rig = actor.GetComponentInParent<RigAuthoring>();
-                        return rig == null && actor.TryGetComponent<Animator>(out _);
+                        var rig = actor.GetComponentInParent<RigAuthoring>();
+                        if (rig != null)
+                            rigs.Add(rig);
+                        else
+                            animator |= actor.TryGetComponent<Animator>(out _);
                     }
                 }
             }
-            return false;
+            return animator && rigs.Count == 0;
         }
 #endif
 

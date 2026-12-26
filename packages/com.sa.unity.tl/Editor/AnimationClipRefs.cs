@@ -7,6 +7,7 @@ namespace SA.Tl.Editor
     public static class AnimationClipRefs
     {
         public const float FirstBlendSeconds = 0.25f;
+        public const float FirstWeight = 1f;
 
         public static AnimationClipRef Of(AnimationClip clip)
         {

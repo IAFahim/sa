@@ -337,6 +337,36 @@ namespace SA.Tl.Tests
             Assert.That(AnimationClipRefs.ClipOf(default), Is.Null);
         }
 
+        [TestCase("LayeredClip")]
+        [TestCase("ScrubClip")]
+        public void PickingTheFirstAnimationMakesANewClipVisible(string clip)
+        {
+            AssetDatabase.CreateFolder("Assets", "SA.Tl.Tests.Temp");
+            var wave = new AnimationClip { name = "Wave" };
+            var nod = new AnimationClip { name = "Nod" };
+            AssetDatabase.CreateAsset(wave, Folder + "/Wave.anim");
+            AssetDatabase.CreateAsset(nod, Folder + "/Nod.anim");
+            var added = ScriptableObject.CreateInstance<TlClip>();
+            added.Data = global::Tl.Unity.Editor.TlMenuStubs.Template("Tl.Generated.SA_Tl_" + clip + "_TlData, SA.Tl").CreateDefault();
+            AssetDatabase.CreateAsset(added, Folder + "/Added.asset");
+            var serialized = new SerializedObject(added);
+            var animation = serialized.FindProperty("Data.Clip");
+            var weight = serialized.FindProperty("Data.Weight");
+            Assert.That(weight.floatValue, Is.EqualTo(AnimationClipRefs.FirstWeight));
+
+            weight.floatValue = 0f;
+            AnimationClipRefDrawer.Assign(animation, wave);
+            Assert.That(weight.floatValue, Is.EqualTo(1f));
+
+            weight.floatValue = 0f;
+            AnimationClipRefDrawer.Assign(animation, nod);
+            serialized.ApplyModifiedProperties();
+            AssetDatabase.SaveAssets();
+            Resources.UnloadAsset(added);
+            var reopened = new SerializedObject(AssetDatabase.LoadAssetAtPath<TlClip>(Folder + "/Added.asset"));
+            Assert.That(reopened.FindProperty("Data.Weight").floatValue, Is.EqualTo(0f), "a weight of 0 set on purpose has to stay");
+        }
+
         [Test]
         public void LayeredClipPlaysConcurrentlyOnIndependentLayersAndStopsOnExit()
         {
