@@ -20,6 +20,23 @@ namespace SA.Tl.Tests
 {
     public sealed class TimelineClipTests
     {
+        [TestCase("PlayClip", "SA/Play Clip")]
+        [TestCase("ScrubClip", "SA/Scrub Clip")]
+        [TestCase("LayeredClip", "SA/Play Layer")]
+        [TestCase("TimelineLookAtClip", "SA/Look At Weight")]
+        [TestCase("TimelineReactionClip", "SA/Reaction Drive")]
+        [TestCase("TimelineActionMarkerClip", "SA/Event Marker")]
+        [TestCase("TimelineMotionControlClip", "SA/Motion Control")]
+        [TestCase("TimelineMotionWarpClip", "SA/Motion Warp")]
+        public void TimelineMenuCreatesNamedTemplate(string clip, string menu)
+        {
+            var stub = "SA_Tl_" + clip + "_TlMenu";
+            var mirror = "Tl.Generated.SA_Tl_" + clip + "_TlData, SA.Tl";
+            var wanted = global::Tl.Unity.Editor.TlMenuStubFiles.Wanted();
+            Assert.That(wanted[stub + ".cs"], Is.EqualTo(global::Tl.Unity.Editor.TlMenuStubFiles.Text(stub, menu, mirror)));
+            Assert.That(global::Tl.Unity.Editor.TlMenuStubs.Template(mirror).MenuName, Is.EqualTo(menu));
+        }
+
         const string Folder = "Assets/SA.Tl.Tests.Temp";
 
         World world;
