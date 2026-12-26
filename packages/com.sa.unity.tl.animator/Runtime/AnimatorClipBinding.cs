@@ -6,16 +6,16 @@ using UnityEngine.Playables;
 
 namespace SA.Tl
 {
+    [Serializable]
+    internal struct AnimatorClipSource
+    {
+        public AnimationClipRef Key;
+        public AnimationClip Asset;
+    }
+
     public abstract class AnimatorClipBinding<T> : TlBinding<T> where T : unmanaged
     {
-        [Serializable]
-        struct Source
-        {
-            public AnimationClipRef Key;
-            public AnimationClip Asset;
-        }
-
-        [SerializeField, HideInInspector] Source[] sources = Array.Empty<Source>();
+        [SerializeField, HideInInspector] AnimatorClipSource[] sources = Array.Empty<AnimatorClipSource>();
         Animator target;
         PlayableGraph graph;
         AnimationClipPlayable current;
@@ -58,7 +58,7 @@ namespace SA.Tl
                 index++;
             if (index == sources.Length)
                 Array.Resize(ref sources, index + 1);
-            sources[index] = new Source { Key = key, Asset = asset };
+            sources[index] = new AnimatorClipSource { Key = key, Asset = asset };
         }
 
         protected abstract void ReleaseOtherBinding();

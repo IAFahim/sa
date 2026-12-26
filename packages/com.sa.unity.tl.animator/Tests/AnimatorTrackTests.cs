@@ -60,10 +60,10 @@ namespace SA.Tl.Tests
 
             var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
             AssetDatabase.CreateAsset(timeline, folder + "/Moves.playable");
-            var player = new GameObject("Sequence").AddComponent<PlayableDirector>();
+            var player = Actor("Left", -2).AddComponent<PlayableDirector>();
             player.playOnAwake = false;
             player.playableAsset = timeline;
-            AddTrack(player, timeline, Actor("Left", -2), leftKey, scrub);
+            AddTrack(player, timeline, player.gameObject, leftKey, scrub);
             AddTrack(player, timeline, Actor("Right", -5), rightKey, scrub);
             Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(2));
             Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(2));
@@ -76,7 +76,7 @@ namespace SA.Tl.Tests
             var roots = scene.GetRootGameObjects();
             var left = roots.Single(item => item.name == "Left");
             var right = roots.Single(item => item.name == "Right");
-            var host = roots.Single(item => item.name == "Sequence").GetComponent<TlDirector>();
+            var host = left.GetComponent<TlDirector>();
             Assert.That(left.GetComponents<TlBinding>().Length, Is.EqualTo(1));
             Assert.That(right.GetComponents<TlBinding>().Length, Is.EqualTo(1));
 
@@ -101,7 +101,7 @@ namespace SA.Tl.Tests
             host.Seek(0.75);
             Expect(left, -2);
             Expect(right, scrub ? 3 : 9);
-            Object.DestroyImmediate(left);
+            Object.DestroyImmediate(left.GetComponent<TlBinding>());
             host.Seek(0.9);
             Expect(right, scrub ? 1.2f : 10.8f);
             host.enabled = false;
@@ -142,7 +142,8 @@ namespace SA.Tl.Tests
                 clip.Data = new SA_Tl_PlayClip_TlData { Clip = key, End = ClipEnd.Hold };
             EditorUtility.SetDirty(clip);
             EditorUtility.SetDirty(track);
-            player.SetGenericBinding(track, actor);
+            if (actor != player.gameObject)
+                player.SetGenericBinding(track, actor);
         }
 
         static void Expect(GameObject actor, float position)

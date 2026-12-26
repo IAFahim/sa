@@ -1,8 +1,8 @@
 # SA clips on a scene Animator
 
-Install the Tl GameObject host with per-track bindings (binding68 at 78b63ad3 or a compatible revision), com.sa.unity.tl and com.sa.unity.tl.animator from disk. For baked rigs also install com.sa.unity and its motion dependency. Unity Timeline setup in com.sa.unity.animator is independent.
+Install com.tl.unity from the revision with the GameObject host and `TlTrack.TargetOf`. Install com.sa.unity.tl and com.sa.unity.tl.animator from this checkout. For baked rigs also install com.sa.unity and its motion dependency. Unity Timeline setup in com.sa.unity.animator is independent.
 
-1. Give a scene Playable Director a Timeline. Add **SA/Play Clip** or **SA/Scrub Clip** from the Tl track menu. Drag the GameObject with the Animator onto the track binding. Use a separate track per character and one director per Animator.
+1. Give a scene Playable Director a Timeline. Add **SA/Play Clip** or **SA/Scrub Clip** from the Tl track menu. Drag the GameObject with the Animator onto the track binding. An initially unbound track can use the Animator on the director itself. Use a separate track per character and one director per Animator.
 2. Drag a compatible non-legacy AnimationClip onto **Clip** in the Timeline clip Inspector. For Scrub set Weight to 1 for full motion. The default phase range runs from 0 to 1. Set Start Phase to 1 and End Phase to 0 to reverse it.
 3. Select the director GameObject and choose **Tools > SA > Bind Tl Animator Clips**. This adds Tl Director and the typed receivers, and saves direct asset references on each actor for the player. Repeat after changing clip assets or targets. Save the scene and Timeline.
 4. Seek in Timeline or play the director. Play measures seconds from the start at 60 Tl ticks per second and respects End. Scrub maps the window to phase and applies the weight curve. Stopping or disabling the director restores the captured transform pose. Undo reverses setup.

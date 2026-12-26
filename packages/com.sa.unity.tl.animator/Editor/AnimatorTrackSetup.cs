@@ -52,10 +52,38 @@ namespace SA.Tl.Editor
             return count;
         }
 
+        static bool IncludeLocalReceiver(TlDirector host, TlBinding receiver)
+        {
+            var serialized = new SerializedObject(host);
+            var targets = serialized.FindProperty("bindings");
+            if (targets == null)
+            {
+                Debug.LogWarning($"{host.name}: add the local {receiver.ValueType.Name} receiver to Tl Director bindings in the Inspector.", host);
+                return false;
+            }
+            for (var i = 0; i < targets.arraySize; i++)
+            {
+                var item = targets.GetArrayElementAtIndex(i).objectReferenceValue as TlBinding;
+                if (item == receiver)
+                    return true;
+                if (item != null && item.ValueType == receiver.ValueType)
+                {
+                    Debug.LogWarning($"{host.name}: Tl Director already sends {item.ValueType.Name} to {item.name}. Use a separate actor or update Bindings.", host);
+                    return false;
+                }
+            }
+            var index = targets.arraySize;
+            targets.arraySize++;
+            targets.GetArrayElementAtIndex(index).objectReferenceValue = receiver;
+            serialized.ApplyModifiedProperties();
+            return true;
+        }
+
         static int Bind<TReceiver, TValue>(PlayableDirector player, TlTrack track, AnimationClipRef key)
             where TReceiver : AnimatorClipBinding<TValue> where TValue : unmanaged
         {
-            if (!(player.GetGenericBinding(track) is GameObject actor) || actor == null || !actor.TryGetComponent<Animator>(out _))
+            var actor = TlTrack.TargetOf(player, track);
+            if (actor == null || !actor.TryGetComponent<Animator>(out _))
             {
                 Debug.LogWarning($"{player.name}: drag a GameObject with an Animator onto {track.name}.", player);
                 return 0;
@@ -70,6 +98,13 @@ namespace SA.Tl.Editor
                 receiver = Undo.AddComponent<TReceiver>(actor);
             if (receiver == null)
                 return 0;
+            if (actor == player.gameObject)
+            {
+                if (!actor.TryGetComponent<TlDirector>(out var host))
+                    host = Undo.AddComponent<TlDirector>(actor);
+                if (!IncludeLocalReceiver(host, receiver))
+                    return 0;
+            }
             Undo.RecordObject(receiver, "Bind Tl AnimationClip");
             receiver.Register(key, asset);
             PrefabUtility.RecordPrefabInstancePropertyModifications(receiver);
