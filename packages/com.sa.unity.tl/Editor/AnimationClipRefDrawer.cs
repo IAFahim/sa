@@ -23,6 +23,10 @@ namespace SA.Tl.Editor
         internal const string MissingAnimatorClip = "Choose a non-legacy AnimationClip. Select the Playable Director and run Tools > SA > Bind Tl Animator Clips.";
         internal const string InvalidAnimatorScrub = "For a scene Animator, set Layer to 0 and Blend Mode to Override.";
 #endif
+#if SA_TL_ECS && SA_TL_ANIMATOR
+        internal const string MissingMixedClip = "Pick a non-legacy animation from Rig Authoring > Animation packs, then run Tools > SA > Bind Tl Animator Clips for the scene Animator.";
+        internal const string UnsupportedAnimatorLayer = "Play Layer requires Rig Authoring and does not run on a scene Animator.";
+#endif
 #if !SA_TL_ECS && !SA_TL_ANIMATOR
         internal const string MissingHost = "Install com.sa.unity for baked rigs or com.sa.unity.tl.animator for scene Animators to play this clip.";
 #endif
@@ -57,7 +61,8 @@ namespace SA.Tl.Editor
             if (reference.IsSet && !Read(property).IsSet)
             {
 #if SA_TL_ECS && SA_TL_ANIMATOR
-                if (!TargetsAnimator(property, new List<RigAuthoring>()))
+                var hosts = InspectTargets(property, null);
+                if (hosts.HasRig || !hosts.HasAnimator)
                     SetIfZero(Sibling(property, nameof(PlayClip.BlendSeconds)), AnimationClipRefs.FirstBlendSeconds);
 #elif SA_TL_ECS
                 SetIfZero(Sibling(property, nameof(PlayClip.BlendSeconds)), AnimationClipRefs.FirstBlendSeconds);
@@ -81,32 +86,38 @@ namespace SA.Tl.Editor
             var layer = Sibling(property, nameof(ScrubClip.Layer));
 #if SA_TL_ECS
             var rigs = new List<RigAuthoring>();
+            var hosts = InspectTargets(property, rigs);
 #if SA_TL_ANIMATOR
-            if (!TargetsAnimator(property, rigs))
+            var checkRig = hosts.HasRig || !hosts.HasAnimator;
+#endif
+            if (clip == null)
             {
-                if (clip == null)
-                    return MissingRigClip;
+#if SA_TL_ANIMATOR
+                if (hosts.HasRig && hosts.HasAnimator)
+                    return MissingMixedClip;
+                if (hosts.HasAnimator)
+                    return MissingAnimatorClip;
+#endif
+                return MissingRigClip;
+            }
+            if (hosts.HasRig)
                 foreach (var rig in rigs)
                     if (!SA.Editor.AnimationDiscovery.Clips(rig).Contains(clip))
                         return MissingClip;
-                if (layer != null && layer.intValue >= SA.Animation.LayerArbitration.LayerCount)
-                    return InvalidRigLayer;
-            }
-            else
+#if SA_TL_ANIMATOR
+            if (hosts.HasAnimator)
             {
-                if (clip == null || clip.legacy)
+                if (clip.legacy)
                     return MissingAnimatorClip;
                 var mode = Sibling(property, nameof(ScrubClip.BlendMode));
                 if ((layer != null && layer.intValue != 0) || (mode != null && mode.enumValueIndex != 0))
                     return InvalidAnimatorScrub;
             }
+            if (checkRig && layer != null && layer.intValue >= SA.Animation.LayerArbitration.LayerCount)
+                return InvalidRigLayer;
+            if (hosts.HasUnsupportedAnimator)
+                return UnsupportedAnimatorLayer;
 #else
-            TargetsAnimator(property, rigs);
-            if (clip == null)
-                return MissingRigClip;
-            foreach (var rig in rigs)
-                if (!SA.Editor.AnimationDiscovery.Clips(rig).Contains(clip))
-                    return MissingClip;
             if (layer != null && layer.intValue >= SA.Animation.LayerArbitration.LayerCount)
                 return InvalidRigLayer;
 #endif
@@ -126,27 +137,56 @@ namespace SA.Tl.Editor
         }
 
 #if SA_TL_ECS
-        static bool TargetsAnimator(SerializedProperty property, List<RigAuthoring> rigs)
+        struct TargetHosts
         {
+            public bool HasRig;
+#if SA_TL_ANIMATOR
+            public bool HasAnimator;
+            public bool HasUnsupportedAnimator;
+#endif
+        }
+
+        static bool TryTimeline(PlayableDirector director, string path, out TimelineAsset timeline)
+        {
+            if (director.playableAsset is TimelineAsset primary && AssetDatabase.GetAssetPath(primary) == path)
+            {
+                timeline = primary;
+                return true;
+            }
+            if (director.TryGetComponent<TlAlsoPlays>(out var also))
+            {
+                foreach (var other in also.Timelines)
+                    if (other != null && AssetDatabase.GetAssetPath(other) == path)
+                    {
+                        timeline = other;
+                        return true;
+                    }
+                foreach (var other in also.PlayOnAwake)
+                    if (other != null && AssetDatabase.GetAssetPath(other) == path)
+                    {
+                        timeline = other;
+                        return true;
+                    }
+            }
+            timeline = null;
+            return false;
+        }
+
+        static TargetHosts InspectTargets(SerializedProperty property, List<RigAuthoring> rigs)
+        {
+            var hosts = default(TargetHosts);
             if (!(property.serializedObject.targetObject is TlClip clip) || clip.Data == null)
-                return false;
+                return hosts;
             var path = AssetDatabase.GetAssetPath(clip);
             if (string.IsNullOrEmpty(path))
-                return false;
+                return hosts;
 #if SA_TL_ANIMATOR
-            var animator = false;
+            var layered = clip.Data.ClipType == typeof(LayeredClip);
 #endif
             foreach (var director in Object.FindObjectsByType<PlayableDirector>(FindObjectsInactive.Include))
             {
-                if (!(director.playableAsset is TimelineAsset timeline) || AssetDatabase.GetAssetPath(timeline) != path)
+                if (!TryTimeline(director, path, out var timeline))
                     continue;
-                if (clip.Data.ClipType == typeof(LayeredClip))
-                {
-                    var character = director.GetComponentInParent<RigAuthoring>();
-                    if (character != null)
-                        rigs.Add(character);
-                    continue;
-                }
                 foreach (var output in timeline.GetOutputTracks())
                 {
                     if (!(output is TlTrack track))
@@ -160,19 +200,24 @@ namespace SA.Tl.Editor
                             continue;
                         var rig = actor.GetComponentInParent<RigAuthoring>();
                         if (rig != null)
-                            rigs.Add(rig);
+                        {
+                            hosts.HasRig = true;
+                            if (rigs != null && !rigs.Contains(rig))
+                                rigs.Add(rig);
+                        }
 #if SA_TL_ANIMATOR
-                        else
-                            animator |= actor.TryGetComponent<Animator>(out _);
+                        else if (actor.TryGetComponent<Animator>(out _))
+                        {
+                            if (layered)
+                                hosts.HasUnsupportedAnimator = true;
+                            else
+                                hosts.HasAnimator = true;
+                        }
 #endif
                     }
                 }
             }
-#if SA_TL_ANIMATOR
-            return animator && rigs.Count == 0;
-#else
-            return false;
-#endif
+            return hosts;
         }
 #endif
 
