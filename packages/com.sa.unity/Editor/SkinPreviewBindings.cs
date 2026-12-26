@@ -19,6 +19,7 @@ namespace SA.Editor
         void OnEnable()
         {
             EditorApplication.update += BindPreview;
+            GpuSkinResources.LastWorldReleased += BindPreview;
             AssemblyReloadEvents.beforeAssemblyReload += Release;
             EditorApplication.quitting += Release;
         }
@@ -26,6 +27,7 @@ namespace SA.Editor
         void OnDisable()
         {
             EditorApplication.update -= BindPreview;
+            GpuSkinResources.LastWorldReleased -= BindPreview;
             AssemblyReloadEvents.beforeAssemblyReload -= Release;
             EditorApplication.quitting -= Release;
             Release();

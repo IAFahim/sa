@@ -18,6 +18,11 @@ namespace SA.Tests
         public void SkinningSystemInitializesTheSentinelBeforeAnySkinIsLoaded()
         {
             TestRigs.RequireGpu();
+            AssertStartupSentinels();
+        }
+
+        static void AssertStartupSentinels()
+        {
             using var world = new World("SA.ShaderStartup");
             var system = world.GetOrCreateSystemManaged<SkinningSystem>();
             var matrices = new float4x4[1];
@@ -57,12 +62,63 @@ namespace SA.Tests
             AssertInfluences(grown, start, boundary);
         }
 
-        static BlobAssetReference<SkinBlob> LargeSkin(uint id, int count)
+        [Test]
+        public void LastWorldRestoresUnskinnedLightingBeforeTheNextEditorUpdate()
+        {
+            TestRigs.RequireGpu();
+            using var rig = TestRigs.Build();
+            var offset = float4x4.Translate(new float3(2, 0, 0));
+            using var liveSkin = LargeSkin(1, 20, offset);
+            using var streamedSkin = LargeSkin(2, 32);
+            GraphicsBuffer matrices;
+            GraphicsBuffer influences;
+            using (var live = new World("SA.Shader.Live"))
+            {
+                var entity = AddSkin(live, rig, liveSkin);
+                var system = live.GetOrCreateSystemManaged<SkinningSystem>();
+                system.Update();
+                var binding = live.EntityManager.GetComponentData<SkinBinding>(entity);
+                Assert.Greater(binding.MatrixBase, 0u);
+                Assert.Greater(binding.InfluenceBase, 0u);
+                AssertMatrix(system.SkinMatrixBuffer, binding.MatrixBase, offset);
+                var original = system.SharedInfluenceBuffer;
+                using (var streaming = new World("SA.Shader.Streaming"))
+                {
+                    AddSkin(streaming, rig, streamedSkin);
+                    streaming.GetOrCreateSystemManaged<SkinningSystem>().Update();
+                    matrices = system.SkinMatrixBuffer;
+                    influences = system.SharedInfluenceBuffer;
+                    Assert.AreNotSame(original, influences);
+                }
+                Assert.IsFalse(original.IsValid());
+                Assert.AreSame(matrices, system.SkinMatrixBuffer);
+                Assert.AreSame(influences, system.SharedInfluenceBuffer);
+                AssertInfluences(influences, (int)binding.InfluenceBase, 16);
+                AssertMatrix(matrices, binding.MatrixBase, offset);
+                system.Update();
+                Assert.AreEqual(binding, live.EntityManager.GetComponentData<SkinBinding>(entity));
+                AssertMatrix(matrices, binding.MatrixBase, offset);
+            }
+            Assert.IsFalse(matrices.IsValid());
+            Assert.IsFalse(influences.IsValid());
+            AssertExposureParity();
+            AssertStartupSentinels();
+            AssertExposureParity();
+        }
+
+        static void AssertMatrix(GraphicsBuffer matrices, uint index, float4x4 expected)
+        {
+            var palette = new float4x4[1];
+            matrices.GetData(palette, 0, (int)index, 1);
+            Assert.AreEqual(expected, palette[0]);
+        }
+
+        static BlobAssetReference<SkinBlob> LargeSkin(uint id, int count, float4x4? meshFromRig = null)
         {
             using var builder = new BlobBuilder(Allocator.Temp);
             ref var skin = ref builder.ConstructRoot<SkinBlob>();
             skin.Id = new Hash128(id, 1, 2, 3);
-            skin.MeshFromRig = PoseAlgebra.Affine(GpuFrame.Identity);
+            skin.MeshFromRig = PoseAlgebra.Affine(meshFromRig ?? GpuFrame.Identity);
             builder.Allocate(ref skin.Bones, 1)[0] = 0;
             builder.Allocate(ref skin.Bindposes, 1)[0] = PoseAlgebra.Affine(GpuFrame.Identity);
             var influences = builder.Allocate(ref skin.Influences, count);
@@ -178,6 +234,11 @@ namespace SA.Tests
 
         [Test]
         public void SkinnedLitIsAsBrightAsUrpLitUnderTheProjectExposure()
+        {
+            AssertExposureParity();
+        }
+
+        static void AssertExposureParity()
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 Assert.Ignore("no graphics device (-nographics): cameras do not render");
