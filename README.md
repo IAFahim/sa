@@ -2,7 +2,33 @@
 
 SA provides engine-independent .NET libraries for character animation, motion, physical reactions and motion generation. Unity adapters handle authoring, conversion, scheduling and rendering. One [IAFahim/sa](https://github.com/IAFahim/sa) checkout contains both hosts, the tools and their tests. Studio uses `libs/sa`.
 
-Start with the [workspace guide](docs/sa-workspace.md) for cloning, local Unity installation and verification.
+To use SA in a Unity project, follow the steps below. To work on SA itself, start with the [workspace guide](docs/sa-workspace.md) for cloning, local Unity installation and verification.
+
+## Install in Unity
+
+You need Unity 7 (7000.0) and a project that uses the Universal Render Pipeline.
+
+1. Close Unity and add these lines to `dependencies` in your project's `Packages/manifest.json`:
+
+   ```json
+   "com.sa.motion.unity": "https://github.com/IAFahim/sa.git?path=/packages/com.sa.motion.unity#main",
+   "com.sa.unity": "https://github.com/IAFahim/sa.git?path=/packages/com.sa.unity#main",
+   "com.tl.unity": "https://github.com/IAFahim/tl.git?path=/unity/com.tl.unity#main",
+   "com.sa.unity.tl": "https://github.com/IAFahim/sa.git?path=/packages/com.sa.unity.tl#main",
+   ```
+
+   The first two play animations. The last two add clips for Unity's Timeline window; leave both out if you don't need that. List every line yourself, because Unity doesn't fetch a Git package that another Git package needs. To stay on one version, replace `main` with a commit SHA and use the same one in all SA lines.
+
+   With Unity open you can add them through **Package Manager > + > Install package from git URL** instead, one at a time, in this order.
+2. Open the project. Drag a rigged character that comes with an animation into the scene, select it and choose **Tools > SA > Set Up Character**. The Console says what it found. If it says that it found no clips, drop a model that has them into **Rig Authoring > Animation packs** and pick one under **Start animation**.
+3. Right-click the character and choose **New Sub Scene > From Selection**. SA characters play as entities, so they have to be in a SubScene.
+4. Press Play. The character plays its start animation. Unity 7.0 versions before 7000.0.0b3 can hide everything in a SubScene when you press Play ([Unity bug UUM-164447](https://issuetracker.unity.com/issues/28468)). If that happens, select the SubScene during Play and click **Close** in the Inspector, or **Unload** and then **Load** if it is already closed.
+
+To play animations from a timeline, choose **Assets > Create > Tl > Timeline**. Add a **Playable Director** to the object with **Rig Authoring** and assign the timeline to it. In the Timeline window choose **+ > SA > Play Clip**, add a clip to the new track, pick its animation, and press Play.
+
+No character at hand? Add `"com.humanoid.clips": "https://github.com/IAFahim/humanoid-clips.git?path=/com.humanoid.clips#main"` and use `Mannequin_F` from its `Models` folder, with `UAL1_Standard` as the animation pack.
+
+## What is in here
 
 | Task | Portable projects | Unity integration |
 | --- | --- | --- |
