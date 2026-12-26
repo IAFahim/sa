@@ -108,6 +108,29 @@ class ValidatePackageTests(unittest.TestCase):
         self.edit_json("Runtime/SA.Runtime.asmdef", lambda d: d["references"].append("TL.Runtime"))
         self.assertFlags("reference TL.Runtime is neither in this package nor a known dependency")
 
+    def test_studio_requires_the_optional_editor_boundary(self):
+        adapter = "Editor/Studio/SA.Studio.Editor.asmdef"
+        for change in (dict(includePlatforms=[]), dict(autoReferenced=True), dict(defineConstraints=[]),
+                       dict(versionDefines=[{"name": vp.STUDIO_PACKAGE, "expression": "0.0.1", "define": "STUDIO_AUTHORING"}])):
+            with self.subTest(change=change):
+                path = self.path(*adapter.split("/"))
+                with open(path, encoding="utf-8") as f:
+                    original = f.read()
+                self.edit_json(adapter, lambda d: d.update(change))
+                self.assertFlags("keep the optional Studio adapter isolated")
+                self.write(adapter, original)
+
+    def test_studio_cannot_become_a_package_requirement(self):
+        self.edit_json("package.json", lambda d: d["dependencies"].update({vp.STUDIO_PACKAGE: "0.1.0"}))
+        self.assertFlags("must remain optional")
+
+    def test_only_the_adapter_may_reference_studio(self):
+        self.edit_json("Runtime/SA.Runtime.asmdef", lambda d: d["references"].append(vp.STUDIO_API))
+        self.edit_json("Editor/SA.Editor.asmdef", lambda d: d["references"].append(vp.STUDIO_ADAPTER))
+        errors = self.errors()
+        for name in ("SA.Runtime", "SA.Editor"):
+            self.assertTrue(any(f"{name}.asmdef: Studio references belong only" in error for error in errors))
+
     def test_a_guid_reference_is_flagged(self):
         self.edit_json("Runtime/SA.Runtime.asmdef", lambda d: d["references"].append("GUID:0123"))
         self.assertFlags("reference GUID:0123 by GUID")

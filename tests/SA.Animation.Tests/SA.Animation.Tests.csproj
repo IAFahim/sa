@@ -16,6 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Update="Fixtures/*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../packages/com.sa.unity/Tests/Editor/ThreeBoneRig.json" Link="Fixtures/ThreeBoneRig.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../families/humanoid-v1.safamily" Link="Fixtures/humanoid-v1.safamily" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
