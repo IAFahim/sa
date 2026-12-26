@@ -336,10 +336,12 @@ Shader "SA/Skinned Lit"
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile _ LIGHTMAP_ON
             #pragma multi_compile_fog
+            #pragma multi_compile _ _EXPOSURE
             #pragma multi_compile _ LOD_FADE_CROSSFADE
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DBuffer.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareExposureTexture.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/LODCrossFade.hlsl"
 
             struct Attributes
@@ -453,6 +455,7 @@ Shader "SA/Skinned Lit"
                 inputData.vertexLighting = input.fogFactorAndVertexLight.yzw;
                 inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(input.positionCS);
                 inputData.shadowMask = half4(1, 1, 1, 1);
+                inputData.preExposureMultiplier = GetPreExposureMultiplier();
 
                 #if defined(_SURFACE_TYPE_TRANSPARENT)
                     const bool isTransparent = true;
@@ -500,7 +503,7 @@ Shader "SA/Skinned Lit"
                 #endif
 
                 half4 color = UniversalFragmentPBR(inputData, surfaceData, isSpecular, useSpecHighlights, isAlphaPremultiply, false, receiveShadows, isTransparent, useEnvReflections);
-                color.rgb = MixFog(color.rgb, inputData.fogCoord);
+                color.rgb = ClampExposed(inputData.preExposureMultiplier * MixFog(color.rgb, inputData.fogCoord));
                 color.a = OutputAlpha(color.a, isTransparent);
                 return color;
             }
