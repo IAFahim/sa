@@ -597,8 +597,9 @@ namespace SA.Tl.Tests
             }
         }
 
-        [Test]
-        public void ScrubClipHitsFinalFrameAndRestoresPriorLoopPlaybackOnExit()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ScrubClipHitsFinalFrameAndRestoresPriorLoopPlaybackOnExit(bool fadingOut)
         {
             var manager = world.EntityManager;
             var entity = manager.CreateEntity();
@@ -617,7 +618,16 @@ namespace SA.Tl.Tests
             var initIdx = Playback.Find(playBuf, 1, clip1);
             var initState = playBuf[initIdx];
             initState.Weight = 0.9f;
+            if (!fadingOut)
+            {
+                initState.Fade = 0f;
+                initState.FadeRate = 1f;
+            }
             playBuf[initIdx] = initState;
+            if (fadingOut)
+                Playback.Stop(ref playBuf, 1, 1f);
+            var assets = manager.GetBuffer<ClipAsset>(entity).AsNativeArray().AsReadOnlySpan();
+            Playback.Step(ref playBuf, assets, 0.25f);
 
             var s0 = manager.GetComponentData<TimelineScrubState>(entity);
             ScrubClipKind.Apply(ScrubClipTrack.SampleOf(new ScrubClip
@@ -663,6 +673,14 @@ namespace SA.Tl.Tests
             Assert.That(st.Wrap, Is.EqualTo(SA.Wrap.Loop));
             Assert.That(st.Speed, Is.EqualTo(1.5f).Within(1e-4f));
             Assert.That(st.Weight, Is.EqualTo(0.9f).Within(1e-4f));
+            Assert.That(st.Fade, Is.EqualTo(fadingOut ? 0.75f : 0.25f));
+            Assert.That(st.FadeRate, Is.EqualTo(fadingOut ? -1f : 1f));
+            playBuf = manager.GetBuffer<ClipState>(entity);
+            Playback.Step(ref playBuf, manager.GetBuffer<ClipAsset>(entity).AsNativeArray().AsReadOnlySpan(), 0.75f);
+            if (fadingOut)
+                Assert.That(playBuf.Length, Is.Zero);
+            else
+                Assert.That(playBuf[0].Fade, Is.EqualTo(1f));
         }
 
         [Test]
