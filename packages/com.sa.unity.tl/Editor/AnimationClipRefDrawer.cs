@@ -7,6 +7,9 @@ using UnityEngine.Playables;
 using UnityEngine.Timeline;
 #endif
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SA.Tl.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SA.Tl.Animator.Tests")]
+
 namespace SA.Tl.Editor
 {
     [CustomPropertyDrawer(typeof(AnimationClipRef))]
@@ -14,6 +17,15 @@ namespace SA.Tl.Editor
     {
         internal const string MissingClip = "This character cannot play this clip yet. Add it to Rig Authoring > Animation packs.";
         internal const string ZeroWeight = "Weight is 0, so this animation will not show. Set Weight above 0.";
+        internal const string MissingRigClip = "Pick an animation from Rig Authoring > Animation packs to play this clip.";
+        internal const string InvalidRigLayer = "Set Layer to a number from 0 to 7 so the character can play this animation.";
+#if SA_TL_ANIMATOR
+        internal const string MissingAnimatorClip = "Choose a non-legacy AnimationClip. Select the Playable Director and run Tools > SA > Bind Tl Animator Clips.";
+        internal const string InvalidAnimatorScrub = "For a scene Animator, set Layer to 0 and Blend Mode to Override.";
+#endif
+#if !SA_TL_ECS && !SA_TL_ANIMATOR
+        internal const string MissingHost = "Install com.sa.unity for baked rigs or com.sa.unity.tl.animator for scene Animators to play this clip.";
+#endif
 
         public override float GetPropertyHeight(SerializedProperty property, GUIContent label) =>
             EditorGUIUtility.singleLineHeight * (Hint(property, AnimationClipRefs.ClipOf(Read(property))) != null ? 4 : 1);
@@ -44,9 +56,11 @@ namespace SA.Tl.Editor
             var reference = AnimationClipRefs.Of(clip);
             if (reference.IsSet && !Read(property).IsSet)
             {
-#if SA_TL_ECS
+#if SA_TL_ECS && SA_TL_ANIMATOR
                 if (!TargetsAnimator(property, new List<RigAuthoring>()))
                     SetIfZero(Sibling(property, nameof(PlayClip.BlendSeconds)), AnimationClipRefs.FirstBlendSeconds);
+#elif SA_TL_ECS
+                SetIfZero(Sibling(property, nameof(PlayClip.BlendSeconds)), AnimationClipRefs.FirstBlendSeconds);
 #endif
                 SetIfZero(Sibling(property, nameof(ScrubClip.Weight)), AnimationClipRefs.FirstWeight);
             }
@@ -59,35 +73,56 @@ namespace SA.Tl.Editor
                 value.floatValue = first;
         }
 
-        static string Hint(SerializedProperty property, AnimationClip clip)
+        internal static string Hint(SerializedProperty property, AnimationClip clip)
         {
+#if !SA_TL_ECS && !SA_TL_ANIMATOR
+            return MissingHost;
+#else
             var layer = Sibling(property, nameof(ScrubClip.Layer));
 #if SA_TL_ECS
             var rigs = new List<RigAuthoring>();
+#if SA_TL_ANIMATOR
             if (!TargetsAnimator(property, rigs))
             {
                 if (clip == null)
-                    return "Pick an animation from Rig Authoring > Animation packs to play this clip.";
+                    return MissingRigClip;
                 foreach (var rig in rigs)
                     if (!SA.Editor.AnimationDiscovery.Clips(rig).Contains(clip))
                         return MissingClip;
                 if (layer != null && layer.intValue >= SA.Animation.LayerArbitration.LayerCount)
-                    return "Set Layer to a number from 0 to 7 so the character can play this animation.";
+                    return InvalidRigLayer;
             }
             else
-#endif
             {
                 if (clip == null || clip.legacy)
-                    return "Choose a non-legacy AnimationClip. Select the Playable Director and run Tools > SA > Bind Tl Animator Clips.";
+                    return MissingAnimatorClip;
                 var mode = Sibling(property, nameof(ScrubClip.BlendMode));
                 if ((layer != null && layer.intValue != 0) || (mode != null && mode.enumValueIndex != 0))
-                    return "For a scene Animator, set Layer to 0 and Blend Mode to Override.";
+                    return InvalidAnimatorScrub;
             }
+#else
+            TargetsAnimator(property, rigs);
+            if (clip == null)
+                return MissingRigClip;
+            foreach (var rig in rigs)
+                if (!SA.Editor.AnimationDiscovery.Clips(rig).Contains(clip))
+                    return MissingClip;
+            if (layer != null && layer.intValue >= SA.Animation.LayerArbitration.LayerCount)
+                return InvalidRigLayer;
+#endif
+#else
+            if (clip == null || clip.legacy)
+                return MissingAnimatorClip;
+            var mode = Sibling(property, nameof(ScrubClip.BlendMode));
+            if ((layer != null && layer.intValue != 0) || (mode != null && mode.enumValueIndex != 0))
+                return InvalidAnimatorScrub;
+#endif
             var weight = Sibling(property, nameof(ScrubClip.Weight));
             var parameter = Sibling(property, nameof(ScrubClip.Weight) + "_Param");
             if (weight != null && weight.floatValue <= 0f && (parameter == null || string.IsNullOrEmpty(parameter.stringValue)))
                 return ZeroWeight;
             return null;
+#endif
         }
 
 #if SA_TL_ECS
@@ -98,7 +133,9 @@ namespace SA.Tl.Editor
             var path = AssetDatabase.GetAssetPath(clip);
             if (string.IsNullOrEmpty(path))
                 return false;
+#if SA_TL_ANIMATOR
             var animator = false;
+#endif
             foreach (var director in Object.FindObjectsByType<PlayableDirector>(FindObjectsInactive.Include))
             {
                 if (!(director.playableAsset is TimelineAsset timeline) || AssetDatabase.GetAssetPath(timeline) != path)
@@ -124,12 +161,18 @@ namespace SA.Tl.Editor
                         var rig = actor.GetComponentInParent<RigAuthoring>();
                         if (rig != null)
                             rigs.Add(rig);
+#if SA_TL_ANIMATOR
                         else
                             animator |= actor.TryGetComponent<Animator>(out _);
+#endif
                     }
                 }
             }
+#if SA_TL_ANIMATOR
             return animator && rigs.Count == 0;
+#else
+            return false;
+#endif
         }
 #endif
 
