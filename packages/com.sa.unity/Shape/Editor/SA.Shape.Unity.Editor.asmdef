@@ -12,7 +12,11 @@
         "Unity.Mathematics",
         "Unity.Transforms",
         "Unity.Entities.Graphics",
-        "SA.Motion.Unity"
+        "SA.Motion.Unity",
+        "SA.Motion",
+        "SA.Animation",
+        "SA.Animation.Content",
+        "SA.Shape"
     ],
     "includePlatforms": [
         "Editor"
@@ -20,12 +24,7 @@
     "excludePlatforms": [],
     "allowUnsafeCode": true,
     "overrideReferences": true,
-    "precompiledReferences": [
-        "SA.Motion.dll",
-        "SA.Animation.dll",
-        "SA.Animation.Content.dll",
-        "SA.Shape.dll"
-    ],
+    "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
     "versionDefines": [],

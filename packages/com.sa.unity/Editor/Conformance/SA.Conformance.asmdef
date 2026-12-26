@@ -10,7 +10,10 @@
         "Unity.Entities.Hybrid",
         "Unity.Mathematics",
         "Unity.Transforms",
-        "Unity.Scenes"
+        "Unity.Scenes",
+        "SA.Motion",
+        "SA.Animation",
+        "SA.Animation.Content"
     ],
     "includePlatforms": [
         "Editor"
@@ -18,11 +21,7 @@
     "excludePlatforms": [],
     "allowUnsafeCode": false,
     "overrideReferences": true,
-    "precompiledReferences": [
-        "SA.Motion.dll",
-        "SA.Animation.dll",
-        "SA.Animation.Content.dll"
-    ],
+    "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
     "versionDefines": [],

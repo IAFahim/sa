@@ -11,7 +11,10 @@
         "Unity.Mathematics.Extensions",
         "Unity.Transforms",
         "Unity.Entities.Graphics",
-        "SA.Motion.Unity"
+        "SA.Motion.Unity",
+        "SA.Motion",
+        "SA.Animation",
+        "SA.Animation.Content"
     ],
     "includePlatforms": [
         "Editor"
@@ -20,9 +23,6 @@
     "allowUnsafeCode": true,
     "overrideReferences": true,
     "precompiledReferences": [
-        "SA.Motion.dll",
-        "SA.Animation.dll",
-        "SA.Animation.Content.dll",
         "Newtonsoft.Json.dll"
     ],
     "autoReferenced": true,

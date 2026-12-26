@@ -18,7 +18,11 @@
         "Unity.Entities.Graphics",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
-        "SA.Motion.Unity"
+        "SA.Motion.Unity",
+        "SA.Motion",
+        "SA.Animation",
+        "SA.Animation.Content",
+        "SA.Shape"
     ],
     "includePlatforms": [
         "Editor"
@@ -28,10 +32,6 @@
     "overrideReferences": true,
     "precompiledReferences": [
         "nunit.framework.dll",
-        "SA.Motion.dll",
-        "SA.Animation.dll",
-        "SA.Animation.Content.dll",
-        "SA.Shape.dll",
         "Newtonsoft.Json.dll"
     ],
     "autoReferenced": false,
