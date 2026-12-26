@@ -1,9 +1,13 @@
 import argparse
 import json
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT.parent / "eng"))
+from unity_assets import check_assets
+
 PACKAGE = ROOT / "unity/com.sa.inbetween"
 OUTPUT = PACKAGE / "Runtime/Portable"
 
@@ -34,6 +38,7 @@ def generate():
 
 
 def sync(check):
+    check_assets(ROOT / "unity")
     expected = dict(generate())
     actual = {p.relative_to(OUTPUT) for p in OUTPUT.rglob("*") if p.is_file() and p.suffix != ".meta"}
     errors = []
@@ -51,8 +56,6 @@ def sync(check):
             errors.append(f"extra: {path}")
         else:
             (OUTPUT / path).unlink()
-    for dll in sorted((PACKAGE / "Plugins").glob("SA.Inbetween.*.dll")):
-        errors.append(f"Remove obsolete prebuilt plugin: {dll}")
     if errors:
         raise SystemExit("\n".join(errors))
     print(f"SA Inbetween: {len(expected)} portable files match")

@@ -94,8 +94,7 @@ Work from `inbetween/`. Edit the portable code in `src/`. Run `tools/sync-unity.
 to refresh the checked-in Unity sources under `unity/com.sa.inbetween/Runtime/Portable`.
 The sync copies Soma, Contract, Engine and Generators verbatim, derives assembly references and
 friend access from their projects, and enables C# 10 and nullable checking per assembly.
-Unity compiles these sources directly. Remove any old `Plugins/SA.Inbetween.*.dll` files from local
-installations before upgrading. The .NET CLI, ONNX host and benchmark tools stay outside Unity.
+Unity compiles these sources directly. Before updating local packages, follow the [upgrade steps](../README.md#upgrading-local-unity-packages) to check for old ignored plugins. The .NET CLI, ONNX host and benchmark tools stay outside Unity.
 
 Install the portable package from disk using `unity/com.sa.inbetween/package.json`.
 For the bridge, installer and timeline see [Install](docs/install.md).
