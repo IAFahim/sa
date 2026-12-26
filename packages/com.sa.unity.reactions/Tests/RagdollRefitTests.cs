@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
@@ -11,6 +12,90 @@ namespace SA.Reactions.Tests
 {
     public class RagdollRefitTests
     {
+        [UnityEngine.TestTools.UnityTest]
+        public System.Collections.IEnumerator DemoRestoresOverridesAcrossDisableWorldChangeAndSceneUnload()
+        {
+            yield return new UnityEngine.TestTools.EnterPlayMode();
+            var demoType = UnityEditor.TypeCache.GetTypesDerivedFrom<UnityEngine.MonoBehaviour>()
+                .FirstOrDefault(type => type.FullName == "ReactionsDemo");
+            Assert.That(demoType, Is.Not.Null, "Import the Reactions Demo sample before running this test");
+            yield return CheckDemo(demoType);
+            yield return new UnityEngine.TestTools.ExitPlayMode();
+        }
+
+        static System.Collections.IEnumerator CheckDemo(System.Type demoType)
+        {
+            var rate = UnityEngine.Application.targetFrameRate;
+            var sync = UnityEngine.QualitySettings.vSyncCount;
+            using var first = new World("Borrowed step");
+            using var second = new World("Created step");
+            var group = first.GetOrCreateSystemManaged<FixedStepSimulationSystemGroup>();
+            var replacement = second.GetOrCreateSystemManaged<FixedStepSimulationSystemGroup>();
+            group.Timestep = replacement.Timestep = 1f / 60f;
+            var step = PhysicsStep.Default;
+            step.SolverIterationCount = 3;
+            var borrowed = first.EntityManager.CreateSingleton(step);
+            var scene = UnityEngine.SceneManagement.SceneManager.CreateScene("SA demo lifecycle");
+            try
+            {
+                using var firstScope = new World.ActiveWorldScope(first);
+                var host = new UnityEngine.GameObject("Demo");
+                host.SetActive(false);
+                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(host, scene);
+                var demo = (UnityEngine.MonoBehaviour)host.AddComponent(demoType);
+                var settings = new UnityEditor.SerializedObject(demo);
+                settings.FindProperty("HighRatePhysics").boolValue = true;
+                settings.FindProperty("WriteTelemetry").boolValue = false;
+                var systems = settings.FindProperty("DisabledSystems");
+                systems.arraySize = 1;
+                systems.GetArrayElementAtIndex(0).stringValue = typeof(FixedStepSimulationSystemGroup).FullName;
+                settings.ApplyModifiedPropertiesWithoutUndo();
+                host.SetActive(true);
+                for (var cycle = 0; cycle < 2; cycle++)
+                {
+                    Assert.That(group.Timestep, Is.EqualTo(1f / 480f));
+                    Assert.IsFalse(group.Enabled);
+                    Assert.AreEqual(1, Floors(first));
+                    demo.enabled = false;
+                    Assert.AreEqual(0, Floors(first));
+                    Assert.AreEqual(step, first.EntityManager.GetComponentData<PhysicsStep>(borrowed));
+                    Assert.IsTrue(group.Enabled);
+                    Assert.AreEqual(1f / 60f, group.Timestep);
+                    Assert.AreEqual(rate, UnityEngine.Application.targetFrameRate);
+                    Assert.AreEqual(sync, UnityEngine.QualitySettings.vSyncCount);
+                    demo.enabled = true;
+                }
+                using var secondScope = new World.ActiveWorldScope(second);
+                host.SendMessage("Update");
+                Assert.AreEqual(0, Floors(first));
+                Assert.IsTrue(group.Enabled);
+                Assert.AreEqual(1, Floors(second));
+                Assert.IsFalse(replacement.Enabled);
+                using var steps = second.EntityManager.CreateEntityQuery(typeof(PhysicsStep));
+                Assert.AreEqual(1, steps.CalculateEntityCount());
+                yield return UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(scene);
+                Assert.AreEqual(0, Floors(second));
+                Assert.IsTrue(steps.IsEmpty);
+                Assert.IsTrue(replacement.Enabled);
+                Assert.AreEqual(1f / 60f, replacement.Timestep);
+                Assert.AreEqual(rate, UnityEngine.Application.targetFrameRate);
+                Assert.AreEqual(sync, UnityEngine.QualitySettings.vSyncCount);
+            }
+            finally
+            {
+                if (scene.isLoaded)
+                    UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(scene);
+                UnityEngine.Application.targetFrameRate = rate;
+                UnityEngine.QualitySettings.vSyncCount = sync;
+            }
+        }
+
+        static int Floors(World world)
+        {
+            using var floors = world.EntityManager.CreateEntityQuery(typeof(RagdollRefitTag), typeof(PhysicsCollider));
+            return floors.CalculateEntityCount();
+        }
+
         sealed class Rig : System.IDisposable
         {
             public World World;
