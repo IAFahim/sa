@@ -3,6 +3,8 @@ using System.IO;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using SA.Editor;
+using Unity.Collections;
+using Unity.Entities;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -115,7 +117,10 @@ namespace SA.Tests
                 Assert.IsEmpty(errors);
                 RigJsonExport.Save(rig, path);
                 var clips = JObject.Parse(File.ReadAllText(path))["clips"];
-                var baked = new[] { new ClipAsset { NameHash = hashes[0] }, new ClipAsset { NameHash = hashes[1] } };
+                using var builder = new BlobBuilder(Allocator.Temp);
+                builder.ConstructRoot<Clip>();
+                using var value = builder.CreateBlobAssetReference<Clip>(Allocator.Persistent);
+                var baked = new[] { new ClipAsset { Value = value, NameHash = hashes[0] }, new ClipAsset { Value = value, NameHash = hashes[1] } };
                 for (var i = 0; i < baked.Length; i++)
                     Assert.AreEqual(i, Names.Clip(baked, RigBuilder.Hash((string)clips[i]["key"])).Index);
             }
