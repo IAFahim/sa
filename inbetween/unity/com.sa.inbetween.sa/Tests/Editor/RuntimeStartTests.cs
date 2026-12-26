@@ -33,6 +33,55 @@ namespace SA.Inbetween.Clips.Tests
             HumanBodyBones.LeftToes, HumanBodyBones.RightToes, HumanBodyBones.LeftIndexDistal, HumanBodyBones.RightIndexDistal, HumanBodyBones.LeftThumbDistal, HumanBodyBones.RightThumbDistal,
         };
 
+        [UnityTest]
+        public IEnumerator ClipPlayersRestoreBackgroundRunningAfterLastDisableOrUnload()
+        {
+            yield return new EnterPlayMode();
+            var original = Application.runInBackground;
+            var scene = SceneManager.CreateScene("SA background playback");
+            var first = new GameObject("First player");
+            var second = new GameObject("Second player");
+            try
+            {
+                SceneManager.MoveGameObjectToScene(second, scene);
+                first.SetActive(false);
+                second.SetActive(false);
+                first.AddComponent<SaClipPlayer>();
+                second.AddComponent<SaClipPlayer>();
+                foreach (var initial in new[] { true, false })
+                {
+                    Application.runInBackground = initial;
+                    foreach (var firstOff in new[] { first, second })
+                    {
+                        first.SetActive(true);
+                        second.SetActive(true);
+                        Assert.IsTrue(Application.runInBackground);
+                        firstOff.SetActive(false);
+                        Assert.IsTrue(Application.runInBackground);
+                        (firstOff == first ? second : first).SetActive(false);
+                        Assert.AreEqual(initial, Application.runInBackground);
+                    }
+                }
+                first.SetActive(true);
+                second.SetActive(true);
+                yield return SceneManager.UnloadSceneAsync(scene);
+                Assert.IsTrue(Application.runInBackground);
+                first.SetActive(false);
+                Assert.IsFalse(Application.runInBackground);
+            }
+            finally
+            {
+                UnityEngine.Object.Destroy(first);
+                if (scene.isLoaded)
+                {
+                    second.SetActive(false);
+                    SceneManager.UnloadSceneAsync(scene);
+                }
+                Application.runInBackground = original;
+            }
+            yield return new ExitPlayMode();
+        }
+
         static uint Hash(string name)
         {
             var text = new FixedString64Bytes();
