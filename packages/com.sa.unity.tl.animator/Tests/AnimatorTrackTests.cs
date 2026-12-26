@@ -115,6 +115,8 @@ namespace SA.Tl.Tests
             var host = left.GetComponent<TlDirector>();
             Assert.That(left.GetComponents<TlBinding>().Length, Is.EqualTo(1));
             Assert.That(right.GetComponents<TlBinding>().Length, Is.EqualTo(1));
+            using (var serialized = new SerializedObject(host))
+                Assert.That(serialized.FindProperty("bindings").arraySize, Is.EqualTo(explicitLocal ? 0 : 1));
 
             host.Seek(0.75);
             Assert.That(host.BindingError, Is.Null);
@@ -143,6 +145,95 @@ namespace SA.Tl.Tests
             host.enabled = false;
             Expect(right, -5);
             Assert.That(right.GetComponent<Animator>().runtimeAnimatorController, Is.Null);
+        }
+
+        [Test]
+        public void ExplicitLocalTargetImportsWhenBindingsAlreadyRouteToAnotherActor()
+        {
+            var clip = Motion(4);
+            AssetDatabase.CreateAsset(clip, folder + "/Move.anim");
+            var key = AnimationClipRefs.Of(clip);
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            AssetDatabase.CreateAsset(timeline, folder + "/Explicit.playable");
+            var left = Actor("Left", -2);
+            var player = left.AddComponent<PlayableDirector>();
+            player.playOnAwake = false;
+            var host = left.AddComponent<TlDirector>();
+            var right = Actor("Right", -5);
+            var otherReceiver = right.AddComponent<AnimatorPlayClip>();
+            host.Bind(otherReceiver);
+            player.playableAsset = timeline;
+            AddTrack(player, timeline, left, key, false, true);
+            Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(1));
+            using (var serialized = new SerializedObject(host))
+            {
+                var bindings = serialized.FindProperty("bindings");
+                Assert.That(bindings.arraySize, Is.EqualTo(1));
+                Assert.That(bindings.GetArrayElementAtIndex(0).objectReferenceValue, Is.EqualTo(otherReceiver));
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AnimatorDrawerHintsPreserveZeroWeightAndSkipBlendSeconds(bool scrub)
+        {
+            var wave = Motion(4);
+            var legacy = new AnimationClip { name = "Legacy", legacy = true };
+            AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
+            AssetDatabase.CreateAsset(legacy, folder + "/Legacy.anim");
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            AssetDatabase.CreateAsset(timeline, folder + "/Drawer.playable");
+            var track = timeline.CreateTrack<TlTrack>(null, "Actor");
+            if (scrub)
+                track.Template = new SA_Tl_ScrubClip_TlData();
+            else
+                track.Template = new SA_Tl_PlayClip_TlData();
+            var asset = (TlClip)track.CreateClip<TlClip>().asset;
+            var player = Actor("Actor", 0).AddComponent<PlayableDirector>();
+            player.playOnAwake = false;
+            player.playableAsset = timeline;
+            using var serialized = new SerializedObject(asset);
+            var data = serialized.FindProperty(nameof(TlClip.Data));
+            var animation = data.FindPropertyRelative(nameof(ScrubClip.Clip));
+            var blend = data.FindPropertyRelative(nameof(PlayClip.BlendSeconds));
+            var weight = data.FindPropertyRelative(nameof(ScrubClip.Weight));
+            var parameter = data.FindPropertyRelative(nameof(ScrubClip.Weight) + "_Param");
+            var layer = data.FindPropertyRelative(nameof(ScrubClip.Layer));
+            var mode = data.FindPropertyRelative(nameof(ScrubClip.BlendMode));
+            Assert.That(AnimationClipRefDrawer.Hint(animation, null), Is.EqualTo(AnimationClipRefDrawer.MissingAnimatorClip));
+            if (weight != null)
+                weight.floatValue = 0f;
+            AnimationClipRefDrawer.Assign(animation, wave);
+            if (blend != null)
+                Assert.That(blend.floatValue, Is.EqualTo(0f));
+            if (weight != null)
+            {
+                Assert.That(weight.floatValue, Is.EqualTo(1f));
+                weight.floatValue = 0f;
+            }
+            AnimationClipRefDrawer.Assign(animation, legacy);
+            if (weight != null)
+                Assert.That(weight.floatValue, Is.EqualTo(0f));
+            Assert.That(AnimationClipRefDrawer.Hint(animation, legacy), Is.EqualTo(AnimationClipRefDrawer.MissingAnimatorClip));
+            AnimationClipRefDrawer.Assign(animation, wave);
+            if (weight != null)
+            {
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.ZeroWeight));
+                parameter.stringValue = "wave_weight";
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+                parameter.stringValue = string.Empty;
+                weight.floatValue = 1f;
+            }
+            if (layer != null)
+            {
+                layer.intValue = 1;
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.InvalidAnimatorScrub));
+                layer.intValue = 0;
+                mode.enumValueIndex = 1;
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.InvalidAnimatorScrub));
+                mode.enumValueIndex = 0;
+            }
+            Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
         }
 
         static GameObject Actor(string label, float home)
