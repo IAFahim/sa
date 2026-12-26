@@ -223,7 +223,7 @@ public static class Program
         }
     }
 
-    private static Result<Pose[], Fault> LoadContext(List<string> args, int contextEnd)
+    internal static Result<Pose[], Fault> LoadContext(List<string> args, int contextEnd)
     {
         if (args.Count == 1 && args[0].EndsWith(".saib", StringComparison.OrdinalIgnoreCase))
         {

@@ -57,7 +57,7 @@ namespace SA.Inbetween.Clips
             clip = default;
         }
 
-        void Update()
+        internal void Update()
         {
             if (clip.IsValid)
             {

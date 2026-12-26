@@ -9,6 +9,7 @@ using SA.Animation.Content;
 using SA.Editor;
 using SA.Inbetween.Clips.Editor;
 using SA.Motion.Numerics;
+using Unity.Collections;
 using Unity.Entities;
 using Unity.Transforms;
 using UnityEditor;
@@ -34,8 +35,9 @@ namespace SA.Inbetween.Clips.Tests
 
         static uint Hash(string name)
         {
-            var type = typeof(FamilyClips).Assembly.GetType("SA.Editor.RigBuilder");
-            return (uint)type.GetMethod("Hash", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).Invoke(null, new object[] { name });
+            var text = new FixedString64Bytes();
+            text.CopyFromTruncated(name);
+            return Names.Hash(text);
         }
 
         static RigidPose[] Model(int[] parents, Pose[] locals)
