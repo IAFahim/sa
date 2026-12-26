@@ -1,6 +1,7 @@
 Unreleased
 ----------
 
+- **Set Up Character** and **Convert Skinned Mesh Renderers** keep plain meshes outside the skeleton as ordinary objects. They used to turn every plain mesh below the rig into a skinned one, so an effect beside the model became bones and its GameObject had no entity after baking: a reference to it was null and it could not be switched on. Meshes inside a branch of the skeleton are still converted. Characters that are already set up keep their old conversion: remove **Skin Authoring** from those effect meshes and give them their original materials back.
 - **SA/Skinned Lit** follows URP exposure (**Use Exposure** in **Project Settings > Graphics**, on by default), as URP Lit does. Characters converted by **Set Up Character** used to look too dark, or too bright, next to the original wherever exposure was not neutral.
 - Showcase and Crowd sample: **Tools/SA/Build Showcase and Crowd** builds a playable scene from the Humanoid Clips mannequin and clips (needs `com.humanoid.clips` and URP): a CPU hero with head look in front of a 100-character GPU crowd. Showcase Actor Authoring now holds the clips it plays (Idle, Walk, Run, Sprint, Gesture) and an optional gesture mask as Inspector references instead of hard-coded Robot Kyle clip names that the package never shipped; an empty slot is left out of the blend, and the gesture defaults to the rig's own Upper Body mask. The Crowd prefab must carry Showcase Actor Authoring; the Crowd baker logs an error naming it otherwise.
 

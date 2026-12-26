@@ -354,6 +354,86 @@ namespace SA.Tests
         }
 
 
+        [UnityTest]
+        [Timeout(900000)]
+        public IEnumerator AMeshOutsideTheSkeletonKeepsItsParentWhenBaked()
+        {
+            var scene = NewScene();
+            AssetDatabase.CreateFolder("Assets", "SA.BakeProbe");
+            var root = new GameObject("Character");
+            var hips = new GameObject("Hips").transform;
+            hips.SetParent(root.transform, false);
+            var spine = new GameObject("Spine").transform;
+            spine.SetParent(hips, false);
+            spine.localPosition = Vector3.up;
+            var head = new GameObject("Head").transform;
+            head.SetParent(spine, false);
+            head.localPosition = Vector3.right;
+            var holder = new GameObject("Body");
+            holder.transform.SetParent(root.transform, false);
+            var bones = new[] { hips, spine, head };
+            var mesh = SkinMesh(holder.transform, bones);
+            AssetDatabase.CreateAsset(mesh, MeshPath);
+            var body = holder.AddComponent<SkinnedMeshRenderer>();
+            body.sharedMesh = mesh;
+            body.bones = bones;
+            body.sharedMaterial = new Material(Shader.Find("SA/Skinned Lit"));
+            AssetDatabase.CreateAsset(body.sharedMaterial, Folder + "/Skin.mat");
+            var burning = new GameObject("Burning");
+            burning.transform.SetParent(root.transform, false);
+            var flame = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            flame.name = "Flame";
+            UnityEngine.Object.DestroyImmediate(flame.GetComponent<Collider>());
+            flame.transform.SetParent(burning.transform, false);
+            var rigAuthoring = root.AddComponent<RigAuthoring>();
+            rigAuthoring.DiscoverClips = false;
+            SkinnedMeshConversion.Convert(root);
+            SceneManager.MoveGameObjectToScene(root, scene);
+            var path = Folder + "/Sub.unity";
+            Assert.IsTrue(EditorSceneManager.SaveScene(scene, path), "the sub scene was not saved");
+            Close(scene);
+            AssetDatabase.Refresh();
+            mesh = AssetDatabase.LoadAssetAtPath<Mesh>(MeshPath);
+            var world = Load(path, out var sceneEntity);
+            try
+            {
+                var waited = Stopwatch.StartNew();
+                while (!SceneSystem.IsSceneLoaded(world.Unmanaged, sceneEntity))
+                {
+                    if (waited.Elapsed.TotalSeconds > LoadSeconds)
+                        Assert.Fail("the baked sub scene did not load within " + LoadSeconds + " s; the Editor's import of it stalled");
+                    world.Update();
+                    yield return null;
+                }
+                world.Update();
+                var manager = world.EntityManager;
+                manager.CompleteAllTrackedJobs();
+                using var rigs = manager.CreateEntityQuery(typeof(Rig));
+                var rig = rigs.GetSingletonEntity();
+                Assert.AreEqual(1, MeshesOnAChildOf(manager, rig), "the mesh lost its parent when the character was baked");
+                GC.KeepAlive(mesh);
+                LogAssert.NoUnexpectedReceived();
+            }
+            finally
+            {
+                world.Dispose();
+            }
+        }
+
+        static int MeshesOnAChildOf(EntityManager manager, Entity rig)
+        {
+            var count = 0;
+            using (var query = manager.CreateEntityQuery(ComponentType.ReadOnly<MaterialMeshInfo>(), ComponentType.ReadOnly<Parent>()))
+            using (var entities = query.ToEntityArray(Allocator.Temp))
+                foreach (var entity in entities)
+                {
+                    var parent = manager.GetComponentData<Parent>(entity).Value;
+                    if (manager.HasComponent<Parent>(parent) && manager.GetComponentData<Parent>(parent).Value == rig)
+                        count++;
+                }
+            return count;
+        }
+
         const string BudgetPrefix = "SA: Budget rig: clip 'Long clip'";
         const string BudgetMismatch = "SA bake probe: the fresh SubScene baker diagnostic differed.";
         const string BudgetMissing = "SA bake probe: no fresh diagnostic from the SubScene baker.";
