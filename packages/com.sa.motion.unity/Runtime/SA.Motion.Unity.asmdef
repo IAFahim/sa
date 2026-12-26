@@ -2,15 +2,14 @@
   "name": "SA.Motion.Unity",
   "rootNamespace": "SA.Motion.Unity",
   "references": [
-    "Unity.Mathematics"
+    "Unity.Mathematics",
+    "SA.Motion"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": true,
   "overrideReferences": true,
-  "precompiledReferences": [
-    "SA.Motion.dll"
-  ],
+  "precompiledReferences": [],
   "autoReferenced": false,
   "defineConstraints": [],
   "versionDefines": [],

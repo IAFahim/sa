@@ -1,0 +1,13 @@
+{
+  "name": "SA.Shape",
+  "rootNamespace": "SA.Shape",
+  "references": [
+    "SA.Animation",
+    "SA.Motion"
+  ],
+  "allowUnsafeCode": true,
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "noEngineReferences": true
+}

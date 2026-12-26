@@ -22,6 +22,10 @@ An engine-agnostic .NET motion library plus thin Unity adapters. The goal is tha
 
 Default to `src/`. Move code to `packages/` only when it cannot compile without Unity, and say why in your handoff note.
 
+## Shared portable source
+
+The active repository is [IAFahim/sa](https://github.com/IAFahim/sa), checked out at `libs/sa` in Studio. Keep engine-free code in `src/` and Inbetween's portable code in `inbetween/src/`. After editing a mirrored assembly run `tools/sync-unity.sh`, then `tools/sync-unity.sh --check`. Commit both sides. The generator owns `Runtime/<assembly>/` for SA.Motion, SA.Animation, SA.Animation.Content and SA.Shape in com.sa.motion.unity and SA.Humanoid and SA.Balance in com.sa.unity.reactions. It regenerates those folders from source, including metadata and assembly references. Put host adapters outside them. Use explicit asmdef references to portable assemblies. Keep NuGet binaries under build output. Run `python3 tests/test_unity_sync.py` when changing the mirror contract.
+
 ## Build it for a person
 
 The owner works in the Unity Editor with a mouse. A change that passes every test and still costs them time has failed. Each rule below is a real incident from this repository.
@@ -77,7 +81,7 @@ You cannot click in Unity, and you do not need to. One Unity Editor per project 
 ### Select the right code and project first
 
 - Run `git status --short --branch` and `git fetch origin` in every involved repository. Read the requested issue and its latest comments, then identify the published handoff branch. A fetch updates remote refs, not your checkout; a local package branch can still be old. Preserve local edits when integrating. `ruk2` itself need not be a Git repository, while `Packages/com.sa.unity` is one.
-- The scripts below run from a `sa-motion` checkout. Pass `SA_PROJECT=/absolute/path/to/project` on **every** wrapper command when the project is not `/home/i/ruk2`. For direct CLI calls, pass `--project-path /absolute/path/to/project` and the SA labels `--caller plugin --skill unity-cli`. `sa-demo` and `ruk2` are different targets even on the same machine.
+- The scripts below run from a `sa` checkout. Pass `SA_PROJECT=/absolute/path/to/project` on **every** wrapper command when the project is not `/home/i/ruk2`. For direct CLI calls, pass `--project-path /absolute/path/to/project` and the SA labels `--caller plugin --skill unity-cli`. `sa-demo` and `ruk2` are different targets even on the same machine.
 - Check `unity status --format json`, process arguments and the Editor log before starting anything. A single failed command during import/reload does not mean the Editor is closed. Source worktrees share the SA Editor and wrapper lock; do not launch an Editor per source packet. Use `eng/unity.sh` for all compile/test/eval operations.
 - On a different machine, `SA_UNITY_EDITOR` selects its installed executable for the starter. Check `ProjectSettings/ProjectVersion.txt`; do not upgrade the project or CLI as an incidental fix for a task.
 
@@ -237,7 +241,7 @@ Dated 2026-10-31. Numbers come from runs on this machine unless marked not measu
 
 ## Working protocol
 
-1. One packet, one branch, one worktree: `git worktree add ../sa-motion-wt/<ID> -b packet/<ID>`. Unity packets run in the main checkout, one at a time, under the lock.
+1. One packet, one branch, one worktree: `git worktree add ../sa-wt/<ID> -b packet/<ID>`. Unity packets run in the main checkout, one at a time, under the lock.
 2. Commit after every green step. A WIP commit is fine if the message says exactly what fails and why.
 3. If you are told you are low on budget, stop and write `docs/handoff/<ID>.md` at once: done, not done, the exact failing command and its output, and the next step. Commit and push the branch.
 4. Push your branch, never `main`. The integrator merges.

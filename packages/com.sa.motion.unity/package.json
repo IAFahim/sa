@@ -2,7 +2,7 @@
   "name": "com.sa.motion.unity",
   "version": "0.1.3",
   "displayName": "SA Motion Unity Bridge",
-  "description": "Thin Unity bridge for the engine-independent SA.Motion managed assembly.",
+  "description": "Portable motion, animation, content and shape source assemblies with Unity adapters.",
   "unity": "7000.0",
   "license": "MIT",
   "author": { "name": "SA" }

@@ -1,6 +1,5 @@
 {
   "Version": "0.1.0.0",
-  "Sha256": "82db430823dcaf64a76f779ca0cfb4bc1c26f50d43469be86a1dafa5c93ee55b",
   "Scalar": 0.5,
   "Position": [
     0.49999997,
@@ -18,10 +17,5 @@
     1.7320508,
     1.9999999
   ],
-  "References": [
-    "System.Runtime",
-    "System.Collections"
-  ],
-  "ConsumedSha256": "6f9ef71ef08c6a4e1d65ffb80659f512b6fef150032f7393d77ebc129bb564a9",
-  "ConsumedFramework": "net10.0"
+  "Sha256": "2f8cb4c3f8ac5a37d679d4886575b8d7409e858b3f05d3d781939cefa43dcbfc"
 }

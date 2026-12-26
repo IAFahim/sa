@@ -19,9 +19,11 @@ loaded = artifacts / 'player/SA.Motion.Proof_Data/Managed/SA.Motion.dll'
 player_hash = hashlib.sha256(loaded.read_bytes()).hexdigest()
 if not report['Passed'] or report['NativeExecution'] != 1 or report['ManagedControl'] != 0:
     raise RuntimeError('Player native/numerical proof failed')
-for key in ['ExpectedFixtureSha256', 'VerifiedBuildInputSha256', 'LoadedDllSha256']:
-    if report[key] != manifest['sha256'] or report[key] != player_hash:
+for key in ['ExpectedFixtureSha256', 'VerifiedBuildInputSha256']:
+    if report[key] != manifest['assemblies']['SA.Motion']:
         raise RuntimeError('Player or current package identity mismatch: ' + key)
+if report['LoadedDllSha256'] != player_hash or player_hash != Path(str(player) + '.sha256').read_text().strip():
+    raise RuntimeError('Built, staged and loaded player assemblies disagree')
 if not (artifacts / 'player/SA.Motion.Proof_Data/Plugins/lib_burst_generated.so').is_file():
     raise RuntimeError('Native Burst player payload is absent')
 errors = [line for line in log_path.read_text(errors='replace').splitlines() if 'Exception:' in line or line.startswith('ERROR:')]

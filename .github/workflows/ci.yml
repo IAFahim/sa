@@ -29,7 +29,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - run: python3 packages/com.sa.unity/Tools~/validate_package.py
+      - run: python3 -B -m unittest test_validate_package
+        working-directory: packages/com.sa.unity/Tools~
       - run: eng/verify.sh --no-unity
+      - if: always() && !cancelled()
+        run: git diff --exit-code -- packages/com.sa.motion.unity packages/com.sa.unity.reactions
       - if: always() && !cancelled()
         run: python eng/portable_results.py
       - if: always() && !cancelled()

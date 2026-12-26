@@ -22,7 +22,9 @@
     "Unity.Physics",
     "Unity.Transforms",
     "UnityEngine.TestRunner",
-    "UnityEditor.TestRunner"
+    "UnityEditor.TestRunner",
+    "SA.Motion",
+    "SA.Animation"
   ],
   "includePlatforms": [
     "Editor"
@@ -31,9 +33,7 @@
   "allowUnsafeCode": true,
   "overrideReferences": true,
   "precompiledReferences": [
-    "nunit.framework.dll",
-    "SA.Motion.dll",
-    "SA.Animation.dll"
+    "nunit.framework.dll"
   ],
   "autoReferenced": false,
   "defineConstraints": [

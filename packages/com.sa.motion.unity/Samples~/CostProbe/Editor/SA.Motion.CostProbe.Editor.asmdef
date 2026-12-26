@@ -1,11 +1,19 @@
 {
   "name": "SA.Motion.CostProbe.Editor",
-  "references": ["SA.Motion.Unity", "Unity.Burst", "Unity.Collections", "Unity.Mathematics"],
-  "includePlatforms": ["Editor"],
+  "references": [
+    "SA.Motion.Unity",
+    "Unity.Burst",
+    "Unity.Collections",
+    "Unity.Mathematics",
+    "SA.Motion"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
   "excludePlatforms": [],
   "allowUnsafeCode": true,
   "overrideReferences": true,
-  "precompiledReferences": ["SA.Motion.dll"],
+  "precompiledReferences": [],
   "autoReferenced": false,
   "noEngineReferences": false
 }
