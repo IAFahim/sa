@@ -9,6 +9,9 @@ GUID = re.compile(r"^guid: ([0-9a-f]{32})\s*$", re.M)
 UNITY_CLASS = re.compile(
     r"\bclass\s+(\w+)\s*(?:<[^>{]*>)?\s*:\s*([^{]+)\{")
 UNITY_BASES = {"MonoBehaviour", "ScriptableObject", "EditorWindow", "StateMachineBehaviour"}
+STUDIO_PACKAGE = "com.iafahim.studio.editor"
+STUDIO_ADAPTER = "SA.Studio.Editor"
+STUDIO_API = "Studio.Authoring.Editor"
 EXTERNAL_ASMDEF_PREFIXES = ("Unity.", "UnityEngine.", "UnityEditor.")
 PRECOMPILED_FROM = {
     "Newtonsoft.Json.dll": "com.unity.nuget.newtonsoft-json",
@@ -135,9 +138,24 @@ def editor_only(data):
 
 def check_asmdefs(root, manifest, asmdefs, errors):
     dependencies = (manifest or {}).get("dependencies", {})
+    if STUDIO_PACKAGE in dependencies:
+        errors.append(f"package.json: {STUDIO_PACKAGE} must remain optional")
     for name, (path, data) in sorted(asmdefs.items()):
+        if name == STUDIO_ADAPTER:
+            expected = os.path.join(root, "Editor", "Studio", STUDIO_ADAPTER + ".asmdef")
+            if (path != expected or not editor_only(data) or data.get("autoReferenced") is not False or
+                    sorted(data.get("references", [])) != sorted([STUDIO_API, "SA.Editor"]) or
+                    data.get("defineConstraints") != ["STUDIO_AUTHORING"] or
+                    data.get("versionDefines") != [
+                        {"name": STUDIO_PACKAGE, "expression": "0.1.0", "define": "STUDIO_AUTHORING"}
+                    ]):
+                errors.append(f"{path}: keep the optional Studio adapter isolated in Editor/Studio with its version guard")
         for ref in data.get("references", []):
-            if ref.startswith("GUID:"):
+            if ref == STUDIO_API and name == STUDIO_ADAPTER:
+                continue
+            if ref in (STUDIO_API, STUDIO_ADAPTER):
+                errors.append(f"{path}: Studio references belong only in {STUDIO_ADAPTER}")
+            elif ref.startswith("GUID:"):
                 errors.append(f"{path}: reference {ref} by GUID; use the assembly name")
             elif ref in asmdefs:
                 if editor_only(asmdefs[ref][1]) and not editor_only(data):
