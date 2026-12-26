@@ -68,24 +68,38 @@ namespace SA.Reactions
             var manager = state.EntityManager;
             var now = (float)SystemAPI.Time.ElapsedTime;
             var contacts = EditorPrefs.GetBool(ContactsKey, true);
+            manager.CompleteDependencyBeforeRO<LocalTransform>();
+            manager.CompleteDependencyBeforeRO<LocalToWorld>();
+            var transforms = SystemAPI.GetComponentLookup<LocalTransform>(true);
+            var worlds = SystemAPI.GetComponentLookup<LocalToWorld>(true);
+            var disabled = SystemAPI.GetComponentLookup<Disabled>(true);
             foreach (var (ik, feet, entity) in SystemAPI.Query<RefRO<LegIK>, DynamicBuffer<LegIKFoot>>().WithEntityAccess())
             {
+                if (!transforms.HasComponent(entity) && !worlds.HasComponent(entity))
+                    continue;
+                var count = math.min(feet.Length, LegIKSystem.MaxLegs);
+                var active = 0;
                 var planted = false;
-                for (var i = 0; i < feet.Length; i++)
+                for (var i = 0; i < count; i++)
                 {
+                    if (!LegIKSystem.Active(feet[i], transforms, disabled))
+                        continue;
+                    active |= 1 << i;
                     if (feet[i].State.Planted == 0)
                         continue;
                     planted = true;
                     if (contacts)
                         Mark((Vector3)Conversions.ToUnity(feet[i].State.Anchor));
                 }
+                if (active == 0 && count > 0)
+                    continue;
                 seen++;
                 if (!watches.TryGetValue(entity, out var watch))
                 {
                     tracked.Add(entity);
                     watch.Since = now;
                 }
-                else if (now - watch.Seen > Gap || now < watch.Seen)
+                else if (active == 0 || now - watch.Seen > Gap || now < watch.Seen)
                     watch = new Watch { Since = now };
                 watch.Update = update;
                 watch.Seen = now;
@@ -96,9 +110,9 @@ namespace SA.Reactions
                         Debug.Log("SA Leg IK on '" + Name(manager, entity) + "': feet are planted. Green crosses in the Scene view mark each planted foot (Tools > SA > Show Leg IK Contacts turns them off).");
                     watch.Told = Told.Working;
                 }
-                else if (watch.Told == Told.Nothing)
+                else if (active != 0 && watch.Told == Told.Nothing && now - watch.Since >= LegIKAdvice.Patience)
                 {
-                    var cause = LegIKAdvice.Diagnose(ik.ValueRO.Weight, ClipWeight(manager, entity), Reach(manager, feet), LegLength(manager, entity, ik.ValueRO), false, now - watch.Since);
+                    var cause = Diagnose(ref state, entity, ik.ValueRO, feet, active, now - watch.Since, worlds, transforms);
                     if (cause != LegIKCause.Working)
                     {
                         Debug.LogWarning("SA Leg IK on '" + Name(manager, entity) + "': " + LegIKAdvice.Message(cause));
@@ -128,20 +142,35 @@ namespace SA.Reactions
                 manager.GetBuffer<ClipState>(entity, true).AsNativeArray().AsReadOnlySpan());
         }
 
-        static float Reach(EntityManager manager, DynamicBuffer<LegIKFoot> feet)
+        static LegIKCause Diagnose(ref SystemState state, Entity entity, in LegIK ik, DynamicBuffer<LegIKFoot> feet,
+            int active, float elapsed, in ComponentLookup<LocalToWorld> worlds, in ComponentLookup<LocalTransform> transforms)
         {
+            var manager = state.EntityManager;
+            var clipWeight = ik.Weight > 0f ? ClipWeight(manager, entity) : 1f;
             var reach = 0f;
-            for (var i = 0; i < feet.Length; i++)
+            var length = 0f;
+            if (ik.Weight > 0f && clipWeight > 0f)
             {
-                var scale = math.length(manager.GetComponentData<LocalToWorld>(feet[i].Foot).Value.c0.xyz);
-                var shape = math.max(math.length(Conversions.ToUnity(feet[i].Shape.Heel)), math.length(Conversions.ToUnity(feet[i].Shape.Ball)));
-                reach = math.max(reach, scale * shape);
+                manager.CompleteDependencyBeforeRO<Parent>();
+                manager.CompleteDependencyBeforeRO<PostTransformMatrix>();
+                var parents = state.GetComponentLookup<Parent>(true);
+                var post = state.GetComponentLookup<PostTransformMatrix>(true);
+                var root = worlds.TryGetComponent(entity, out var rootWorld)
+                    ? rootWorld.Value : LegIKSystem.WorldMatrix(entity, transforms, parents, post, worlds);
+                length = ik.BodyScale * LegParams.ReferenceLegLength * math.length(root.c1.xyz);
+                for (var i = 0; i < math.min(feet.Length, LegIKSystem.MaxLegs); i++)
+                {
+                    if ((active & (1 << i)) == 0)
+                        continue;
+                    var foot = feet[i];
+                    var ankle = worlds.TryGetComponent(foot.Foot, out var footWorld)
+                        ? footWorld.Value : LegIKSystem.WorldMatrix(foot.Foot, transforms, parents, post, worlds);
+                    var shape = math.max(math.length(Conversions.ToUnity(foot.Shape.Heel)), math.length(Conversions.ToUnity(foot.Shape.Ball)));
+                    reach = math.max(reach, math.length(ankle.c0.xyz) * shape);
+                }
             }
-            return reach;
+            return LegIKAdvice.Diagnose(ik.Weight, clipWeight, reach, length, false, elapsed);
         }
-
-        static float LegLength(EntityManager manager, Entity entity, in LegIK ik) =>
-            ik.BodyScale * LegParams.ReferenceLegLength * math.length(manager.GetComponentData<LocalToWorld>(entity).Value.c1.xyz);
 
         static string Name(EntityManager manager, Entity entity)
         {
