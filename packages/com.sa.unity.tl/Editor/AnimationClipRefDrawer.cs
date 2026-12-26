@@ -8,9 +8,10 @@ namespace SA.Tl.Editor
     public sealed class AnimationClipRefDrawer : PropertyDrawer
     {
         internal const string MissingClip = "This character cannot play this clip yet. Add it to Rig Authoring > Animation packs.";
+        internal const string ZeroWeight = "Weight is 0, so this animation will not show. Set Weight above 0.";
 
         public override float GetPropertyHeight(SerializedProperty property, GUIContent label) =>
-            EditorGUIUtility.singleLineHeight * (Unavailable(property, AnimationClipRefs.ClipOf(Read(property))) ? 4 : 1);
+            EditorGUIUtility.singleLineHeight * (Warning(property, AnimationClipRefs.ClipOf(Read(property))) != null ? 4 : 1);
 
         public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
         {
@@ -20,18 +21,40 @@ namespace SA.Tl.Editor
             EditorGUI.BeginChangeCheck();
             var picked = (AnimationClip)EditorGUI.ObjectField(field, label, current, typeof(AnimationClip), false);
             if (EditorGUI.EndChangeCheck())
-            {
-                var blend = Sibling(property, nameof(PlayClip.BlendSeconds));
-                if (current == null && picked != null && blend != null && blend.floatValue == 0f)
-                    blend.floatValue = AnimationClipRefs.FirstBlendSeconds;
-                Write(property, AnimationClipRefs.Of(picked));
-            }
+                Assign(property, picked);
             EditorGUI.EndProperty();
-            if (position.height > field.height && Unavailable(property, picked))
+            var warning = Warning(property, picked);
+            if (position.height > field.height && warning != null)
             {
                 var help = new Rect(position.x, field.yMax + 2f, position.width, position.height - field.height - 2f);
-                EditorGUI.HelpBox(help, MissingClip, MessageType.Warning);
+                EditorGUI.HelpBox(help, warning, MessageType.Warning);
             }
+        }
+
+        public static void Assign(SerializedProperty property, AnimationClip clip)
+        {
+            if (clip != null && !Read(property).IsSet)
+            {
+                SetIfZero(Sibling(property, nameof(PlayClip.BlendSeconds)), AnimationClipRefs.FirstBlendSeconds);
+                SetIfZero(Sibling(property, nameof(LayeredClip.Weight)), AnimationClipRefs.FirstWeight);
+            }
+            Write(property, AnimationClipRefs.Of(clip));
+        }
+
+        static void SetIfZero(SerializedProperty value, float first)
+        {
+            if (value != null && value.floatValue == 0f)
+                value.floatValue = first;
+        }
+
+        static string Warning(SerializedProperty property, AnimationClip clip)
+        {
+            if (Unavailable(property, clip))
+                return MissingClip;
+            var weight = Sibling(property, nameof(LayeredClip.Weight));
+            var param = Sibling(property, nameof(LayeredClip.Weight) + "_Param");
+            var fixedWeight = param == null || string.IsNullOrEmpty(param.stringValue);
+            return Read(property).IsSet && weight != null && fixedWeight && weight.floatValue <= 0f ? ZeroWeight : null;
         }
 
         static bool Unavailable(SerializedProperty property, AnimationClip clip)
