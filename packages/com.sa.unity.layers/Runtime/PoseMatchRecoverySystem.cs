@@ -14,7 +14,7 @@ namespace SA.Layers
 {
     [BurstCompile]
     [UpdateInGroup(typeof(LayersSystemGroup))]
-    [UpdateAfter(typeof(PostAnimBridgeSystem))]
+    [UpdateAfter(typeof(TrajectorySystem))]
     [UpdateBefore(typeof(MotionMatchingSystem))]
     public partial struct PoseMatchRecoverySystem : ISystem
     {

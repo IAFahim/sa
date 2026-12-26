@@ -204,7 +204,7 @@ namespace SA.Layers
                     continue;
                 }
 
-                var mask = ResolveMask(masks, cmd.MaskMode);
+                var mask = Names.ResolveMask(masks, cmd.MaskMode);
                 if (mask.IsNone)
                     continue;
 
@@ -268,8 +268,5 @@ namespace SA.Layers
             warp.Initialized = 1;
             warpLookup[entity] = warp;
         }
-
-        static MaskId ResolveMask(in DynamicBuffer<MaskAsset> masks, LayerMaskMode mode) =>
-            global::SA.Tl.TimelineClipSystem.ResolveMask(masks, mode);
     }
 }

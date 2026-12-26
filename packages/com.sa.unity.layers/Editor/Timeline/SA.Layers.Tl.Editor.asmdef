@@ -1,0 +1,25 @@
+{
+  "name": "SA.Layers.Tl.Editor",
+  "rootNamespace": "SA.Layers.Editor",
+  "references": [
+    "SA.Layers",
+    "SA.Tl",
+    "Unity.Entities",
+    "Unity.Entities.Hybrid"
+  ],
+  "allowUnsafeCode": true,
+  "autoReferenced": true,
+  "defineConstraints": [
+    "SA_LAYERS_TL"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.sa.unity.tl",
+      "expression": "0.1.3",
+      "define": "SA_LAYERS_TL"
+    }
+  ],
+  "includePlatforms": [
+    "Editor"
+  ]
+}

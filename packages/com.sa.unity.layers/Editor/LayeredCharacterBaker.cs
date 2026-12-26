@@ -3,7 +3,6 @@ using SA.Animation;
 using SA.Editor;
 using SA.IK;
 using SA.Reactions;
-using SA.Tl;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -126,12 +125,6 @@ namespace SA.Layers.Editor
             {
                 AddComponent<MotionWarpTarget>(entity);
                 SetComponentEnabled<MotionWarpTarget>(entity, false);
-            }
-
-            if (authoring.EnableTimelineDrivers)
-            {
-                AddComponent(entity, new TimelineMotionControlState());
-                AddComponent(entity, new TimelineMotionWarpState());
             }
 
             var hasMm = mm != null && mm.Clips != null && mm.Clips.Count > 0;
