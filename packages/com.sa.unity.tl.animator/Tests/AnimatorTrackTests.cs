@@ -71,9 +71,11 @@ namespace SA.Tl.Tests
                 AssetDatabase.DeleteAsset(folder);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void SameTypeTracksResolveDistinctSubclipsAfterReloadSeekPlayAndRelease(bool scrub)
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public void SameTypeTracksResolveDistinctSubclipsAfterReloadSeekPlayAndRelease(bool scrub, bool explicitLocal)
         {
             var first = Motion(4);
             var second = Motion(12);
@@ -96,7 +98,7 @@ namespace SA.Tl.Tests
             var player = Actor("Left", -2).AddComponent<PlayableDirector>();
             player.playOnAwake = false;
             player.playableAsset = timeline;
-            AddTrack(player, timeline, player.gameObject, leftKey, scrub);
+            AddTrack(player, timeline, player.gameObject, leftKey, scrub, explicitLocal);
             AddTrack(player, timeline, Actor("Right", -5), rightKey, scrub);
             Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(2));
             Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(2));
@@ -159,7 +161,7 @@ namespace SA.Tl.Tests
             return asset;
         }
 
-        static void AddTrack(PlayableDirector player, TimelineAsset timeline, GameObject actor, AnimationClipRef key, bool scrub)
+        static void AddTrack(PlayableDirector player, TimelineAsset timeline, GameObject actor, AnimationClipRef key, bool scrub, bool explicitLocal = false)
         {
             var track = timeline.CreateTrack<TlTrack>(null, actor.name);
             if (scrub)
@@ -176,7 +178,7 @@ namespace SA.Tl.Tests
                 clip.Data = new SA_Tl_PlayClip_TlData { Clip = key, End = ClipEnd.Hold };
             EditorUtility.SetDirty(clip);
             EditorUtility.SetDirty(track);
-            if (actor != player.gameObject)
+            if (explicitLocal || actor != player.gameObject)
                 player.SetGenericBinding(track, actor);
         }
 

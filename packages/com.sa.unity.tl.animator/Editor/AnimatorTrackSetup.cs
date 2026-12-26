@@ -98,7 +98,7 @@ namespace SA.Tl.Editor
                 receiver = Undo.AddComponent<TReceiver>(actor);
             if (receiver == null)
                 return 0;
-            if (actor == player.gameObject)
+            if (player.GetGenericBinding(track) == null)
             {
                 if (!actor.TryGetComponent<TlDirector>(out var host))
                     host = Undo.AddComponent<TlDirector>(actor);

@@ -34,9 +34,9 @@ namespace SA.Tl
     [TlClip("SA/Play Clip")]
     public struct PlayClip
     {
-        [System.ComponentModel.Description("Choose an animation from this character's Rig Authoring > Animation packs.")]
+        [System.ComponentModel.Description("Choose a non-legacy AnimationClip for a scene Animator and run Tools > SA > Bind Tl Animator Clips after changes. For a baked rig choose a clip from its animation packs.")]
         public AnimationClipRef Clip;
-        [System.ComponentModel.Description("Transition time in seconds. 0 switches immediately.")]
+        [System.ComponentModel.Description("Baked rig transition time in seconds. 0 switches immediately. Scene Animators always switch immediately.")]
         public float BlendSeconds;
         [System.ComponentModel.Description("Use the animation's Loop Time, loop continuously or hold the final pose.")]
         public ClipEnd End;

@@ -16,11 +16,11 @@ namespace SA.Tl
     [TlClip("SA/Scrub Clip")]
     public struct ScrubClip
     {
-        [System.ComponentModel.Description("Choose an animation from this character's Rig Authoring > Animation packs.")]
+        [System.ComponentModel.Description("Choose a non-legacy AnimationClip for a scene Animator and run Tools > SA > Bind Tl Animator Clips after changes. For a baked rig choose a clip from its animation packs.")]
         public AnimationClipRef Clip;
-        [System.ComponentModel.Description("Animation layer from 0 to 7. Layer 0 is the base.")]
+        [System.ComponentModel.Description("Use layer 0 for a scene Animator. Baked rigs support layers 0 to 7.")]
         public byte Layer;
-        [System.ComponentModel.Description("Choose how this layer combines with the pose below it.")]
+        [System.ComponentModel.Description("Use Override for a scene Animator. Baked rigs also support Additive.")]
         public BlendModeType BlendMode;
         [System.ComponentModel.Description("Animation phase at the start, from 0 to 1.")]
         public float StartPhase;
