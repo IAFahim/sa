@@ -16,14 +16,19 @@ namespace SA.AnimatorTimeline.Tests
         string sequencePath;
         Scene scene;
         Scene previous;
+        bool single;
         Animator actor;
 
         [SetUp]
         public void CreateScene()
         {
-            folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "AnimatorTest" + System.Guid.NewGuid().ToString("N")));
             previous = SceneManager.GetActiveScene();
-            scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            single = string.IsNullOrEmpty(previous.path);
+            if (single)
+                Assert.That(Application.isBatchMode && SceneManager.sceneCount == 1 && !previous.isDirty,
+                    "Run in a disposable batch project or open a saved scene before running Animator Timeline tests.");
+            folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "AnimatorTest" + System.Guid.NewGuid().ToString("N")));
+            scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, single ? NewSceneMode.Single : NewSceneMode.Additive);
             SceneManager.SetActiveScene(scene);
             actor = Character("Actor");
             actor.runtimeAnimatorController = AnimatorController.CreateAnimatorControllerAtPath(folder + "/Idle.controller");
@@ -39,12 +44,20 @@ namespace SA.AnimatorTimeline.Tests
         [TearDown]
         public void Cleanup()
         {
-            SceneManager.SetActiveScene(previous);
-            if (scene.isLoaded)
-                EditorSceneManager.CloseScene(scene, true);
+            if (scene.IsValid() && scene.isLoaded)
+            {
+                if (single)
+                    EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                else
+                {
+                    SceneManager.SetActiveScene(previous);
+                    EditorSceneManager.CloseScene(scene, true);
+                }
+            }
             if (!string.IsNullOrEmpty(sequencePath))
                 AssetDatabase.DeleteAsset(sequencePath);
-            AssetDatabase.DeleteAsset(folder);
+            if (!string.IsNullOrEmpty(folder))
+                AssetDatabase.DeleteAsset(folder);
         }
 
         PlayableDirector CreateSequence()
@@ -115,8 +128,9 @@ namespace SA.AnimatorTimeline.Tests
             AssetDatabase.SaveAssetIfDirty(timeline);
             var path = folder + "/Actor.unity";
             Assert.That(EditorSceneManager.SaveScene(scene, path), Is.True);
-            EditorSceneManager.CloseScene(scene, true);
-            scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+            if (!single)
+                EditorSceneManager.CloseScene(scene, true);
+            scene = EditorSceneManager.OpenScene(path, single ? OpenSceneMode.Single : OpenSceneMode.Additive);
             actor = scene.GetRootGameObjects().Single(root => root.name == "Actor").GetComponent<Animator>();
             director = AnimatorTimelineSetup.Setup(actor, out _);
             Assert.That(AssetDatabase.GetAssetPath(director.playableAsset), Is.EqualTo(sequencePath));
