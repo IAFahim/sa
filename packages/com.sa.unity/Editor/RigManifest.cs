@@ -98,7 +98,10 @@ namespace SA.Editor
         JArray Catalog(List<AnimationClip> clips, int boneCount)
         {
             var result = new JArray();
-            var hashes = new HashSet<uint>();
+            var errors = new List<string>();
+            RigBuilder.ClipHashes(rig, clips, errors);
+            if (errors.Count > 0)
+                throw new InvalidDataException(string.Join("\n", errors));
             var footIK = AnimationDiscovery.FootIKClips(rig);
             var sourceNames = new HashSet<string>(StringComparer.Ordinal);
             foreach (var clip in clips)
@@ -107,8 +110,6 @@ namespace SA.Editor
                 if (!sourceNames.Add(clip.name) && string.IsNullOrWhiteSpace(option.Name))
                     throw new InvalidDataException($"Give the other '{clip.name}' clip an explicit name in Clip Options.");
                 var key = Key(AnimationDiscovery.Name(rig, clip, clips), "clip");
-                if (!hashes.Add(RigBuilder.Hash(key)))
-                    throw new InvalidDataException($"Rename '{key}' in Clip Options. Its SA lookup key clashes with another clip.");
                 if (!float.IsFinite(clip.length) || clip.length <= 0 || !RigBuilder.FitsClipBudget(clip, rig.SampleRate, boneCount))
                     throw new InvalidDataException($"Check the duration and sample budget for '{key}'.");
                 keys.Add(clip, key);

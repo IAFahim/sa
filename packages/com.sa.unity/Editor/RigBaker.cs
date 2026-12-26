@@ -102,12 +102,10 @@ namespace SA.Editor
                 errors.Add($"Autoplay clip '{authoring.Autoplay.name}' is not in Clips.");
             if (clips.Count >= ushort.MaxValue || masks.Count >= ushort.MaxValue)
                 errors.Add("a rig supports fewer than 65535 clips and masks.");
+            var clipHashes = RigBuilder.ClipHashes(authoring, clips, errors);
             var names = new HashSet<string>();
-            foreach (var clip in clips)
-                if (!names.Add("clip:" + AnimationDiscovery.Name(authoring, clip, clips)))
-                    errors.Add($"two clips resolve to the same name '{clip.name}'. Change an animation's name in the resolved animations list.");
             foreach (var mask in masks)
-                if (!names.Add("mask:" + mask.name))
+                if (!names.Add(mask.name))
                     errors.Add($"two masks are named '{mask.name}'. Mask names must be unique per rig.");
             foreach (var meshRenderer in GetComponentsInChildren<SkinnedMeshRenderer>())
                 if (RigBuilder.InRig(root, meshRenderer.transform))
@@ -205,7 +203,7 @@ namespace SA.Editor
                 }
                 if (cpu)
                     RecordScaleChannels(ref asset.Value, nonuniform);
-                resolvedClips.Add(new ClipAsset { Value = asset, NameHash = RigBuilder.Hash(AnimationDiscovery.Name(authoring, clip, clips)), FootIK = authoring.UsesFootIK(clip) ? 1f : 0f, Mirror = authoring.IsMirrored(clip) });
+                resolvedClips.Add(new ClipAsset { Value = asset, NameHash = clipHashes[resolvedClips.Count], FootIK = authoring.UsesFootIK(clip) ? 1f : 0f, Mirror = authoring.IsMirrored(clip) });
             }
             var entity = GetEntity(TransformUsageFlags.Dynamic);
             AddComponent(entity, new Rig { Value = rig });

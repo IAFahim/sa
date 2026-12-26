@@ -82,6 +82,49 @@ namespace SA.Tests
             Assert.AreEqual(first, File.ReadAllText(path));
         }
 
+        [TestCase(61, true)]
+        [TestCase(60, true)]
+        [TestCase(59, false)]
+        public void BakedClipKeysAgreeWithExportAtUtf8Boundary(int prefixLength, bool collision)
+        {
+            var second = Object.Instantiate(clip);
+            try
+            {
+                second.name = "Other";
+                rig.Clips.Add(clip);
+                rig.Clips.Add(second);
+                var prefix = new string('A', prefixLength);
+                var firstKey = prefix + (prefixLength == 61 ? "X" : "?");
+                var secondKey = prefix + (prefixLength == 61 ? "Y" : "?");
+                rig.ClipOptions.Clear();
+                rig.ClipOptions.Add(new ClipSettings { Clip = clip, Name = firstKey });
+                rig.ClipOptions.Add(new ClipSettings { Clip = second, Name = secondKey });
+                var errors = new System.Collections.Generic.List<string>();
+                var hashes = RigBuilder.ClipHashes(rig, AnimationDiscovery.Clips(rig), errors);
+                var path = Path.Combine(directory, "rig.json");
+                if (collision)
+                {
+                    Assert.AreEqual(1, errors.Count);
+                    StringAssert.Contains(firstKey, errors[0]);
+                    StringAssert.Contains(secondKey, errors[0]);
+                    StringAssert.Contains("Clip Options", errors[0]);
+                    Assert.Throws<InvalidDataException>(() => RigJsonExport.Save(rig, path));
+                    Assert.IsFalse(File.Exists(path));
+                    return;
+                }
+                Assert.IsEmpty(errors);
+                RigJsonExport.Save(rig, path);
+                var clips = JObject.Parse(File.ReadAllText(path))["clips"];
+                var baked = new[] { new ClipAsset { NameHash = hashes[0] }, new ClipAsset { NameHash = hashes[1] } };
+                for (var i = 0; i < baked.Length; i++)
+                    Assert.AreEqual(i, Names.Clip(baked, RigBuilder.Hash((string)clips[i]["key"])).Index);
+            }
+            finally
+            {
+                Object.DestroyImmediate(second);
+            }
+        }
+
         [Test]
         public void DuplicateSourceNamesNeedStableKeysAndKeepTheirOwnOverrides()
         {

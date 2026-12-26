@@ -29,6 +29,23 @@ namespace SA.Editor
             return Names.Hash(text);
         }
 
+        internal static uint[] ClipHashes(RigAuthoring rig, IReadOnlyList<AnimationClip> clips, List<string> errors)
+        {
+            var hashes = new uint[clips.Count];
+            var owners = new Dictionary<uint, string>();
+            for (var i = 0; i < clips.Count; i++)
+            {
+                var key = AnimationDiscovery.Name(rig, clips[i], clips);
+                var hash = Hash(key);
+                if (owners.TryGetValue(hash, out var first))
+                    errors.Add($"Clips '{first}' and '{key}' share the same SA lookup key. Rename one in Clip Options so their first 61 UTF-8 bytes differ.");
+                else
+                    owners.Add(hash, key);
+                hashes[i] = hash;
+            }
+            return hashes;
+        }
+
         public static float ResolveSampleRate(AnimationClip clip, float sampleRate) =>
             sampleRate > 0f && float.IsFinite(sampleRate)
                 ? sampleRate
