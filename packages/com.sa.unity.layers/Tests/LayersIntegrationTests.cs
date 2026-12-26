@@ -550,8 +550,9 @@ namespace SA.Layers.Tests
             }
         }
 
-        [Test]
-        public void LayeredDirectorResolvesReorderedMasksByNameAndWarnsWhenMissing()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void LayeredDirectorResolvesReorderedMasksByNameAndWarnsWhenMissing(bool seek)
         {
             BuildSharedRigAndClips(8, 2, 5, out var skeleton, out var clips, out var masks, out var skin);
             using var world = new World("SA.Layers.Tests.Masks");
@@ -574,7 +575,7 @@ namespace SA.Layers.Tests
                 {
                     Slot = AnimationLayerSlot.UpperBody,
                     Clip = Names.ClipAt(clips, 1),
-                    MaskMode = LayerMaskMode.UpperBody,
+                    MaskMode = LayerMaskMode.FullBody,
                     Mode = global::SA.ClipMode.Override,
                     Wrap = global::SA.Wrap.Loop,
                     Weight = 1f,
@@ -589,28 +590,35 @@ namespace SA.Layers.Tests
 
                 var states = manager.GetBuffer<ClipState>(entity);
                 Assert.That(states.Length, Is.EqualTo(1));
-                Assert.That(states[0].Mask.Index, Is.EqualTo(2));
-
+                Assert.That(states[0].Mask.Is(MaskId.Full), Is.True);
+                var playing = states[0];
+                playing.Phase = .25f;
+                states[0] = playing;
                 commands = manager.GetBuffer<LayerCommand>(entity);
-                commands.Add(new LayerCommand
-                {
-                    Slot = AnimationLayerSlot.CoverPosture,
-                    Clip = Names.ClipAt(clips, 0),
-                    MaskMode = LayerMaskMode.ArmsOnly,
-                    Mode = global::SA.ClipMode.Override,
-                    Wrap = global::SA.Wrap.Loop,
-                    Weight = 1f,
-                    BlendSeconds = 0f,
-                    Speed = 1f,
-                    Active = 1
-                });
-
-                LogAssert.Expect(LogType.Warning, "SA: Requested LayerMaskMode mask was not found on this character rig.");
+                var update = commands[0];
+                update.MaskMode = LayerMaskMode.UpperBody;
+                update.Mode = global::SA.ClipMode.Additive;
+                update.SeekPhase = (byte)(seek ? 1 : 0);
+                update.CommandToken = 1;
+                update.TargetPhase = .75f;
+                commands[0] = update;
                 director.Update(world.Unmanaged);
                 manager.CompleteAllTrackedJobs();
 
                 states = manager.GetBuffer<ClipState>(entity);
                 Assert.That(states.Length, Is.EqualTo(1));
+                Assert.That(states[0].Mask.Index, Is.EqualTo(2));
+                Assert.That(states[0].Mode, Is.EqualTo(global::SA.ClipMode.Additive));
+                Assert.That(states[0].Phase, Is.EqualTo(seek ? .75f : .25f));
+                commands = manager.GetBuffer<LayerCommand>(entity);
+                update.MaskMode = LayerMaskMode.ArmsOnly;
+                commands[0] = update;
+                LogAssert.Expect(LogType.Warning, "SA: Requested LayerMaskMode mask was not found on this character rig.");
+                director.Update(world.Unmanaged);
+                manager.CompleteAllTrackedJobs();
+
+                states = manager.GetBuffer<ClipState>(entity);
+                Assert.That(states.Length, Is.Zero);
             }
             finally
             {
