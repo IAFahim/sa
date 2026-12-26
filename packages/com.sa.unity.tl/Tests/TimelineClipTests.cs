@@ -153,28 +153,35 @@ namespace SA.Tl.Tests
         static void InScene(Action<string> body)
         {
             var previous = SceneManager.GetActiveScene();
-            var single = string.IsNullOrEmpty(previous.path);
-            if (single)
-                Assert.That(Application.isBatchMode && SceneManager.sceneCount == 1 && !previous.isDirty, Is.True,
-                    "Open a saved scene first, so this test cannot replace unsaved work.");
-            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, single ? NewSceneMode.Single : NewSceneMode.Additive);
-            SceneManager.SetActiveScene(scene);
-            var folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "SA.Tl.HintTests"));
+            var folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "SA.Tl.HintTests" + Guid.NewGuid().ToString("N")));
             Assert.That(folder, Is.Not.Empty);
             try
             {
-                body(folder);
-            }
-            finally
-            {
-                AssetDatabase.DeleteAsset(folder);
-                if (single)
-                    EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-                else
+                var path = folder + "/Directors.unity";
+                var empty = EditorSceneManager.NewPreviewScene();
+                try
+                {
+                    Assert.That(EditorSceneManager.SaveScene(empty, path, true), Is.True);
+                }
+                finally
+                {
+                    EditorSceneManager.ClosePreviewScene(empty);
+                }
+                var scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+                try
+                {
+                    Assert.That(SceneManager.SetActiveScene(scene), Is.True);
+                    body(folder);
+                }
+                finally
                 {
                     SceneManager.SetActiveScene(previous);
                     EditorSceneManager.CloseScene(scene, true);
                 }
+            }
+            finally
+            {
+                AssetDatabase.DeleteAsset(folder);
             }
         }
 
@@ -591,9 +598,10 @@ namespace SA.Tl.Tests
             var wanted = global::Tl.Unity.Editor.TlMenuStubFiles.Wanted();
             Assert.That(wanted[stub + ".cs"], Is.EqualTo(global::Tl.Unity.Editor.TlMenuStubFiles.Text(stub, menu, mirror)));
             Assert.That(global::Tl.Unity.Editor.TlMenuStubs.Template(mirror).MenuName, Is.EqualTo(menu));
-            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
-            try
+            InScene(folder =>
             {
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/Template.playable");
                 var asset = Add(timeline, clip);
                 Assert.That(asset.Data.MenuName, Is.EqualTo(menu));
                 using var serialized = new SerializedObject(asset);
@@ -609,17 +617,13 @@ namespace SA.Tl.Tests
                     Assert.That(field.tooltip, Does.Not.Contain("Bind Tl Animator Clips"), menu + " / " + field.name);
 #endif
                 }
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(timeline);
-            }
+            });
         }
     }
 
     public sealed class TimelineClipTests
     {
-        const string Folder = "Assets/SA.Tl.Tests.Temp";
+        string folder;
 
         World world;
         BlobAssetReference<Clip> idle;
@@ -684,8 +688,9 @@ namespace SA.Tl.Tests
             world.Dispose();
             idle.Dispose();
             walk.Dispose();
-            if (AssetDatabase.IsValidFolder(Folder))
-                AssetDatabase.DeleteAsset(Folder);
+            if (!string.IsNullOrEmpty(folder) && AssetDatabase.IsValidFolder(folder))
+                AssetDatabase.DeleteAsset(folder);
+            folder = null;
         }
 
         [Test]
@@ -763,12 +768,13 @@ namespace SA.Tl.Tests
         [Test]
         public void AClipFieldKeepsTheDraggedClipAndWhetherItLoops()
         {
-            AssetDatabase.CreateFolder("Assets", "SA.Tl.Tests.Temp");
+            folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "SA.Tl.Tests.Temp" + Guid.NewGuid().ToString("N")));
+            Assert.That(folder, Is.Not.Empty);
             var clip = new AnimationClip { name = "Wave_Loop" };
             var settings = AnimationUtility.GetAnimationClipSettings(clip);
             settings.loopTime = true;
             AnimationUtility.SetAnimationClipSettings(clip, settings);
-            AssetDatabase.CreateAsset(clip, Folder + "/Wave_Loop.anim");
+            AssetDatabase.CreateAsset(clip, folder + "/Wave_Loop.anim");
             var reference = AnimationClipRefs.Of(clip);
             Assert.That(reference.IsSet, Is.True);
             Assert.That(reference.Loops, Is.True);
@@ -782,14 +788,15 @@ namespace SA.Tl.Tests
         [TestCase("ScrubClip")]
         public void PickingTheFirstAnimationMakesANewClipVisible(string clip)
         {
-            AssetDatabase.CreateFolder("Assets", "SA.Tl.Tests.Temp");
+            folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "SA.Tl.Tests.Temp" + Guid.NewGuid().ToString("N")));
+            Assert.That(folder, Is.Not.Empty);
             var wave = new AnimationClip { name = "Wave" };
             var nod = new AnimationClip { name = "Nod" };
-            AssetDatabase.CreateAsset(wave, Folder + "/Wave.anim");
-            AssetDatabase.CreateAsset(nod, Folder + "/Nod.anim");
+            AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
+            AssetDatabase.CreateAsset(nod, folder + "/Nod.anim");
             var added = ScriptableObject.CreateInstance<TlClip>();
             added.Data = global::Tl.Unity.Editor.TlMenuStubs.Template("Tl.Generated.SA_Tl_" + clip + "_TlData, SA.Tl").CreateDefault();
-            AssetDatabase.CreateAsset(added, Folder + "/Added.asset");
+            AssetDatabase.CreateAsset(added, folder + "/Added.asset");
             using var serialized = new SerializedObject(added);
             var animation = serialized.FindProperty("Data.Clip");
             var weight = serialized.FindProperty("Data.Weight");
@@ -802,9 +809,9 @@ namespace SA.Tl.Tests
             weight.floatValue = 0f;
             AnimationClipRefDrawer.Assign(animation, nod);
             serialized.ApplyModifiedProperties();
-            AssetDatabase.SaveAssets();
+            AssetDatabase.SaveAssetIfDirty(added);
             Resources.UnloadAsset(added);
-            using var reopened = new SerializedObject(AssetDatabase.LoadAssetAtPath<TlClip>(Folder + "/Added.asset"));
+            using var reopened = new SerializedObject(AssetDatabase.LoadAssetAtPath<TlClip>(folder + "/Added.asset"));
             Assert.That(reopened.FindProperty("Data.Weight").floatValue, Is.EqualTo(0f), "a weight of 0 set on purpose has to stay");
         }
 
