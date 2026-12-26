@@ -24,7 +24,6 @@ namespace SA.Editor
         public BlobAssetReference<SkinBlob> Skin;
         public AABB Bounds;
         public float4x4 RigFromMesh;
-        public bool PoseOnly;
     }
 
     internal class RigBaker : Baker<RigAuthoring>
@@ -299,8 +298,7 @@ namespace SA.Editor
                 {
                     Renderer = GetEntity(skins[i], TransformUsageFlags.Dynamic),
                     Skin = skin,
-                    RigFromMesh = poseOnly ? (float4x4)(root.worldToLocalMatrix * renderer.localToWorldMatrix) : default,
-                    PoseOnly = poseOnly,
+                    RigFromMesh = root.worldToLocalMatrix * renderer.localToWorldMatrix,
                     Bounds = RigBuilder.SkinBounds(RigBuilder.ExpandedBounds(skins[i].LocalBounds, meshFromRig, minDelta, maxDelta),
                         meshes[i], ref skin.Value, translationLimits, scaleLimits)
                 });
@@ -392,12 +390,12 @@ namespace SA.Editor
                 {
                     if (!EntityManager.Exists(skin.Renderer))
                         continue;
-                    var reparent = skin.PoseOnly && HasStrippedParent(skin.Renderer, entity);
+                    var reparent = HasStrippedParent(skin.Renderer, entity);
                     Bind(ref commands, skin.Renderer, skin, entity, reparent);
                     if (EntityManager.HasBuffer<AdditionalEntitiesBakingData>(skin.Renderer))
                         foreach (var additional in EntityManager.GetBuffer<AdditionalEntitiesBakingData>(skin.Renderer))
                         {
-                            var reparentAdditional = reparent || (skin.PoseOnly && HasStrippedParent(additional.Value, entity));
+                            var reparentAdditional = reparent || HasStrippedParent(additional.Value, entity);
                             Bind(ref commands, additional.Value, skin, entity, reparentAdditional);
                         }
                 }
@@ -428,9 +426,10 @@ namespace SA.Editor
         {
             if (!EntityManager.Exists(renderer))
                 return;
-            if (reparent)
+            var draws = EntityManager.HasComponent<MaterialMeshInfo>(renderer);
+            if (reparent && (renderer == skin.Renderer || draws))
                 Reparent(ref commands, renderer, rig, skin.RigFromMesh);
-            if (!EntityManager.HasComponent<MaterialMeshInfo>(renderer))
+            if (!draws)
                 return;
             commands.AddComponent(renderer, new Skin { Value = skin.Skin, Rig = rig });
             commands.AddComponent(renderer, new SkinBinding());
