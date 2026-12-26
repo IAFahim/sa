@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
 using UnityEngine;
@@ -104,15 +105,32 @@ namespace SA.Editor
             var clips = AnimationDiscovery.Clips(rig);
             var skins = rig.GetComponentsInChildren<SkinAuthoring>(true).Length;
             var motions = AnimationDiscovery.MotionCount(rig);
+            var separate = SeparateObjects(rig);
             var text = new System.Text.StringBuilder("SA: set up '" + rig.name + "'.");
             text.Append(avatar != null ? " Avatar '" + avatar.name + (avatar.isHuman ? "' (humanoid)." : "' (not humanoid: Leg IK then needs bones named like a humanoid).") : " NO AVATAR FOUND: Leg IK and retargeting need one. Assign it on the Animator.");
             text.Append(skins > 0 ? " " + skins + " skinned mesh" + (skins == 1 ? "" : "es") + " converted." : " NO SKINNED MESH converted: the character will be invisible. Check that the model has a Skinned Mesh Renderer.");
+            if (separate.Count > 0)
+                text.Append(" Left as separate objects, outside the skeleton: " + string.Join(", ", separate) + ".");
             text.Append(clips.Count > 0 ? " " + clips.Count + " clips found." : " NO CLIPS FOUND: drop a model, controller or folder into Animation packs.");
             if (rig.Autoplay != null)
                 text.Append(" Starts with '" + rig.Autoplay.name + "'.");
             text.Append(motions == 0 ? " Next: add a motion with the Add buttons on Rig Authoring (Single, 1D, 2D or 8-way)." : " Motions: " + motions + ".");
             text.Append(rig.FootIK || rig.GetComponent<IFootIKSettings>() != null ? " Feet are planted." : " Tick Plant feet on ground to keep feet from sliding.");
             return text.ToString();
+        }
+
+        static List<string> SeparateObjects(RigAuthoring rig)
+        {
+            var result = new List<string>();
+            foreach (var mesh in SkinnedMeshConversion.PlainMeshes(rig))
+            {
+                var top = mesh.transform;
+                while (top.parent != rig.transform)
+                    top = top.parent;
+                if (!result.Contains(top.name))
+                    result.Add(top.name);
+            }
+            return result;
         }
 
         public static void Report(RigAuthoring rig, UnityEngine.Object context, string extra = null)

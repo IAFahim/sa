@@ -118,12 +118,13 @@ namespace SA.Editor
                     group.Key.SetLODs(group.Value);
                     PrefabUtility.RecordPrefabInstancePropertyModifications(group.Key);
                 }
-            foreach (var mr in rig.GetComponentsInChildren<MeshRenderer>(true))
+            var plain = PlainMeshes(rig);
+            var skeleton = plain.Count > 0 ? Skeleton(rig) : null;
+            foreach (var mr in plain)
             {
-                if (mr.transform == rig.transform || !RigBuilder.InRig(rig.transform, mr.transform) || mr.TryGetComponent<SkinAuthoring>(out _))
+                if (!skeleton.Contains(mr.transform))
                     continue;
-                if (!mr.TryGetComponent<MeshFilter>(out var filter) || filter.sharedMesh == null || filter.sharedMesh.vertexCount == 0)
-                    continue;
+                var filter = mr.GetComponent<MeshFilter>();
                 var skin = Undo.AddComponent<SkinAuthoring>(mr.gameObject);
                 skin.Rig = rig;
                 skin.Bones = new[] { mr.transform };
@@ -134,6 +135,25 @@ namespace SA.Editor
                 converted++;
             }
             return converted;
+        }
+
+        internal static List<MeshRenderer> PlainMeshes(RigAuthoring rig)
+        {
+            var result = new List<MeshRenderer>();
+            foreach (var mr in rig.GetComponentsInChildren<MeshRenderer>(true))
+                if (mr.transform != rig.transform && RigBuilder.InRig(rig.transform, mr.transform) && !mr.TryGetComponent<SkinAuthoring>(out _)
+                    && mr.TryGetComponent<MeshFilter>(out var filter) && filter.sharedMesh != null && filter.sharedMesh.vertexCount > 0)
+                    result.Add(mr);
+            return result;
+        }
+
+        static HashSet<Transform> Skeleton(RigAuthoring rig)
+        {
+            var skins = new List<SkinAuthoring>();
+            foreach (var skin in rig.GetComponentsInChildren<SkinAuthoring>(true))
+                if (RigBuilder.InRig(rig.transform, skin.transform))
+                    skins.Add(skin);
+            return new HashSet<Transform>(RigBuilder.Skeleton(rig.transform, AnimationDiscovery.Clips(rig), skins, new List<string>(), rig.ExtraBones));
         }
 
         static Bounds MeshSpaceBounds(SkinnedMeshRenderer smr)

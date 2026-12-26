@@ -21,7 +21,7 @@ For a local checkout, use `file:../../libs/sa/packages/com.sa.motion.unity` and 
 
 The `com.sa.motion.unity` 0.1.4 bridge supplies the shared SA.Motion, SA.Animation, SA.Animation.Content, SA.Shape and SA.Soma source assemblies. Remove older copies of those DLLs from the project before importing. This package provides the ECS systems, authoring tools and skinning shaders.
 
-1. Select a model, prefab or scene character and run `Tools/SA/Set Up Character`. For physics use `Tools/SA/Set Up Ragdoll` from the Reactions package. Selecting an asset creates an SA prefab; the imported model is preserved.
+1. Select a model, prefab or scene character and run `Tools/SA/Set Up Character`. For physics use `Tools/SA/Set Up Ragdoll` from the Reactions package. Selecting an asset creates an SA prefab; the imported model is preserved. Plain meshes in the skeleton's own branches (a sword under a hand) follow their bone. Plain meshes beside it (a flame effect under the character's root) stay ordinary objects with their own entities; the Console lists them.
 2. Drop additional models, Animator Controllers or folders into **Animation packs**. Clips, the Avatar, skin bones and materials are discovered. Runtime playback uses ECS without Animator Controller evaluation.
 3. Choose **Start animation**, **In place by default**, **Smooth transitions**, and optionally **Plant feet on ground**. Smooth transitions and foot IK enable CPU bones automatically. Foot IK needs the Reactions package and Unity Physics ground colliders.
 4. Put the resulting prefab in a subscene and press Play.
