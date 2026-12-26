@@ -113,9 +113,15 @@ namespace SA.Motion.Unity.Proof
             public void Execute() => Output[0] = Evaluate(Inputs[0]);
         }
 
+        public static string SourceHash => SourceIdentity.Sha256;
+
         public static string HashLoadedLibrary()
         {
-            var path = typeof(ScalarDecay).Assembly.Location;
+            return HashAssembly(typeof(ScalarDecay).Assembly.Location);
+        }
+
+        public static string HashAssembly(string path)
+        {
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
                 return "";
             using var hash = SHA256.Create();
@@ -154,8 +160,8 @@ namespace SA.Motion.Unity.Proof
                 report.VerifiedBuildInputSha256 = build.VerifiedSha256;
                 report.LoadedDllSha256 = HashLoadedLibrary();
                 report.RuntimeDllHashAvailable = report.LoadedDllSha256.Length > 0;
-                if (build.VerifiedSha256 != golden.Sha256 || (report.RuntimeDllHashAvailable && report.LoadedDllSha256 != golden.Sha256))
-                    throw new InvalidOperationException("Fixture, verified build input and loaded DLL identities disagree");
+                if (build.VerifiedSha256 != golden.Sha256 || SourceHash != golden.Sha256)
+                    throw new InvalidOperationException("Fixture, verified build input and loaded source identities disagree");
                 var current = new Pose { Position = Vector(data.CurrentPosition), Rotation = Rotation(data.CurrentRotation), Scale = Vector(data.CurrentScale) };
                 var input = new Input
                 {

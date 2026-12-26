@@ -10,13 +10,6 @@ namespace SA.Motion.Unity.Proof.Editor
 {
     public static class PlayerProofBuilder
     {
-        [System.Serializable]
-        public class Artifact
-        {
-            public string sha256;
-            public string framework;
-        }
-
         public static string Build(string output)
         {
             const string owned = "Assets/SA.Motion.Proof/.sa-motion-proof-owned";
@@ -24,14 +17,11 @@ namespace SA.Motion.Unity.Proof.Editor
                 throw new System.InvalidOperationException("Player proof scene directory is not task-owned");
             var goldenAsset = AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/SA.Motion.Proof/Resources/SA.Motion.Player/PackageSmoke.json");
             var golden = JsonUtility.FromJson<MotionKernelPlayerProbe.Golden>(goldenAsset.text);
-            var loadedHash = MotionKernelPlayerProbe.HashLoadedLibrary();
-            var package = UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/com.sa.motion.unity");
-            var manifestText = File.ReadAllText(Path.Combine(package.resolvedPath, "artifact.json"));
-            var manifest = JsonUtility.FromJson<Artifact>(manifestText);
-            if (loadedHash.Length == 0 || loadedHash != golden.Sha256 || loadedHash != manifest.sha256 || manifest.framework != "netstandard2.1")
-                throw new System.InvalidOperationException("Loaded, packed-manifest and golden DLL identities disagree before build");
+            var sourceHash = MotionKernelPlayerProbe.SourceHash;
+            if (sourceHash.Length == 0 || sourceHash != golden.Sha256)
+                throw new System.InvalidOperationException("Loaded source and package fixture disagree before build");
             const string buildInput = "Assets/SA.Motion.Proof/Resources/SA.Motion.Player/BuildInput.json";
-            File.WriteAllText(buildInput, JsonUtility.ToJson(new MotionKernelPlayerProbe.BuildInput { VerifiedSha256 = loadedHash, Framework = manifest.framework }, true));
+            File.WriteAllText(buildInput, JsonUtility.ToJson(new MotionKernelPlayerProbe.BuildInput { VerifiedSha256 = sourceHash, Framework = "source" }, true));
             AssetDatabase.ImportAsset(buildInput, ImportAssetOptions.ForceSynchronousImport);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var previous = SceneManager.GetActiveScene();
@@ -56,6 +46,8 @@ namespace SA.Motion.Unity.Proof.Editor
                 File.WriteAllText(Path.Combine(Path.GetDirectoryName(output), "build-summary.txt"), summary);
                 if (report.summary.result != BuildResult.Succeeded)
                     throw new System.InvalidOperationException(summary);
+                var assembly = Path.Combine(Path.GetDirectoryName(output), "SA.Motion.Proof_Data/Managed/SA.Motion.dll");
+                File.WriteAllText(output + ".sha256", MotionKernelPlayerProbe.HashAssembly(assembly));
                 return summary;
             }
             finally

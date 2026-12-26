@@ -15,16 +15,15 @@
     "Unity.Entities",
     "Unity.Mathematics",
     "Unity.Physics",
-    "Unity.Transforms"
+    "Unity.Transforms",
+    "SA.Motion",
+    "SA.Animation"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": true,
   "overrideReferences": true,
-  "precompiledReferences": [
-    "SA.Motion.dll",
-    "SA.Animation.dll"
-  ],
+  "precompiledReferences": [],
   "autoReferenced": true,
   "defineConstraints": [],
   "versionDefines": [],

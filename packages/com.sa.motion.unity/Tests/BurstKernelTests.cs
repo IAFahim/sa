@@ -110,7 +110,7 @@ namespace SA.Motion.Unity.Tests
         }
 
         [Test]
-        public void PackedDllMatchesTheDotNetPackageConsumer()
+        public void PortableSourceMatchesTheDotNetPackageConsumer()
         {
             var golden = JsonUtility.FromJson<PackageGolden>(Resources.Load<TextAsset>("SA.Motion/PackageSmoke").text);
             var input = GoldenInput();
@@ -125,16 +125,14 @@ namespace SA.Motion.Unity.Tests
             Near(golden.Scale[0], actual.Pose.Scale.X);
             Near(golden.Scale[1], actual.Pose.Scale.Y);
             Near(golden.Scale[2], actual.Pose.Scale.Z);
-            var hash = System.Security.Cryptography.SHA256.Create();
-            var actualHash = BitConverter.ToString(hash.ComputeHash(System.IO.File.ReadAllBytes(typeof(ScalarDecay).Assembly.GetLoadedAssemblyPath()))).Replace("-", "").ToLowerInvariant();
-            Assert.AreEqual(golden.Sha256, actualHash);
+            Assert.AreEqual(golden.Sha256, SourceIdentity.Sha256);
             Assert.AreEqual(40, UnsafeUtility.SizeOf<Pose>());
             Assert.AreEqual(28, UnsafeUtility.SizeOf<ScalarDecay>());
             Assert.AreEqual(88, UnsafeUtility.SizeOf<PoseHistory>());
         }
 
         [Test]
-        public void ScheduledBurstJobExecutesThePortableDllNatively()
+        public void ScheduledBurstJobExecutesThePortableAssemblyNatively()
         {
             using var inputs = new NativeArray<ProbeInput>(new[] { GoldenInput() }, Allocator.TempJob);
             using var outputs = new NativeArray<ProbeOutput>(1, Allocator.TempJob);

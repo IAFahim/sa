@@ -25,6 +25,9 @@ step() {
   fi
 }
 
+step unity-source-sync bash tools/sync-unity.sh --check
+step unity-source-regression "$python" tests/test_unity_sync.py
+step bridge-artifact-consistent "$python" eng/check_artifact.py
 step source-rules "$python" eng/check_source_rules.py
 for project in tests/*/*.csproj; do
   case "$project" in *PackageSmoke*|*Benchmarks*) continue ;; esac
@@ -34,11 +37,12 @@ for project in tests/*Benchmarks*/*.csproj tools/*/*.csproj; do
   step "build-$(basename "$(dirname "$project")")" eng/dotnet_build.sh "$project"
 done
 
+step bridge-pack "$python" eng/pack_bridge.py
+step humanoid-pack "$python" eng/pack_humanoid.py
+step balance-pack "$python" eng/pack_balance.py
+step packed-source-consistent "$python" eng/check_artifact.py
+
 if [ "$unity" = 1 ]; then
-  step bridge-pack "$python" eng/pack_bridge.py
-  step humanoid-pack "$python" eng/pack_humanoid.py
-  step balance-pack "$python" eng/pack_balance.py
-  step bridge-artifact-consistent "$python" eng/check_artifact.py
   step unity-start eng/unity_start.sh
   step unity-compile eng/unity.sh compile
   while read -r assembly; do

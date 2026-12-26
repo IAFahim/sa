@@ -12,7 +12,10 @@
     "Unity.Entities.Hybrid",
     "Unity.Mathematics",
     "Unity.Physics",
-    "Unity.Transforms"
+    "Unity.Transforms",
+    "SA.Motion",
+    "SA.Humanoid",
+    "SA.Balance"
   ],
   "includePlatforms": [
     "Editor"
@@ -20,11 +23,7 @@
   "excludePlatforms": [],
   "allowUnsafeCode": true,
   "overrideReferences": true,
-  "precompiledReferences": [
-    "SA.Motion.dll",
-    "SA.Humanoid.dll",
-    "SA.Balance.dll"
-  ],
+  "precompiledReferences": [],
   "autoReferenced": true,
   "defineConstraints": [],
   "versionDefines": [],

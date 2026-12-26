@@ -9,14 +9,13 @@
         "Unity.Burst",
         "Unity.Collections",
         "Unity.Entities",
-        "Unity.Mathematics"
+        "Unity.Mathematics",
+        "SA.Motion",
+        "SA.Animation"
     ],
     "allowUnsafeCode": true,
     "autoReferenced": true,
     "noEngineReferences": false,
     "overrideReferences": true,
-    "precompiledReferences": [
-        "SA.Motion.dll",
-        "SA.Animation.dll"
-    ]
+    "precompiledReferences": []
 }
