@@ -13,11 +13,13 @@ Start with the [workspace guide](docs/sa-workspace.md) for cloning, local Unity 
 
 Inbetween can produce a `.saib` file independently. The [SOMA baker](docs/soma.md) converts it to a `.saclip` for an SA character. See the [architecture](docs/architecture.md), [Inbetween guide](inbetween/README.md) and [documentation index](docs/index.md).
 
+For a scene character with an Animator, install [SA Animator Timeline](packages/com.sa.unity.animator/README.md) and choose **Tools > SA > Set Up Animator Timeline**. Drag an AnimationClip onto the bound Animation Track.
+
 ## Sharing source with Unity
 
 Edit portable code in `src/` or `inbetween/src/`. Run `tools/sync-unity.sh` and commit the regenerated mirrors with the source. Run `tools/sync-unity.sh --check` to detect drift. Unity compiles the checked-in sources directly. Add the assembly names you use to your asmdef's `references`.
 
-The six packages in `packages/` include the motion bridge and ECS host. Four more in `inbetween/unity/` cover generation, playback, Timeline and installation. The [package table](docs/sa-workspace.md#unity-packages) lists their dependencies and roles.
+The seven packages in `packages/` include the motion bridge and ECS host. Four more in `inbetween/unity/` cover generation, playback, Timeline and installation. The [package table](docs/sa-workspace.md#unity-packages) lists their dependencies and roles.
 
 ### Upgrading local Unity packages
 
@@ -33,6 +35,6 @@ Run `scripts/verify-sa.sh --no-unity` for both portable modules. For a configure
 
 ## Licence map
 
-The nine portable assemblies mirrored from `src/` and the six Unity packages under `packages/` use the [MIT licence](LICENSE). The Delirium-derived controller in `src/SA.ReactionControl` and its tests are GPL-3.0-only and stay separate from the Unity mirrors. Builds containing the controller stay private under the [provenance decision](docs/provenance.md).
+The nine portable assemblies mirrored from `src/` and the seven Unity packages under `packages/` use the [MIT licence](LICENSE). The Delirium-derived controller in `src/SA.ReactionControl` and its tests are GPL-3.0-only and stay separate from the Unity mirrors. Builds containing the controller stay private under the [provenance decision](docs/provenance.md).
 
 Inbetween carries its own [Apache-2.0 licence](inbetween/LICENSE) and [notices](inbetween/NOTICE). See the [model guide](models/README.md) for the separate model download and terms.

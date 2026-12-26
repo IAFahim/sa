@@ -129,12 +129,30 @@ class UnitySourceTests(unittest.TestCase):
         sys.path.insert(0, str(root / "eng"))
         from unity_assets import check_assets
         sys.path.pop(0)
-        packages = [p for base in ("packages", "inbetween/unity") for p in (root / base).glob("com.sa.*") if p.is_dir()]
-        self.assertEqual(10, len(packages))
+        required = {
+            "packages/com.sa.motion.unity",
+            "packages/com.sa.unity",
+            "packages/com.sa.unity.animator",
+            "packages/com.sa.unity.ik",
+            "packages/com.sa.unity.layers",
+            "packages/com.sa.unity.reactions",
+            "packages/com.sa.unity.tl",
+            "inbetween/unity/com.sa.inbetween",
+            "inbetween/unity/com.sa.inbetween.install",
+            "inbetween/unity/com.sa.inbetween.sa",
+            "inbetween/unity/com.sa.inbetween.sa.timeline",
+        }
+        packages = sorted(
+            package for base in ("packages", "inbetween/unity")
+            for package in (root / base).glob("com.sa.*") if package.is_dir()
+        )
+        discovered = {package.relative_to(root).as_posix() for package in packages}
+        missing = sorted(required - discovered)
+        self.assertFalse(missing, f"Missing Unity packages: {missing}")
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
             for package in packages:
-                with self.subTest(package=package.name):
+                with self.subTest(package=package.relative_to(root)):
                     target = directory / package.name
                     shutil.copytree(package, target)
                     check_assets(directory)

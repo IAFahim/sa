@@ -1,0 +1,7 @@
+{
+    "dependencies": {
+        "com.sa.unity.animator": "file:../../../packages/com.sa.unity.animator",
+        "com.unity.test-framework": "1.9.0"
+    },
+    "testables": ["com.sa.unity.animator"]
+}
