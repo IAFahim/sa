@@ -39,7 +39,7 @@ expect_drift "changed: Contract/Wire.cs"
 diff -r --exclude='*.meta' --exclude=Wire.cs "$output" "../../../unity/com.sa.inbetween/Runtime/Portable"
 cmp src/SA.Inbetween.Contract/Wire.cs "$output/Contract/Wire.cs"
 
-native_root="$("${SA_VERIFY_PYTHON:-python3}" -c 'from pathlib import Path; print(Path.cwd().as_posix(), end="")')"
+native_root="$("${SA_VERIFY_PYTHON:-python3}" -c 'from pathlib import Path; print(Path.cwd().resolve().as_posix(), end="")')"
 expect_metadata_failure() {
     if tools/sync-unity.sh "$@" >log 2>&1; then
         exit 1
