@@ -14,7 +14,6 @@ using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Entities;
 using UnityEditor;
-using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Playables;
 using UnityEngine.SceneManagement;
@@ -150,38 +149,34 @@ namespace SA.Tl.Tests
             }
         }
 
-        static void InScene(Action<string> body)
+        readonly List<GameObject> actors = new List<GameObject>();
+
+        GameObject Actor(string label, params Type[] components)
+        {
+            var actor = new GameObject(label, components);
+            actors.Add(actor);
+            return actor;
+        }
+
+        void WithTimelineAssets(Action<string> body)
         {
             var previous = SceneManager.GetActiveScene();
+            var dirty = previous.isDirty;
             var folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "SA.Tl.HintTests" + Guid.NewGuid().ToString("N")));
             Assert.That(folder, Is.Not.Empty);
             try
             {
-                var path = folder + "/Directors.unity";
-                var empty = EditorSceneManager.NewPreviewScene();
-                try
-                {
-                    Assert.That(EditorSceneManager.SaveScene(empty, path, true), Is.True);
-                }
-                finally
-                {
-                    EditorSceneManager.ClosePreviewScene(empty);
-                }
-                var scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
-                try
-                {
-                    Assert.That(SceneManager.SetActiveScene(scene), Is.True);
-                    body(folder);
-                }
-                finally
-                {
-                    SceneManager.SetActiveScene(previous);
-                    EditorSceneManager.CloseScene(scene, true);
-                }
+                body(folder);
             }
             finally
             {
-                AssetDatabase.DeleteAsset(folder);
+                foreach (var actor in actors)
+                    if (actor != null)
+                        UnityEngine.Object.DestroyImmediate(actor);
+                actors.Clear();
+                Assert.That(AssetDatabase.DeleteAsset(folder), Is.True);
+                Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(previous));
+                Assert.That(previous.isDirty, Is.EqualTo(dirty));
             }
         }
 
@@ -189,7 +184,7 @@ namespace SA.Tl.Tests
         [TestCase("PlayClip")]
         public void AnAnimationThatOneOfTwoCharactersLacksExplainsItself(string clip)
         {
-            InScene(folder =>
+            WithTimelineAssets(folder =>
             {
                 var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
                 AssetDatabase.CreateAsset(timeline, folder + "/Shared.playable");
@@ -219,7 +214,7 @@ namespace SA.Tl.Tests
         [TestCase("ScrubClip")]
         public void UnrelatedWalkDirectorResolvesBoundRigAndOverLimitLayer(string clip)
         {
-            InScene(folder =>
+            WithTimelineAssets(folder =>
             {
                 var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
                 AssetDatabase.CreateAsset(timeline, folder + "/WalkBound.playable");
@@ -228,11 +223,11 @@ namespace SA.Tl.Tests
                 var wave = new AnimationClip { name = "Wave" };
                 AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
                 var asset = Add(timeline, clip, out var track);
-                var walk = new GameObject("Walk", typeof(PlayableDirector)).GetComponent<PlayableDirector>();
+                var walk = Actor("Walk", typeof(PlayableDirector)).GetComponent<PlayableDirector>();
                 walk.playableAsset = timeline;
-                var otherWalk = new GameObject("OtherWalk", typeof(PlayableDirector)).GetComponent<PlayableDirector>();
+                var otherWalk = Actor("OtherWalk", typeof(PlayableDirector)).GetComponent<PlayableDirector>();
                 otherWalk.playableAsset = otherTimeline;
-                var runner = new GameObject("Runner", typeof(RigAuthoring)).GetComponent<RigAuthoring>();
+                var runner = Actor("Runner", typeof(RigAuthoring)).GetComponent<RigAuthoring>();
                 walk.SetGenericBinding(track, runner.gameObject);
                 using var serialized = new SerializedObject(asset);
                 var data = serialized.FindProperty(nameof(TlClip.Data));
@@ -261,14 +256,14 @@ namespace SA.Tl.Tests
         [TestCase("ScrubClip")]
         public void UnrelatedWalkDirectorWithAnimatorFollowsOptionalAnimatorPackage(string clip)
         {
-            InScene(folder =>
+            WithTimelineAssets(folder =>
             {
                 var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
                 AssetDatabase.CreateAsset(timeline, folder + "/WalkAnim.playable");
                 var wave = new AnimationClip { name = "Wave" };
                 AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
                 var asset = Add(timeline, clip);
-                var walk = new GameObject("Walk", typeof(PlayableDirector), typeof(Animator)).GetComponent<PlayableDirector>();
+                var walk = Actor("Walk", typeof(PlayableDirector), typeof(Animator)).GetComponent<PlayableDirector>();
                 walk.playableAsset = timeline;
                 using var serialized = new SerializedObject(asset);
                 var data = serialized.FindProperty(nameof(TlClip.Data));
@@ -307,7 +302,7 @@ namespace SA.Tl.Tests
         [TestCase("ScrubClip")]
         public void SiblingExplicitTargetControlsHintsAndOverLimitLayer(string clip)
         {
-            InScene(folder =>
+            WithTimelineAssets(folder =>
             {
                 var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
                 AssetDatabase.CreateAsset(timeline, folder + "/Sibling.playable");
@@ -316,7 +311,7 @@ namespace SA.Tl.Tests
                 var asset = Add(timeline, clip, out var track);
                 var first = Character("First", timeline);
                 var firstDirector = first.GetComponent<PlayableDirector>();
-                var second = new GameObject("Second", typeof(RigAuthoring)).GetComponent<RigAuthoring>();
+                var second = Actor("Second", typeof(RigAuthoring)).GetComponent<RigAuthoring>();
                 firstDirector.SetGenericBinding(track, second.gameObject);
                 using var serialized = new SerializedObject(asset);
                 var data = serialized.FindProperty(nameof(TlClip.Data));
@@ -352,16 +347,16 @@ namespace SA.Tl.Tests
         [Test]
         public void AnimatorDirectorExplicitlyTargetingSiblingRigValidatesRigLayer()
         {
-            InScene(folder =>
+            WithTimelineAssets(folder =>
             {
                 var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
                 AssetDatabase.CreateAsset(timeline, folder + "/AnimToRig.playable");
                 var wave = new AnimationClip { name = "Wave" };
                 AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
                 var asset = Add(timeline, "ScrubClip", out var track);
-                var walk = new GameObject("Walk", typeof(PlayableDirector), typeof(Animator)).GetComponent<PlayableDirector>();
+                var walk = Actor("Walk", typeof(PlayableDirector), typeof(Animator)).GetComponent<PlayableDirector>();
                 walk.playableAsset = timeline;
-                var runner = new GameObject("Runner", typeof(RigAuthoring)).GetComponent<RigAuthoring>();
+                var runner = Actor("Runner", typeof(RigAuthoring)).GetComponent<RigAuthoring>();
                 runner.Clips.Add(wave);
                 walk.SetGenericBinding(track, runner.gameObject);
                 using var serialized = new SerializedObject(asset);
@@ -380,7 +375,7 @@ namespace SA.Tl.Tests
         [TestCase("ScrubClip")]
         public void SharedTimelineReportsBothRigAndAnimatorConstraints(string clip)
         {
-            InScene(folder =>
+            WithTimelineAssets(folder =>
             {
                 var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
                 AssetDatabase.CreateAsset(timeline, folder + "/Mixed.playable");
@@ -392,7 +387,7 @@ namespace SA.Tl.Tests
                 var rig = Character("Rig", timeline);
                 rig.Clips.Add(wave);
                 rig.Clips.Add(legacy);
-                var animator = new GameObject("SceneAnim", typeof(PlayableDirector), typeof(Animator));
+                var animator = Actor("SceneAnim", typeof(PlayableDirector), typeof(Animator));
                 animator.GetComponent<PlayableDirector>().playableAsset = timeline;
                 using var serialized = new SerializedObject(asset);
                 var data = serialized.FindProperty(nameof(TlClip.Data));
@@ -460,7 +455,7 @@ namespace SA.Tl.Tests
         [Test]
         public void SingleDirectorWithRigAndAnimatorTracksKeepsHintsSeparate()
         {
-            InScene(folder =>
+            WithTimelineAssets(folder =>
             {
                 var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
                 AssetDatabase.CreateAsset(timeline, folder + "/TwoHosts.playable");
@@ -469,10 +464,10 @@ namespace SA.Tl.Tests
                 var rigClip = Add(timeline, "PlayClip", out var rigTrack);
                 var animClip = Add(timeline, "PlayClip", out var animTrack);
                 var layeredClip = Add(timeline, "LayeredClip", out var layeredTrack);
-                var walk = new GameObject("Walk", typeof(PlayableDirector)).GetComponent<PlayableDirector>();
+                var walk = Actor("Walk", typeof(PlayableDirector)).GetComponent<PlayableDirector>();
                 walk.playableAsset = timeline;
-                var rig = new GameObject("Rig", typeof(RigAuthoring)).GetComponent<RigAuthoring>();
-                var anim = new GameObject("Anim", typeof(Animator));
+                var rig = Actor("Rig", typeof(RigAuthoring)).GetComponent<RigAuthoring>();
+                var anim = Actor("Anim", typeof(Animator));
                 walk.SetGenericBinding(rigTrack, rig.gameObject);
                 walk.SetGenericBinding(animTrack, anim);
                 walk.SetGenericBinding(layeredTrack, anim);
@@ -511,7 +506,7 @@ namespace SA.Tl.Tests
         [Test]
         public void SharedTimelineLayeredClipChecksRigAndFlagsAnimator()
         {
-            InScene(folder =>
+            WithTimelineAssets(folder =>
             {
                 var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
                 AssetDatabase.CreateAsset(timeline, folder + "/MixedLayered.playable");
@@ -519,7 +514,7 @@ namespace SA.Tl.Tests
                 AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
                 var asset = Add(timeline, "LayeredClip");
                 var rig = Character("Rig", timeline);
-                var animator = new GameObject("SceneAnim", typeof(PlayableDirector), typeof(Animator));
+                var animator = Actor("SceneAnim", typeof(PlayableDirector), typeof(Animator));
                 animator.GetComponent<PlayableDirector>().playableAsset = timeline;
                 using var serialized = new SerializedObject(asset);
                 var data = serialized.FindProperty(nameof(TlClip.Data));
@@ -539,9 +534,9 @@ namespace SA.Tl.Tests
             });
         }
 
-        static RigAuthoring Character(string label, TimelineAsset timeline)
+        RigAuthoring Character(string label, TimelineAsset timeline)
         {
-            var actor = new GameObject(label, typeof(PlayableDirector), typeof(RigAuthoring));
+            var actor = Actor(label, typeof(PlayableDirector), typeof(RigAuthoring));
             actor.GetComponent<PlayableDirector>().playableAsset = timeline;
             return actor.GetComponent<RigAuthoring>();
         }
@@ -598,7 +593,7 @@ namespace SA.Tl.Tests
             var wanted = global::Tl.Unity.Editor.TlMenuStubFiles.Wanted();
             Assert.That(wanted[stub + ".cs"], Is.EqualTo(global::Tl.Unity.Editor.TlMenuStubFiles.Text(stub, menu, mirror)));
             Assert.That(global::Tl.Unity.Editor.TlMenuStubs.Template(mirror).MenuName, Is.EqualTo(menu));
-            InScene(folder =>
+            WithTimelineAssets(folder =>
             {
                 var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
                 AssetDatabase.CreateAsset(timeline, folder + "/Template.playable");
