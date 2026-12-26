@@ -3,6 +3,7 @@ using NUnit.Framework;
 using SA.Tl.Editor;
 using Tl.Generated;
 using Tl.Unity;
+using Tl.Unity.Editor;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -13,6 +14,26 @@ using Object = UnityEngine.Object;
 
 namespace SA.Tl.Tests
 {
+    public sealed class AnimatorClipContractTests
+    {
+        [Test]
+        public void PlayUsesTheSharedClip() => CheckMenu<PlayClip, AnimatorPlayClip>("PlayClip", "SA/Play Clip");
+
+        [Test]
+        public void ScrubUsesTheSharedClip() => CheckMenu<ScrubClip, AnimatorScrubClip>("ScrubClip", "SA/Scrub Clip");
+
+        static void CheckMenu<T, TReceiver>(string clip, string menu)
+            where T : unmanaged
+            where TReceiver : AnimatorClipBinding<T>
+        {
+            var stub = "SA_Tl_" + clip + "_TlMenu";
+            var mirror = "Tl.Generated.SA_Tl_" + clip + "_TlData, SA.Tl";
+            var entries = TlMenuStubFiles.Wanted();
+            Assert.That(entries.Values.Count(text => text.Contains("\"" + menu + "\"")), Is.EqualTo(1));
+            Assert.That(entries[stub + ".cs"], Is.EqualTo(TlMenuStubFiles.Text(stub, menu, mirror)));
+        }
+    }
+
     public sealed class AnimatorTrackTests
     {
         string folder;
