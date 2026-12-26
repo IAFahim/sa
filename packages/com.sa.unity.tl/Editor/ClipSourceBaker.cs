@@ -1,3 +1,4 @@
+#if SA_TL_ECS
 using Unity.Entities;
 using UnityEditor;
 using UnityEngine.Playables;
@@ -65,3 +66,4 @@ namespace SA.Tl.Editor
         }
     }
 }
+#endif

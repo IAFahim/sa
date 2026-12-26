@@ -1,7 +1,7 @@
 SA Timeline Clips
 =================
 
-For an ordinary scene Animator, install [SA Animator Timeline](../com.sa.unity.animator/README.md) and use **Tools > SA > Set Up Animator Timeline**. The SA Play Clip and Scrub Clip entries below target baked ECS rigs.
+For an ordinary scene Animator, install [SA Animator Timeline](../com.sa.unity.animator/README.md) and use **Tools > SA > Set Up Animator Timeline**. For the same **SA/Play Clip** and **SA/Scrub Clip** entries on a scene Animator, install [SA Tl Animator](../com.sa.unity.tl.animator/README.md). For baked ECS rigs install com.sa.motion.unity and com.sa.unity explicitly alongside this package. The SA runtime package activates the ECS systems and baker.
 
 Play SA animation clips from a Tl timeline. In the Timeline window, add an **SA/Play Clip** clip and drag an animation clip onto its **Clip** field. When the timeline reaches the clip's start, the character switches to that animation.
 

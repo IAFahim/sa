@@ -1,5 +1,8 @@
 {
     "name": "SA.Tl",
+    "versionDefines": [
+        { "name": "com.sa.unity", "expression": "", "define": "SA_TL_ECS" }
+    ],
     "rootNamespace": "SA.Tl",
     "references": [
         "SA.Runtime",

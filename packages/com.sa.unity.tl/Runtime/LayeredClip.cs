@@ -1,3 +1,4 @@
+#if SA_TL_ECS
 using System;
 using SA.Animation;
 using Tl;
@@ -193,3 +194,4 @@ namespace SA.Tl
         }
     }
 }
+#endif

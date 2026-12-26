@@ -38,6 +38,7 @@ namespace SA.Tl.Editor
         {
             if (clip == null || !Read(property).IsSet)
                 return false;
+#if SA_TL_ECS
             var path = AssetDatabase.GetAssetPath(property.serializedObject.targetObject);
             if (string.IsNullOrEmpty(path))
                 return false;
@@ -49,6 +50,7 @@ namespace SA.Tl.Editor
                 if (rig != null && !SA.Editor.AnimationDiscovery.Clips(rig).Contains(clip))
                     return true;
             }
+#endif
             return false;
         }
 

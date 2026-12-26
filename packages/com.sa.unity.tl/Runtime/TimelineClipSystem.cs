@@ -1,3 +1,4 @@
+#if SA_TL_ECS
 using System;
 using SA.Animation;
 using SA.Motion.Inertialization;
@@ -302,3 +303,4 @@ namespace SA.Tl
         }
     }
 }
+#endif

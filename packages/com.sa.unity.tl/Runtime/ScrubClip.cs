@@ -1,14 +1,24 @@
 using Tl;
 using Unity.Mathematics;
 
+#if SA_TL_ECS
+using BlendModeType = SA.ClipMode;
+#else
+using BlendModeType = SA.Tl.AnimatorBlendMode;
+#endif
+
 namespace SA.Tl
 {
+#if !SA_TL_ECS
+    public enum AnimatorBlendMode : byte { Override, Additive }
+#endif
+
     [TlClip("SA/Scrub Clip")]
     public struct ScrubClip
     {
         public AnimationClipRef Clip;
         public byte Layer;
-        public global::SA.ClipMode BlendMode;
+        public BlendModeType BlendMode;
         public float StartPhase;
         public float EndPhase;
         public float Weight;
@@ -21,7 +31,7 @@ namespace SA.Tl
     {
         public AnimationClipRef Clip;
         public byte Layer;
-        public global::SA.ClipMode BlendMode;
+        public BlendModeType BlendMode;
         public float NormalizedPhase;
         public float Weight;
         public bool Freeze;
@@ -85,7 +95,7 @@ namespace SA.Tl
     {
         public AnimationClipRef Clip;
         public byte Layer;
-        public global::SA.ClipMode BlendMode;
+        public BlendModeType BlendMode;
         public float NormalizedPhase;
         public float Weight;
         public bool Freeze;
@@ -95,7 +105,9 @@ namespace SA.Tl
         public bool Scrubbing;
         public AnimationClipRef ScrubbedClip;
         public byte ScrubbedLayer;
+#if SA_TL_ECS
         public global::SA.Wrap SavedWrap;
+#endif
         public float SavedSpeed;
         public float SavedWeight;
         public bool HadPriorState;

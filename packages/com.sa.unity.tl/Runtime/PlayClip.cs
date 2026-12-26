@@ -1,6 +1,8 @@
 using System;
 using Tl;
+#if SA_TL_ECS
 using Unity.Entities;
+#endif
 
 [assembly: Tl.Unity.TlMenuEntries]
 
@@ -87,6 +89,7 @@ namespace SA.Tl
         public ushort AppliedClipIndex;
     }
 
+#if SA_TL_ECS
     [InternalBufferCapacity(0)]
     public struct ClipSource : IBufferElementData
     {
@@ -101,4 +104,5 @@ namespace SA.Tl
         public bool Is(in AnimationClipRef clip) =>
             clip.Is(new AnimationClipRef { AssetX = AssetX, AssetY = AssetY, AssetZ = AssetZ, AssetW = AssetW, LocalId = LocalId });
     }
+#endif
 }

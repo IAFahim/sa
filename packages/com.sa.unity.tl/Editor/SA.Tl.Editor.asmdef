@@ -1,7 +1,10 @@
 {
     "name": "SA.Tl.Editor",
+    "versionDefines": [
+        { "name": "com.sa.unity", "expression": "", "define": "SA_TL_ECS" }
+    ],
     "rootNamespace": "SA.Tl.Editor",
-    "references": ["SA.Tl", "SA.Runtime", "SA.Editor", "SA.Motion.Unity", "Tl.Core", "Tl.Unity", "Unity.Collections", "Unity.Entities", "Unity.Entities.Hybrid"],
+    "references": ["SA.Tl", "SA.Runtime", "SA.Editor", "SA.Motion.Unity", "Tl.Core", "Tl.Unity", "Unity.Collections", "Unity.Mathematics", "Unity.Entities", "Unity.Entities.Hybrid"],
     "includePlatforms": ["Editor"],
     "allowUnsafeCode": false,
     "autoReferenced": true
