@@ -252,6 +252,72 @@ namespace SA.Inbetween.Clips.Tests
             }
         }
 
+        [Test]
+        public void ChainChangesReleaseTheOldClipBeforeRestartOrStop()
+        {
+            var asset = ScriptableObject.CreateInstance<SaClipAsset>();
+            var chain = ScriptableObject.CreateInstance<SaChainAsset>();
+            var shorter = ScriptableObject.CreateInstance<SaChainAsset>();
+            var host = new GameObject("Chain change") { hideFlags = HideFlags.HideAndDontSave };
+            using var activeWorld = new World.ActiveWorldScope(world);
+            try
+            {
+                asset.Bytes = InstallSeed();
+                chain.Whole = asset;
+                var block = new ChainPiece { Clip = asset, Name = "Block", Duration = 10f, Speed = 1f };
+                chain.Pieces.Add(block);
+                chain.Pieces.Add(block);
+                shorter.Pieces.Add(block);
+                var player = host.AddComponent<SaChainPlayer>();
+                player.Chain = chain;
+                player.Play();
+                player.Update();
+                var manager = world.EntityManager;
+                var whole = manager.GetBuffer<SharedClipAsset>(entity)[1].Value;
+                player.Playback = ChainPlayback.PieceByPiece;
+                player.Update();
+                Assert.Throws<System.InvalidOperationException>(() => Touch(whole));
+                Assert.AreEqual("Playing Block", player.Status);
+                player.Playback = ChainPlayback.Whole;
+                player.Update();
+                Assert.IsTrue(player.IsPlaying, player.Status);
+                Assert.AreEqual(1, manager.GetBuffer<SharedClipAsset>(entity)[1].Value.Value.Loop);
+                block.Duration = 0.01f;
+                chain.Pieces[0] = block;
+                player.Playback = ChainPlayback.PieceByPiece;
+                player.Update();
+                player.Tick(0.015f);
+                Assert.AreEqual(1, player.Piece);
+                var second = manager.GetBuffer<SharedClipAsset>(entity)[1].Value;
+                player.Chain = shorter;
+                player.Update();
+                Assert.Throws<System.InvalidOperationException>(() => Touch(second));
+                Assert.AreEqual(0, player.Piece);
+                Assert.IsTrue(player.IsPlaying, player.Status);
+                shorter.Pieces.Clear();
+                player.Update();
+                Assert.IsFalse(player.IsPlaying);
+                Assert.AreEqual(-1, player.Piece);
+                StringAssert.Contains("No chain", player.Status);
+                player.Chain = chain;
+                player.Update();
+                Assert.IsTrue(player.IsPlaying, player.Status);
+                player.Chain = null;
+                player.Update();
+                Assert.IsFalse(player.IsPlaying);
+                StringAssert.Contains("No chain", player.Status);
+                Assert.AreEqual(1, manager.GetBuffer<SharedClipAsset>(entity).Length);
+                Assert.AreEqual(0, manager.GetBuffer<SharedContribution>(entity).Length);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+                Object.DestroyImmediate(shorter);
+                Object.DestroyImmediate(chain);
+                Object.DestroyImmediate(asset);
+            }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void UnloadingTheCharacterReleasesTheBlobAndStopsThePlayer(bool chainPlayback)
