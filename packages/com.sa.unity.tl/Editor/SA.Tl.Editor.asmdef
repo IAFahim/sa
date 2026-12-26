@@ -1,7 +1,7 @@
 {
     "name": "SA.Tl.Editor",
     "rootNamespace": "SA.Tl.Editor",
-    "references": ["SA.Tl", "SA.Runtime", "SA.Editor", "SA.Motion.Unity", "Tl.Core", "Tl.Unity", "Unity.Collections", "Unity.Entities", "Unity.Entities.Hybrid"],
+    "references": ["SA.Tl", "SA.Runtime", "SA.Animation", "SA.Editor", "SA.Motion.Unity", "Tl.Core", "Tl.Unity", "Unity.Collections", "Unity.Entities", "Unity.Entities.Hybrid"],
     "includePlatforms": ["Editor"],
     "allowUnsafeCode": false,
     "autoReferenced": true

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using SA.Animation;
 using SA.Tl.Editor;
@@ -7,6 +8,7 @@ using Tl;
 using Tl.Gen.Tlb;
 using Tl.Generated;
 using Tl.Unity;
+using Tl.Unity.Editor;
 using TlUnityGenerated;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
@@ -14,12 +16,128 @@ using Unity.Entities;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.Timeline;
 using Hash128 = Unity.Entities.Hash128;
 
 namespace SA.Tl.Tests
 {
-    public sealed class TimelineClipTests
+    public sealed class TimelineMenuTests
     {
+        static TlClip Add(TimelineAsset timeline, string clip)
+        {
+            var type = TypeCache.GetTypesDerivedFrom<TlMenuTrack>().Single(t => t.Name == "SA_Tl_" + clip + "_TlMenu");
+            var stub = timeline.CreateTrack(type, null, clip);
+            new TlMenuTrackEditor().OnCreate(stub, null);
+            var track = (TlTrack)timeline.GetRootTracks().Last();
+            return (TlClip)track.CreateClip<TlClip>().asset;
+        }
+
+        static void Pick(TlClip asset, AnimationClip animation)
+        {
+            using var serialized = new SerializedObject(asset);
+            var clip = serialized.FindProperty(nameof(TlClip.Data)).FindPropertyRelative(nameof(PlayClip.Clip));
+            var reference = AnimationClipRefs.Of(animation);
+            Assert.That(reference.IsSet, Is.True);
+            clip.boxedValue = reference;
+            serialized.ApplyModifiedProperties();
+        }
+
+        [TestCase("LayeredClip")]
+        [TestCase("ScrubClip")]
+        public void WeightSurvivesSavingReopeningAndChangingAnimation(string clip)
+        {
+            var folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "SA.Tl.WeightTests"));
+            Assert.That(folder, Is.Not.Empty);
+            try
+            {
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/Original.playable");
+                var first = new AnimationClip();
+                var second = new AnimationClip();
+                AssetDatabase.CreateAsset(first, folder + "/First.anim");
+                AssetDatabase.CreateAsset(second, folder + "/Second.anim");
+                var expected = new[] { 1f, 0f, 0.375f };
+                foreach (var weight in expected)
+                {
+                    var asset = Add(timeline, clip);
+                    Pick(asset, first);
+                    using var serialized = new SerializedObject(asset);
+                    var field = serialized.FindProperty(nameof(TlClip.Data)).FindPropertyRelative(nameof(LayeredClip.Weight));
+                    Assert.That(field.floatValue, Is.EqualTo(1f));
+                    Assert.That(field.tooltip, Does.Contain("0 to 1"));
+                    field.floatValue = weight;
+                    serialized.ApplyModifiedProperties();
+                    EditorUtility.SetDirty(asset);
+                }
+                AssetDatabase.SaveAssetIfDirty(timeline);
+                Assert.That(AssetDatabase.CopyAsset(folder + "/Original.playable", folder + "/Reopened.playable"), Is.True);
+                var reopened = AssetDatabase.LoadAssetAtPath<TimelineAsset>(folder + "/Reopened.playable");
+                var tracks = reopened.GetRootTracks().ToArray();
+                Assert.That(tracks.Length, Is.EqualTo(3));
+                for (var i = 0; i < tracks.Length; i++)
+                {
+                    var asset = (TlClip)tracks[i].GetClips().Single().asset;
+                    Pick(asset, second);
+                    if (asset.Data is SA_Tl_LayeredClip_TlData layer)
+                    {
+                        Assert.That(layer.Clip.Is(AnimationClipRefs.Of(second)), Is.True);
+                        Assert.That(layer.Weight, Is.EqualTo(expected[i]));
+                        var actual = new byte[layer.ClipSize];
+                        layer.WriteClip(actual, 0);
+                        var original = new LayeredClip { Clip = AnimationClipRefs.Of(second), Weight = expected[i] };
+                        CollectionAssert.AreEqual(TimelineClipTests.SerializeClip(original), actual);
+                    }
+                    else
+                    {
+                        var scrub = ((SA_Tl_ScrubClip_TlData)asset.Data).ToClip();
+                        Assert.That(scrub.Clip.Is(AnimationClipRefs.Of(second)), Is.True);
+                        Assert.That(ScrubClipTrack.SampleOf(scrub, 0.5f).Weight, Is.EqualTo(expected[i]));
+                    }
+                }
+            }
+            finally
+            {
+                AssetDatabase.DeleteAsset(folder);
+            }
+        }
+
+        [UnityTest]
+        public System.Collections.IEnumerator PlayLayerWithOnlyAnAnimationReachesFullWeight()
+        {
+            yield return new EnterPlayMode();
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            using (var world = new World("SA Play Layer"))
+            {
+                var clip = TimelineClipTests.MakeClip(11u);
+                try
+                {
+                    var data = (SA_Tl_LayeredClip_TlData)Add(timeline, nameof(LayeredClip)).Data;
+                    data.Clip = new AnimationClipRef { AssetX = 1, LocalId = 101 };
+                    var state = new TimelineLayeredClip();
+                    LayeredPlayKind.Apply(LayeredClipTrack.PlayRequestOf(data.ToClip(), true), ref state);
+                    var system = world.CreateSystem<TimelineClipSystem>();
+                    var manager = world.EntityManager;
+                    var entity = manager.CreateEntity();
+                    manager.AddComponentData(entity, state);
+                    manager.AddBuffer<ClipState>(entity);
+                    manager.AddBuffer<ClipAsset>(entity).Add(new ClipAsset { Value = clip });
+                    manager.AddBuffer<ClipSource>(entity).Add(new ClipSource { AssetX = 1, LocalId = 101 });
+                    system.Update(world.Unmanaged);
+                    manager.CompleteAllTrackedJobs();
+                    var playing = manager.GetBuffer<ClipState>(entity);
+                    Assert.That(playing.Length, Is.EqualTo(1));
+                    Assert.That(playing[0].Weight, Is.EqualTo(1f));
+                }
+                finally
+                {
+                    world.EntityManager.CompleteAllTrackedJobs();
+                    clip.Dispose();
+                    UnityEngine.Object.DestroyImmediate(timeline);
+                }
+            }
+            yield return new ExitPlayMode();
+        }
+
         [TestCase("PlayClip", "SA/Play Clip")]
         [TestCase("ScrubClip", "SA/Scrub Clip")]
         [TestCase("LayeredClip", "SA/Play Layer")]
@@ -35,15 +153,38 @@ namespace SA.Tl.Tests
             var wanted = global::Tl.Unity.Editor.TlMenuStubFiles.Wanted();
             Assert.That(wanted[stub + ".cs"], Is.EqualTo(global::Tl.Unity.Editor.TlMenuStubFiles.Text(stub, menu, mirror)));
             Assert.That(global::Tl.Unity.Editor.TlMenuStubs.Template(mirror).MenuName, Is.EqualTo(menu));
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            try
+            {
+                var asset = Add(timeline, clip);
+                Assert.That(asset.Data.MenuName, Is.EqualTo(menu));
+                using var serialized = new SerializedObject(asset);
+                var data = serialized.FindProperty(nameof(TlClip.Data));
+                var end = data.GetEndProperty();
+                var field = data.Copy();
+                var enter = true;
+                while (field.NextVisible(enter) && !SerializedProperty.EqualContents(field, end))
+                {
+                    enter = false;
+                    Assert.That(field.tooltip, Is.Not.Empty, menu + " / " + field.name);
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(timeline);
+            }
         }
+    }
 
+    public sealed class TimelineClipTests
+    {
         const string Folder = "Assets/SA.Tl.Tests.Temp";
 
         World world;
         BlobAssetReference<Clip> idle;
         BlobAssetReference<Clip> walk;
 
-        static BlobAssetReference<Clip> MakeClip(uint nameHash)
+        internal static BlobAssetReference<Clip> MakeClip(uint nameHash)
         {
             var builder = new BlobBuilder(Allocator.Temp);
             ref var clip = ref builder.ConstructRoot<Clip>();
@@ -328,7 +469,7 @@ namespace SA.Tl.Tests
             return bytes;
         }
 
-        static unsafe byte[] SerializeClip(LayeredClip clip) => SerializeStruct(clip);
+        internal static unsafe byte[] SerializeClip(LayeredClip clip) => SerializeStruct(clip);
 
         [Test]
         public void LayeredMaskResolvesByNameAndWarnsWhenMissing()
