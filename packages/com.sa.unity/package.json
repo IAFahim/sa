@@ -12,14 +12,14 @@
     "burst"
   ],
   "license": "MIT",
-  "documentationUrl": "https://github.com/IAFahim/com.sa.unity/blob/main/README.md",
-  "changelogUrl": "https://github.com/IAFahim/com.sa.unity/blob/main/CHANGELOG.md",
-  "licensesUrl": "https://github.com/IAFahim/com.sa.unity/blob/main/LICENSE.md",
+  "documentationUrl": "https://github.com/IAFahim/sa/blob/main/packages/com.sa.unity/README.md",
+  "changelogUrl": "https://github.com/IAFahim/sa/blob/main/packages/com.sa.unity/CHANGELOG.md",
+  "licensesUrl": "https://github.com/IAFahim/sa/blob/main/packages/com.sa.unity/LICENSE.md",
   "author": {
     "name": "SA"
   },
   "dependencies": {
-    "com.sa.motion.unity": "0.1.2",
+    "com.sa.motion.unity": "0.1.3",
     "com.unity.entities": "6.7.0",
     "com.unity.entities.graphics": "6.7.0",
     "com.unity.nuget.newtonsoft-json": "3.2.1"
@@ -33,6 +33,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/IAFahim/com.sa.unity.git"
+    "url": "https://github.com/IAFahim/sa.git",
+    "directory": "packages/com.sa.unity"
   }
 }
