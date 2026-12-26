@@ -1,0 +1,41 @@
+{
+  "demos": [
+    {
+      "sample": "Reactions Demo",
+      "scene": "ReactionsDemoUAL",
+      "shows": "One mannequin takes hits while the other tracks a moving target.",
+      "changes": "A hit can interrupt the pose and knock the character to the floor.",
+      "tryIt": "Press 2 and then 4 to compare the impacts. Watch the right character lose balance.",
+      "media": [
+        {
+          "kind": "video",
+          "url": "https://github.com/IAFahim/sa-motion/releases/download/media/reactionsdemoual-v2.jpg",
+          "title": "Watch",
+          "seconds": 5,
+          "captions": [
+            {
+              "start": 0,
+              "end": 0.4,
+              "text": "Watch the mannequin on the right."
+            },
+            {
+              "start": 0.4,
+              "end": 2.15,
+              "text": "Hit 2 knocks it off balance."
+            },
+            {
+              "start": 2.15,
+              "end": 5,
+              "text": "Hit 4 sends it to the floor."
+            }
+          ]
+        },
+        {
+          "kind": "image",
+          "url": "https://github.com/IAFahim/sa-motion/releases/download/media/reactionsdemoual-v2.png",
+          "title": "Still"
+        }
+      ]
+    }
+  ]
+}

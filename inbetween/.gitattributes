@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.cs text eol=lf
+*.png binary
+*.saib binary
+*.pose binary
+*.dll binary
+*.asmdef text eol=lf
+*.rsp text eol=lf

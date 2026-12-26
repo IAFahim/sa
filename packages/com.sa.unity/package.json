@@ -1,0 +1,39 @@
+{
+  "name": "com.sa.unity",
+  "version": "0.4.2",
+  "displayName": "SA - Simple Animation",
+  "description": "Skeletal animation for unmanaged ECS: clip playback and blending with a CPU engine for bone entities and a GPU compute engine. No state machines, no parameters.",
+  "unity": "7000.0",
+  "keywords": [
+    "animation",
+    "ecs",
+    "dots",
+    "skinning",
+    "burst"
+  ],
+  "license": "MIT",
+  "documentationUrl": "https://github.com/IAFahim/sa/blob/main/packages/com.sa.unity/README.md",
+  "changelogUrl": "https://github.com/IAFahim/sa/blob/main/packages/com.sa.unity/CHANGELOG.md",
+  "licensesUrl": "https://github.com/IAFahim/sa/blob/main/packages/com.sa.unity/LICENSE.md",
+  "author": {
+    "name": "SA"
+  },
+  "dependencies": {
+    "com.sa.motion.unity": "0.1.4",
+    "com.unity.entities": "6.7.0",
+    "com.unity.entities.graphics": "6.7.0",
+    "com.unity.nuget.newtonsoft-json": "3.2.1"
+  },
+  "samples": [
+    {
+      "displayName": "Showcase and Crowd",
+      "description": "Scripted blends, masked additive layers, CPU head look and a spawnable crowd. Tools/SA/Build Showcase and Crowd makes the scene from the Humanoid Clips mannequin. Needs URP and com.humanoid.clips.",
+      "path": "Samples~/Showcase"
+    }
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/IAFahim/sa.git",
+    "directory": "packages/com.sa.unity"
+  }
+}

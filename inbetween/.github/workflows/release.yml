@@ -1,0 +1,60 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: inbetween
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: inbetween/global.json
+      - name: Test
+        run: |
+          dotnet build SA.Inbetween.sln -c Release -warnaserror
+          dotnet format SA.Inbetween.sln --no-restore --verify-no-changes
+          dotnet test --no-build -c Release --project tests/SA.Inbetween.Architecture.Tests
+          dotnet test --no-build -c Release --project tests/SA.Inbetween.Tests
+          dotnet test --no-build -c Release --project tests/SA.Inbetween.Cli.Tests
+          dotnet test --no-build -c Release --project tests/SA.Inbetween.Onnx.Tests
+      - name: Package
+        run: build/package-release.sh "${GITHUB_REF_NAME}"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" dist/* --title "${GITHUB_REF_NAME}" --generate-notes
+
+  windows-smoke:
+    defaults:
+      run:
+        working-directory: .
+    needs: release
+    runs-on: windows-latest
+    steps:
+      - name: Download the Windows tools, SHA256SUMS and the smoke script from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${{ github.ref_name }}" -R "${{ github.repository }}" -p "SaInbetween-tools-*-win-x64.zip" -p SHA256SUMS -p windows-smoke.ps1
+      - name: Smoke test in Windows PowerShell 5.1 (no NVIDIA model here, so steps 6 and 7 skip)
+        shell: powershell
+        run: .\windows-smoke.ps1
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-smoke-report
+          path: windows-smoke-report.txt

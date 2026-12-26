@@ -1,0 +1,12 @@
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+*.trx
+testdata/eval-only/*
+!testdata/eval-only/README.md
+.trt-cache/
+__pycache__/
+dist/
+stage/

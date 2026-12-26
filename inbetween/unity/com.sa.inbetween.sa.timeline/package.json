@@ -1,0 +1,13 @@
+{
+  "name": "com.sa.inbetween.sa.timeline",
+  "version": "0.3.0",
+  "displayName": "SA Inbetween Timeline bridges",
+  "description": "Author generations in Unity's Timeline window. Chain Track: one row of blocks (run, jump, land, ...); every gap is an in-between that is generated, baked and played on the Generated track, and the whole chain is written as one .saclip. Generation Track: Source, Generate, Start/Goal Pose, Retarget / Bake and Export clips, then Bake Timeline writes the same .saclip, .anim and .fbx files as the Inbetween Bridge. Also: right-click two clips on an Animation Track for an Inbetween bridge.",
+  "unity": "7000.0",
+  "dependencies": {
+    "com.sa.motion.unity": "0.1.4",
+    "com.sa.unity": "0.4.2",
+    "com.sa.inbetween.sa": "0.10.0",
+    "com.unity.timeline": "6.7.0"
+  }
+}

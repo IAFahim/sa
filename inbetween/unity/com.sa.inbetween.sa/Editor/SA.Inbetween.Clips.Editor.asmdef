@@ -1,0 +1,29 @@
+{
+  "name": "SA.Inbetween.Clips.Editor",
+  "rootNamespace": "SA.Inbetween.Clips.Editor",
+  "references": [
+    "SA.Inbetween.Clips",
+    "SA.Editor",
+    "SA.Runtime",
+    "Unity.Formats.Fbx.Editor",
+    "Autodesk.Fbx",
+    "Unity.Scenes",
+    "Unity.Entities",
+    "SA.Motion",
+    "SA.Animation",
+    "SA.Animation.Content"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "versionDefines": [
+    {
+      "name": "com.unity.formats.fbx",
+      "expression": "5.0.0",
+      "define": "SA_FBX"
+    }
+  ]
+}

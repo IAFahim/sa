@@ -1,0 +1,14 @@
+{
+  "name": "SA.Inbetween.Unity",
+  "rootNamespace": "SA.Inbetween.Unity",
+  "references": [
+    "SA.Inbetween.Soma",
+    "SA.Inbetween.Contract",
+    "SA.Inbetween.Engine",
+    "SA.Inbetween.Generators"
+  ],
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "noEngineReferences": false
+}

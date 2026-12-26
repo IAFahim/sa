@@ -1,0 +1,11 @@
+{
+  "name": "SA.Inbetween.Engine",
+  "references": [
+    "SA.Inbetween.Contract",
+    "SA.Inbetween.Soma"
+  ],
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "noEngineReferences": true,
+  "autoReferenced": true
+}

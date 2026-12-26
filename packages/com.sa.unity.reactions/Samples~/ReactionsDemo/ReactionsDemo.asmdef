@@ -1,0 +1,27 @@
+{
+  "name": "ReactionsDemo",
+  "rootNamespace": "",
+  "references": [
+    "SA.Runtime",
+    "SA.Reactions",
+    "SA.Reactions.Character",
+    "SA.Motion.Unity",
+    "Unity.Collections",
+    "Unity.Entities",
+    "Unity.Mathematics",
+    "Unity.Physics",
+    "Unity.Transforms",
+    "Unity.InputSystem",
+    "SA.Motion",
+    "SA.Humanoid"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": true,
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

@@ -1,0 +1,10 @@
+{
+  "name": "SA.Motion",
+  "rootNamespace": "SA.Motion",
+  "references": [],
+  "allowUnsafeCode": true,
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "noEngineReferences": true
+}

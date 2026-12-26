@@ -1,0 +1,17 @@
+{
+  "name": "SA.Motion.Unity",
+  "rootNamespace": "SA.Motion.Unity",
+  "references": [
+    "Unity.Mathematics",
+    "SA.Motion"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": true,
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

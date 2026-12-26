@@ -1,0 +1,21 @@
+{
+    "name": "SA.Inbetween.Timeline.Editor",
+    "rootNamespace": "SA.Inbetween.Timeline.Editor",
+    "references": [
+        "SA.Inbetween.Timeline",
+        "SA.Inbetween.Timeline.Gen",
+        "SA.Inbetween.Clips",
+        "SA.Inbetween.Clips.Editor",
+        "Unity.Timeline",
+        "Unity.Timeline.Editor",
+        "SA.Motion",
+        "SA.Animation",
+        "SA.Animation.Content"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "overrideReferences": true,
+    "precompiledReferences": [],
+    "autoReferenced": true
+}

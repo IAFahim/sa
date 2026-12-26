@@ -1,0 +1,20 @@
+{
+  "name": "com.sa.unity.tl",
+  "version": "0.1.3",
+  "displayName": "SA Timeline Clips",
+  "description": "A Tl timeline clip that plays an SA animation clip: drag a clip onto the clip's Clip field, and the character switches to it when the clip starts.",
+  "unity": "7000.0",
+  "license": "MIT",
+  "dependencies": {
+    "com.sa.unity": "0.4.0",
+    "com.sa.motion.unity": "0.1.4",
+    "com.tl.unity": "0.3.0-preview.2"
+  },
+  "samples": [
+    {
+      "displayName": "Clip Switcher",
+      "description": "A mannequin that a Tl timeline drives through walk, sprint, roll, sword, dance and sit, and a panel that switches it to any of the 84 Humanoid Clips. Needs com.humanoid.clips. Build it with Tools > SA > Build Clip Switcher.",
+      "path": "Samples~/ClipSwitcher"
+    }
+  ]
+}

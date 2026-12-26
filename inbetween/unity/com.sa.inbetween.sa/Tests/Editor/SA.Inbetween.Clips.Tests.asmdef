@@ -1,0 +1,29 @@
+{
+    "name": "SA.Inbetween.Clips.Tests",
+    "references": [
+        "SA.Inbetween.Clips",
+        "SA.Inbetween.Clips.Editor",
+        "SA.Runtime",
+        "SA.Editor",
+        "Unity.Collections",
+        "Unity.Entities",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Unity.Scenes",
+        "Unity.Transforms",
+        "SA.Animation",
+        "SA.Animation.Content",
+        "SA.Motion"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ]
+}

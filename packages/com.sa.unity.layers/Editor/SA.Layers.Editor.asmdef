@@ -1,0 +1,35 @@
+{
+  "name": "SA.Layers.Editor",
+  "rootNamespace": "SA.Layers.Editor",
+  "references": [
+    "SA.Layers",
+    "SA.Runtime",
+    "SA.Editor",
+    "SA.Motion.Unity",
+    "SA.IK",
+    "SA.Reactions",
+    "SA.Reactions.Character",
+    "SA.Tl",
+    "Tl.Core",
+    "Tl.Unity",
+    "Unity.Collections",
+    "Unity.Entities",
+    "Unity.Entities.Hybrid",
+    "Unity.Mathematics",
+    "Unity.Physics",
+    "Unity.Transforms",
+    "SA.Motion",
+    "SA.Animation"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": true,
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

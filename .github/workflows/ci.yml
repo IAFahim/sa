@@ -1,0 +1,53 @@
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  ecs-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python3 packages/com.sa.unity/Tools~/validate_package.py
+      - run: python3 -B -m unittest test_validate_package
+        working-directory: packages/com.sa.unity/Tools~
+  portable:
+    name: ${{ matrix.os == 'ubuntu-latest' && 'portable' || format('portable ({0})', matrix.os) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: '1'
+      SA_VERIFY_PYTHON: python
+      SA_TEST_RECEIPTS: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: eng/verify.sh --no-unity
+      - if: always() && !cancelled()
+        run: git diff --exit-code -- packages/com.sa.motion.unity packages/com.sa.unity.reactions
+      - if: always() && !cancelled()
+        run: python eng/portable_results.py
+      - if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-${{ matrix.os }}
+          path: artifacts/verify
+          if-no-files-found: error

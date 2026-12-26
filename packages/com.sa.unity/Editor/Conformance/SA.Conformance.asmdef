@@ -1,0 +1,29 @@
+{
+    "name": "SA.Conformance",
+    "rootNamespace": "SA.Conformance",
+    "references": [
+        "SA.Runtime",
+        "SA.Editor",
+        "SA.Motion.Unity",
+        "Unity.Collections",
+        "Unity.Entities",
+        "Unity.Entities.Hybrid",
+        "Unity.Mathematics",
+        "Unity.Transforms",
+        "Unity.Scenes",
+        "SA.Motion",
+        "SA.Animation",
+        "SA.Animation.Content"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

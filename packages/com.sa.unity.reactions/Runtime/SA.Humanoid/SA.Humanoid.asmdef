@@ -1,0 +1,12 @@
+{
+  "name": "SA.Humanoid",
+  "rootNamespace": "SA.Humanoid",
+  "references": [
+    "SA.Motion"
+  ],
+  "allowUnsafeCode": true,
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "noEngineReferences": true
+}

@@ -1,0 +1,21 @@
+{
+    "name": "SA.Tl",
+    "rootNamespace": "SA.Tl",
+    "references": [
+        "SA.Runtime",
+        "SA.Motion.Unity",
+        "Tl.Core",
+        "Tl.Unity",
+        "Unity.Burst",
+        "Unity.Collections",
+        "Unity.Entities",
+        "Unity.Mathematics",
+        "SA.Motion",
+        "SA.Animation"
+    ],
+    "allowUnsafeCode": true,
+    "autoReferenced": true,
+    "noEngineReferences": false,
+    "overrideReferences": true,
+    "precompiledReferences": []
+}

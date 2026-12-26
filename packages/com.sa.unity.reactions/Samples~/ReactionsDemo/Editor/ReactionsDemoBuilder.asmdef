@@ -1,0 +1,14 @@
+{
+  "name": "ReactionsDemo.Editor",
+  "rootNamespace": "",
+  "references": ["SA.Runtime", "SA.Editor", "SA.Reactions.Character", "SA.IK", "ReactionsDemo", "Unity.Scenes"],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

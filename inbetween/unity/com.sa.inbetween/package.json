@@ -1,0 +1,7 @@
+{
+  "name": "com.sa.inbetween",
+  "version": "0.10.0",
+  "displayName": "SA Inbetween",
+  "description": "SOMA in-between motion: portable source assemblies and Unity adapters.",
+  "unity": "7000.0"
+}

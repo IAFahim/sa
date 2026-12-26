@@ -1,0 +1,16 @@
+{
+  "name": "SA.Inbetween.Clips",
+  "rootNamespace": "SA.Inbetween.Clips",
+  "references": [
+    "SA.Runtime",
+    "Unity.Collections",
+    "Unity.Entities",
+    "SA.Motion",
+    "SA.Animation",
+    "SA.Animation.Content"
+  ],
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "allowUnsafeCode": false,
+  "autoReferenced": true
+}

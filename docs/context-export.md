@@ -6,15 +6,15 @@ In this workspace, run:
 gc
 ```
 
-The saved `.gc` preferences select C# files from portable `src/`, Unity `Runtime/` and `Editor/` across initialized submodules. Tests, samples, caches and local worktrees are excluded. The result is Markdown parts of at most **50,000 UTF-8 bytes each**, saved in a temporary folder whose path is printed.
+The saved `.gc` preferences select C# files from portable `src/`, Unity `Runtime/` and `Editor/` in the [SA workspace](sa-workspace.md). Tests, samples, caches and local worktrees are excluded. The result is Markdown parts of at most **50,000 UTF-8 bytes each**, saved in a temporary folder whose path is printed.
 
 To collect a specific folder, pass its path:
 
 ```sh
-gc sa-inbetween/src
+gc inbetween/src
 ```
 
-From inside a repository, `gc src` selects its source folder. A full folder path works from any directory. A file path selects just that file. You can paste or drag a folder path after `gc`.
+From the workspace root, `gc src` selects its source folder. A full folder path works from any directory. A file path selects just that file. You can paste or drag a folder path after `gc`.
 
 The files are named `context-001.md`, `context-002.md`, etc. Attach or paste them in numbered order. The accompanying manifest records byte ranges and hashes for lossless reconstruction of the collected export. Large files and long Unicode lines are split safely; the byte limit includes Markdown framing.
 

@@ -1,0 +1,2 @@
+
+static SA.Inbetween.Contract.MotionFiles.FromChain(SA.Inbetween.Soma.Block<SA.Inbetween.Contract.GenerationResult> segments, SA.Inbetween.Contract.Recipe recipe) -> SA.Inbetween.Soma.Result<SA.Inbetween.Contract.MotionFile, SA.Inbetween.Soma.Fault>

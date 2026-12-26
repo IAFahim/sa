@@ -1,0 +1,32 @@
+{
+    "name": "SA.Shape.Unity.Editor",
+    "rootNamespace": "SA.Shape.Unity.Editor",
+    "references": [
+        "SA.Runtime",
+        "SA.Editor",
+        "SA.Shape.Unity",
+        "Unity.Burst",
+        "Unity.Collections",
+        "Unity.Entities",
+        "Unity.Entities.Hybrid",
+        "Unity.Mathematics",
+        "Unity.Transforms",
+        "Unity.Entities.Graphics",
+        "SA.Motion.Unity",
+        "SA.Motion",
+        "SA.Animation",
+        "SA.Animation.Content",
+        "SA.Shape"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": true,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

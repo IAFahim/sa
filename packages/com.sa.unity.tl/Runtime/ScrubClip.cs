@@ -1,0 +1,106 @@
+using Tl;
+using Unity.Mathematics;
+
+namespace SA.Tl
+{
+    [TlClip("SA/Scrub Clip")]
+    public struct ScrubClip
+    {
+        public AnimationClipRef Clip;
+        public byte Layer;
+        public global::SA.ClipMode BlendMode;
+        public float StartPhase;
+        public float EndPhase;
+        public float Weight;
+        public TlCurve WeightCurve;
+        public bool UseWeightCurve;
+        public bool FreezeInEditAndScrub;
+    }
+
+    public struct ScrubSample
+    {
+        public AnimationClipRef Clip;
+        public byte Layer;
+        public global::SA.ClipMode BlendMode;
+        public float NormalizedPhase;
+        public float Weight;
+        public bool Freeze;
+        public bool Active;
+    }
+
+    public struct ScrubClipTrack : ITlTrack<ScrubClip>
+    {
+        [Feeds(typeof(ScrubClipKind))]
+        public static ScrubSample Evaluate(in TlFrame<ScrubClip> frame) => SampleOf(frame.Clip, frame.Progress);
+
+        public static ScrubSample SampleOf(in ScrubClip clip, float progress)
+        {
+            if (!clip.Clip.IsSet)
+                return default;
+            var baseWeight = math.saturate(clip.Weight);
+            var curveWeight = clip.UseWeightCurve ? math.saturate(clip.WeightCurve.Evaluate(progress)) : 1f;
+            var end = clip.EndPhase != 0f || clip.StartPhase != 0f ? clip.EndPhase : 1f;
+            var phase = math.lerp(clip.StartPhase, end, math.saturate(progress));
+            return new ScrubSample
+            {
+                Clip = clip.Clip,
+                Layer = clip.Layer,
+                BlendMode = clip.BlendMode,
+                NormalizedPhase = phase,
+                Weight = baseWeight * curveWeight,
+                Freeze = clip.FreezeInEditAndScrub,
+                Active = true
+            };
+        }
+    }
+
+    [TlKind]
+    public struct ScrubClipKind
+    {
+        public static void Combine(ref ScrubSample total, in ScrubSample next)
+        {
+            if (!next.Active)
+                return;
+            if (!total.Active || next.Weight >= total.Weight)
+                total = next;
+        }
+
+        public static void Apply(in ScrubSample sample, ref TimelineScrubState state)
+        {
+            if (!sample.Active)
+                return;
+            state.Clip = sample.Clip;
+            state.Layer = sample.Layer;
+            state.BlendMode = sample.BlendMode;
+            state.NormalizedPhase = sample.NormalizedPhase;
+            state.Weight = sample.Weight;
+            state.Freeze = sample.Freeze;
+            state.Active = true;
+            state.Version++;
+        }
+    }
+
+    [TlState]
+    public partial struct TimelineScrubState
+    {
+        public AnimationClipRef Clip;
+        public byte Layer;
+        public global::SA.ClipMode BlendMode;
+        public float NormalizedPhase;
+        public float Weight;
+        public bool Freeze;
+        public bool Active;
+        public uint Version;
+        public uint AppliedVersion;
+        public bool Scrubbing;
+        public AnimationClipRef ScrubbedClip;
+        public byte ScrubbedLayer;
+        public global::SA.Wrap SavedWrap;
+        public float SavedSpeed;
+        public float SavedWeight;
+        public bool HadPriorState;
+        public uint AppliedScrubs;
+        public byte AppliedScrubLayer;
+        public ushort AppliedScrubClipIndex;
+    }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "SA.Reactions.Character",
+  "rootNamespace": "SA.Reactions",
+  "references": [
+    "SA.Reactions",
+    "SA.Runtime",
+    "SA.Shape.Unity",
+    "SA.IK",
+    "SA.Motion.Unity",
+    "Unity.Burst",
+    "Unity.Collections",
+    "Unity.Entities",
+    "Unity.Mathematics",
+    "Unity.Physics",
+    "Unity.Transforms",
+    "SA.Motion",
+    "SA.Humanoid",
+    "SA.Balance"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": true,
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

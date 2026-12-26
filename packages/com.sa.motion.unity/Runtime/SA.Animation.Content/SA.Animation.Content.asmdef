@@ -1,0 +1,14 @@
+{
+  "name": "SA.Animation.Content",
+  "rootNamespace": "SA.Animation.Content",
+  "references": [
+    "SA.Animation",
+    "SA.Motion",
+    "SA.Shape"
+  ],
+  "allowUnsafeCode": true,
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "noEngineReferences": true
+}

@@ -1,0 +1,24 @@
+{
+  "name": "com.sa.unity.reactions",
+  "version": "0.2.2",
+  "displayName": "SA Reactions",
+  "description": "Physics-driven characters for Unity Physics: automatic 15-body ragdoll from a rig, drives and velocity tracking toward the animation, hit reactions, limp and reset.",
+  "unity": "7000.0",
+  "license": "MIT",
+  "author": {
+    "name": "SA"
+  },
+  "dependencies": {
+    "com.sa.unity": "0.4.0",
+    "com.sa.motion.unity": "0.1.4",
+    "com.sa.unity.ik": "0.1.2",
+    "com.unity.physics": "6.7.0"
+  },
+  "samples": [
+    {
+      "displayName": "Reactions Demo",
+      "description": "Two characters: an active ragdoll that takes hits, and an inertialized locomotion switcher. Tools/SA/Build Reactions Demo builds it with the Humanoid Clips mannequin, or with Robot Kyle when the project has it.",
+      "path": "Samples~/ReactionsDemo"
+    }
+  ]
+}
