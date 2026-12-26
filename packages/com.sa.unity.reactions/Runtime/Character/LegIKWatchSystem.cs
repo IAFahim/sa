@@ -36,12 +36,16 @@ namespace SA.Reactions
 
         NativeHashMap<Entity, Watch> watches;
         NativeList<Entity> tracked;
+        ComponentLookup<Parent> parents;
+        ComponentLookup<PostTransformMatrix> post;
         uint update;
 
         internal int WatchCount => watches.Count;
 
         public void OnCreate(ref SystemState state)
         {
+            parents = state.GetComponentLookup<Parent>(true);
+            post = state.GetComponentLookup<PostTransformMatrix>(true);
             watches = new NativeHashMap<Entity, Watch>(16, Allocator.Persistent);
             tracked = new NativeList<Entity>(16, Allocator.Persistent);
             state.RequireForUpdate(SystemAPI.QueryBuilder().WithAll<LegIK, LegIKFoot>().Build());
@@ -73,6 +77,7 @@ namespace SA.Reactions
             var transforms = SystemAPI.GetComponentLookup<LocalTransform>(true);
             var worlds = SystemAPI.GetComponentLookup<LocalToWorld>(true);
             var disabled = SystemAPI.GetComponentLookup<Disabled>(true);
+            var hierarchyReady = false;
             foreach (var (ik, feet, entity) in SystemAPI.Query<RefRO<LegIK>, DynamicBuffer<LegIKFoot>>().WithEntityAccess())
             {
                 if (!transforms.HasComponent(entity) && !worlds.HasComponent(entity))
@@ -112,7 +117,7 @@ namespace SA.Reactions
                 }
                 else if (active != 0 && watch.Told == Told.Nothing && now - watch.Since >= LegIKAdvice.Patience)
                 {
-                    var cause = Diagnose(ref state, entity, ik.ValueRO, feet, active, now - watch.Since, worlds, transforms);
+                    var cause = Diagnose(ref state, entity, ik.ValueRO, feet, active, now - watch.Since, worlds, transforms, ref hierarchyReady);
                     if (cause != LegIKCause.Working)
                     {
                         Debug.LogWarning("SA Leg IK on '" + Name(manager, entity) + "': " + LegIKAdvice.Message(cause));
@@ -142,8 +147,9 @@ namespace SA.Reactions
                 manager.GetBuffer<ClipState>(entity, true).AsNativeArray().AsReadOnlySpan());
         }
 
-        static LegIKCause Diagnose(ref SystemState state, Entity entity, in LegIK ik, DynamicBuffer<LegIKFoot> feet,
-            int active, float elapsed, in ComponentLookup<LocalToWorld> worlds, in ComponentLookup<LocalTransform> transforms)
+        LegIKCause Diagnose(ref SystemState state, Entity entity, in LegIK ik, DynamicBuffer<LegIKFoot> feet,
+            int active, float elapsed, in ComponentLookup<LocalToWorld> worlds, in ComponentLookup<LocalTransform> transforms,
+            ref bool hierarchyReady)
         {
             var manager = state.EntityManager;
             var clipWeight = ik.Weight > 0f ? ClipWeight(manager, entity) : 1f;
@@ -151,10 +157,14 @@ namespace SA.Reactions
             var length = 0f;
             if (ik.Weight > 0f && clipWeight > 0f)
             {
-                manager.CompleteDependencyBeforeRO<Parent>();
-                manager.CompleteDependencyBeforeRO<PostTransformMatrix>();
-                var parents = state.GetComponentLookup<Parent>(true);
-                var post = state.GetComponentLookup<PostTransformMatrix>(true);
+                if (!hierarchyReady)
+                {
+                    manager.CompleteDependencyBeforeRO<Parent>();
+                    manager.CompleteDependencyBeforeRO<PostTransformMatrix>();
+                    parents.Update(ref state);
+                    post.Update(ref state);
+                    hierarchyReady = true;
+                }
                 var root = worlds.TryGetComponent(entity, out var rootWorld)
                     ? rootWorld.Value : LegIKSystem.WorldMatrix(entity, transforms, parents, post, worlds);
                 length = ik.BodyScale * LegParams.ReferenceLegLength * math.length(root.c1.xyz);
