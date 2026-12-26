@@ -1,15 +1,19 @@
 SA Timeline Clips
 =================
 
-For an ordinary scene Animator, install [SA Animator Timeline](../com.sa.unity.animator/README.md) and use **Tools > SA > Set Up Animator Timeline**. For the same **SA/Play Clip** and **SA/Scrub Clip** entries on a scene Animator, install [SA Tl Animator](../com.sa.unity.tl.animator/README.md). For baked ECS rigs install com.sa.motion.unity and com.sa.unity explicitly alongside this package. The SA runtime package activates the ECS systems and baker.
-
 ## Install
 
-Follow the [Unity 7 URP install and first animation walkthrough](https://github.com/IAFahim/sa/blob/main/README.md#install). Add `com.tl.unity`, `com.sa.motion.unity`, `com.sa.unity` and finally `com.sa.unity.tl`. Use the same SA revision for all three SA packages. The Git example uses Tl `0.4.0-preview.1` at `4a941af2`. Both this revision and the manifest's `0.3.0-preview.2` predate support for field defaults and tooltips. On these revisions set **Weight** to **1** yourself on **Play Layer** and **Scrub Clip**.
+Use **Window > Package Manager > + > Install package from disk** and choose each package's `package.json` in order. Keep all SA packages on the same revision. Install `com.tl.unity` from `unity/com.tl.unity` in the Tl checkout first. Both SA Timeline packages require Tl `0.4.0-preview.1`. Several revisions share this version. Choose a checkout with per-track GameObject targets (`TlTrack.TargetOf`) and the field defaults and tooltips from Tl #817. The earlier Tl pin in the root installation example predates these changes.
 
-The optional **Clip Switcher** sample needs `com.humanoid.clips` for its mannequin and animations. With that package available, import **Clip Switcher** from **Package Manager > SA Timeline Clips > Samples**, choose **Tools > SA > Build Clip Switcher** and press Play. [Sample instructions](Samples~/ClipSwitcher/README.md)
+- **Scene Animator** — add `packages/com.sa.unity.tl` and `packages/com.sa.unity.tl.animator`. Follow [SA Tl Animator](../com.sa.unity.tl.animator/README.md) to bind **SA/Play Clip** and **SA/Scrub Clip**. This path works without Entities.
+- **Baked ECS rig** — add `packages/com.sa.motion.unity`, `packages/com.sa.unity` and `packages/com.sa.unity.tl`. Installing `com.sa.unity` enables the systems, baker and **SA/Play Layer**. The [first animation walkthrough](../../README.md#install) explains the rig setup.
+- **Both** — add `packages/com.sa.unity.tl.animator` to the baked rig installation. For a native Unity Animation Track, see the independent [SA Animator Timeline](../com.sa.unity.animator/README.md) package.
 
-## Play Clip
+New **Play Layer** and **Scrub Clip** clips start at **Weight** 1 with the updated Tl generator. Existing values survive reopening and clip changes. Set **Weight** to **1** to make a silent layer visible.
+
+The optional **Clip Switcher** sample requires the baked ECS rig installation and `com.humanoid.clips` for its mannequin and animations. With that package available, import **Clip Switcher** from **Package Manager > SA Timeline Clips > Samples**, choose **Tools > SA > Build Clip Switcher** and press Play. [Sample instructions](Samples~/ClipSwitcher/README.md)
+
+## Play Clip on a baked rig
 
 Play SA animation clips from a Tl timeline. In the Timeline window, add an **SA/Play Clip** clip and drag an animation clip onto its **Clip** field. When the timeline reaches the clip's start, the character switches to that animation.
 
