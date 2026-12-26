@@ -8,17 +8,16 @@
         "Unity.Mathematics",
         "Unity.Transforms",
         "Unity.Entities.Graphics",
-        "SA.Motion.Unity"
+        "SA.Motion.Unity",
+        "SA.Motion",
+        "SA.Animation",
+        "SA.Animation.Content"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": true,
     "overrideReferences": true,
-    "precompiledReferences": [
-        "SA.Motion.dll",
-        "SA.Animation.dll",
-        "SA.Animation.Content.dll"
-    ],
+    "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
     "versionDefines": [],

@@ -10,17 +10,16 @@ UNITY_CLASS = re.compile(
     r"\bclass\s+(\w+)\s*(?:<[^>{]*>)?\s*:\s*([^{]+)\{")
 UNITY_BASES = {"MonoBehaviour", "ScriptableObject", "EditorWindow", "StateMachineBehaviour"}
 EXTERNAL_ASMDEF_PREFIXES = ("Unity.", "UnityEngine.", "UnityEditor.")
-EXTERNAL_ASMDEFS = {"SA.Motion.Unity"}
 PRECOMPILED_FROM = {
-    "SA.Motion.dll": "com.sa.motion.unity",
-    "SA.Animation.dll": "com.sa.motion.unity",
-    "SA.Animation.Content.dll": "com.sa.motion.unity",
-    "SA.Shape.dll": "com.sa.motion.unity",
     "Newtonsoft.Json.dll": "com.unity.nuget.newtonsoft-json",
     "nunit.framework.dll": None,
 }
 ASMDEF_FROM = {
     "SA.Motion.Unity": "com.sa.motion.unity",
+    "SA.Motion": "com.sa.motion.unity",
+    "SA.Animation": "com.sa.motion.unity",
+    "SA.Animation.Content": "com.sa.motion.unity",
+    "SA.Shape": "com.sa.motion.unity",
     "Unity.Entities": "com.unity.entities",
     "Unity.Entities.Graphics": "com.unity.entities.graphics",
 }
@@ -139,7 +138,7 @@ def check_asmdefs(root, manifest, asmdefs, errors):
             elif ref in asmdefs:
                 if editor_only(asmdefs[ref][1]) and not editor_only(data):
                     errors.append(f"{path}: runtime assembly references Editor-only {ref}")
-            elif not ref.startswith(EXTERNAL_ASMDEF_PREFIXES) and ref not in EXTERNAL_ASMDEFS:
+            elif not ref.startswith(EXTERNAL_ASMDEF_PREFIXES) and ref not in ASMDEF_FROM:
                 errors.append(f"{path}: reference {ref} is neither in this package nor a known dependency")
             package = ASMDEF_FROM.get(ref)
             if package and package not in dependencies:
