@@ -1,6 +1,7 @@
 Unreleased
 ----------
 
+- SA Timeline Clips: picking the first animation on a new **Play Layer** or **Scrub Clip** clip sets **Weight** to 1, so the animation shows. It used to stay at 0 and play invisibly. A clip whose **Weight** is 0 now says so in the Inspector. Existing clips keep their values.
 - SA Unity: **Set Up Character** and **Convert Skinned Mesh Renderers** keep plain meshes outside the skeleton as ordinary objects. They used to turn every plain mesh below the rig into a skinned one, so an effect beside the model became bones and its GameObject had no entity after baking: a reference to it was null and it could not be switched on. Meshes inside a branch of the skeleton are still converted. Characters that are already set up keep their old conversion: remove **Skin Authoring** from those effect meshes and give them their original materials back.
 - SA Motion Unity Bridge 0.1.4 compiles the portable sources directly. Update all dependent Unity packages from the same checkout and remove older portable DLLs before import.
 
