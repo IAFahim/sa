@@ -7,7 +7,7 @@
   "license": "MIT",
   "dependencies": {
     "com.sa.unity": "0.4.0",
-    "com.sa.motion.unity": "0.1.2",
+    "com.sa.motion.unity": "0.1.4",
     "com.tl.unity": "0.3.0-preview.2"
   },
   "samples": [

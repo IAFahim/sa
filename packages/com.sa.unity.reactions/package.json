@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "com.sa.unity": "0.4.0",
-    "com.sa.motion.unity": "0.1.2",
+    "com.sa.motion.unity": "0.1.4",
     "com.sa.unity.ik": "0.1.2",
     "com.unity.physics": "6.7.0"
   },

@@ -110,6 +110,10 @@ class ValidatePackageTests(unittest.TestCase):
         for assembly in ("SA.Motion", "SA.Animation", "SA.Animation.Content", "SA.Shape"):
             self.assertFlags(f"references {assembly} but package.json does not depend on com.sa.motion.unity")
 
+    def test_a_dll_bridge_dependency_is_flagged(self):
+        self.edit_json("package.json", lambda d: d["dependencies"].update({"com.sa.motion.unity": "0.1.3"}))
+        self.assertFlags("source assemblies require com.sa.motion.unity 0.1.4 or later")
+
     def test_a_legacy_portable_plugin_is_flagged(self):
         self.edit_json("Runtime/SA.Runtime.asmdef", lambda d: d["precompiledReferences"].append("SA.Motion.dll"))
         self.assertFlags("precompiled SA.Motion.dll comes from no known dependency")

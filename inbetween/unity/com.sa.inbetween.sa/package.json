@@ -5,7 +5,7 @@
   "description": "Import .saclip files baked by sa-soma-bake and play them on SA shared-family characters (SaClipPlayer, SaChainPlayer; Assets > SA > Add SA Character That Plays This Clip). Generated in-betweens are inertialized into the clips around them and keep planted feet still. No scripts to write.",
   "unity": "7000.0",
   "dependencies": {
-    "com.sa.motion.unity": "0.1.3",
+    "com.sa.motion.unity": "0.1.4",
     "com.sa.unity": "0.4.2"
   }
 }

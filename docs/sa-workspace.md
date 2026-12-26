@@ -49,6 +49,8 @@ With Unity closed, point your project's `Packages/manifest.json` dependencies at
 }
 ```
 
+When upgrading from `com.sa.motion.unity` 0.1.3 or earlier, replace the DLL bridge with 0.1.4 and remove any separate copies of the five portable DLLs before import. Update all SA package paths together.
+
 For optional packages, include their SA dependencies from the same checkout. Check each `package.json` for external dependencies. For example, the generated clip importer uses the two packages above plus `file:../../sa/inbetween/unity/com.sa.inbetween.sa`. Standalone generation uses `file:../../sa/inbetween/unity/com.sa.inbetween`. See the [Inbetween guide](../inbetween/README.md) for tools, model and project settings. The release installer can rewrite the manifest, so omit it for local development.
 
 Unity compiles the checked-in source mirrors. A fresh checkout is ready for import. Add explicit asmdef references for the portable APIs you call. For example, `SA.Soma` retargets clips and `SA.Inbetween.Soma` provides Inbetween's rig data. The reactions package exposes `SA.Balance.Abstractions` for the controller contract and `SA.Balance.Arms` for the optional implementation. The [GPL controller](provenance.md) stays outside both package trees.

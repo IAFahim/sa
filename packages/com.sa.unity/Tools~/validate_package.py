@@ -83,6 +83,8 @@ def check_manifest(root, errors):
     for name, version in manifest.get("dependencies", {}).items():
         if not SEMVER.match(str(version)):
             errors.append(f"{path}: dependency {name} version {version} is not semver")
+        elif name == "com.sa.motion.unity" and tuple(map(int, version.split("-", 1)[0].split("."))) < (0, 1, 4):
+            errors.append(f"{path}: source assemblies require com.sa.motion.unity 0.1.4 or later")
     for sample in manifest.get("samples", []):
         sample_path = sample.get("path", "")
         if not sample_path.startswith("Samples~/") or not os.path.isdir(os.path.join(root, sample_path)):

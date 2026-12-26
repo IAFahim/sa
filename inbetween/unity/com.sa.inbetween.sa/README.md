@@ -39,4 +39,4 @@ Give each of those objects a unique name of at most 61 UTF-8 bytes.
 
 When controlling playback from C#, keep the `SaClipHandle` from `SaClipRuntime.TryAttach` and pass it with the same entity and world to `Detach` or `SetSpeed`.
 
-Requires `com.sa.unity` 0.4.2 and `com.sa.motion.unity` 0.1.3 from the same SA checkout.
+Requires `com.sa.unity` 0.4.2 and `com.sa.motion.unity` 0.1.4 from the same SA checkout.

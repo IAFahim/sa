@@ -19,7 +19,7 @@ Install both packages from one revision of [SA](https://github.com/IAFahim/sa). 
 
 For a local checkout, use `file:../../libs/sa/packages/com.sa.motion.unity` and `file:../../libs/sa/packages/com.sa.unity` when the Unity project sits beside the `libs` folder and the checkout is in `libs/sa`. Unity resolves these paths from the project's Packages directory.
 
-The bridge supplies the shared SA.Motion, SA.Animation, SA.Animation.Content and SA.Shape source assemblies. Remove older copies of those DLLs from the project before importing. This package provides the ECS systems, authoring tools and skinning shaders.
+The `com.sa.motion.unity` 0.1.4 bridge supplies the shared SA.Motion, SA.Animation, SA.Animation.Content, SA.Shape and SA.Soma source assemblies. Remove older copies of those DLLs from the project before importing. This package provides the ECS systems, authoring tools and skinning shaders.
 
 1. Select a model, prefab or scene character and run `Tools/SA/Set Up Character`. For physics use `Tools/SA/Set Up Ragdoll` from the Reactions package. Selecting an asset creates an SA prefab; the imported model is preserved.
 2. Drop additional models, Animator Controllers or folders into **Animation packs**. Clips, the Avatar, skin bones and materials are discovered. Runtime playback uses ECS without Animator Controller evaluation.

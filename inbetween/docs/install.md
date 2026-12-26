@@ -19,7 +19,7 @@ https://github.com/IAFahim/sa.git?path=/inbetween/unity/com.sa.inbetween.install
 That is the only line you type. The installer (`com.sa.inbetween.install`, uses Newtonsoft JSON) then:
 
 1. **Adds the other packages to `Packages/manifest.json`**, because Package Manager cannot follow a Git dependency from a
-   package by itself: `com.sa.motion.unity` 0.1.3, `com.sa.unity` 0.4.2, `com.sa.inbetween.sa` 0.10.0 and
+   package by itself: `com.sa.motion.unity` 0.1.4, `com.sa.unity` 0.4.2, `com.sa.inbetween.sa` 0.10.0 and
    `com.sa.inbetween.sa.timeline` 0.3.0 from the same Git revision as the installer, and `com.unity.formats.fbx` 5.1.6 (only
    needed for Export > FBX). Unity resolves and compiles them; the Console shows no errors.
 2. **Downloads the tools** from the matching GitHub release (`SaInbetween-tools-v0.10.0-linux-x64.tar.gz` or
@@ -91,8 +91,7 @@ If you prefer to edit `Packages/manifest.json` yourself, these are the lines it 
 "com.unity.formats.fbx": "5.1.6",
 ```
 
-All four SA lines are needed: `com.sa.unity` depends on `com.sa.motion.unity`, and Unity cannot fetch that one by itself
-(without it: `Package [com.sa.motion.unity@0.1.0] cannot be found`). The tools archive is on the
+Add all four SA lines so Unity can resolve the Git dependencies. For an existing install, update all four to the same revision containing the 0.1.4 source bridge. The tools archive is on the
 [v0.10.0 release page](https://github.com/IAFahim/sa-inbetween/releases/tag/v0.10.0) with `SHA256SUMS`
 (`sha256sum -c SHA256SUMS --ignore-missing`); unpack it into the project folder so it becomes `<project>/SaInbetween`.
 

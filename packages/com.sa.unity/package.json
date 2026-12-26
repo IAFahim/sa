@@ -19,7 +19,7 @@
     "name": "SA"
   },
   "dependencies": {
-    "com.sa.motion.unity": "0.1.3",
+    "com.sa.motion.unity": "0.1.4",
     "com.unity.entities": "6.7.0",
     "com.unity.entities.graphics": "6.7.0",
     "com.unity.nuget.newtonsoft-json": "3.2.1"
