@@ -1,0 +1,9 @@
+{
+  "name": "SA.Tl.Animator.Tests",
+  "references": ["SA.Tl", "SA.Tl.Editor", "SA.Tl.Animator", "SA.Tl.Animator.Editor", "Tl.Core", "Tl.Unity", "Tl.Unity.Tracks", "Unity.Timeline", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+  "includePlatforms": ["Editor"],
+  "overrideReferences": true,
+  "precompiledReferences": ["nunit.framework.dll"],
+  "autoReferenced": false,
+  "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}
