@@ -5,3 +5,7 @@ TestResults/
 testdata/eval-only/
 __pycache__/
 *.pyc
+/.local/
+/worktrees/
+/models/*.onnx
+/models/*.onnx.data

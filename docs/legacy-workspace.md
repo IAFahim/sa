@@ -1,46 +1,13 @@
-# SA
+# Former SA workspace
 
-One workspace for the SA animation repositories. Each repository remains independent and is pinned here as a Git submodule.
+Use the [SA workspace guide](sa-workspace.md) for installation, verification and migration. Keep older clones and their local data intact while switching projects.
 
-| Repository | Purpose |
-| --- | --- |
-| [com.sa.unity](https://github.com/IAFahim/com.sa.unity) | Unity ECS animation playback, blending, CPU/GPU skinning, and animation authoring. |
-| [sa-motion](https://github.com/IAFahim/sa-motion) | Portable .NET motion, humanoid, animation, and shape libraries, plus Unity motion, IK, and reaction adapters. |
-| [sa-inbetween](https://github.com/IAFahim/sa-inbetween) | Character motion generation between key poses, with CLI and Unity tools. |
+The last three gitlinks in `a4de830` and their imported histories map as follows. Each import retained the original commits as ancestors.
 
-Clone everything:
+| Former path | Former pin | Imported tip | Current location |
+| --- | --- | --- | --- |
+| `sa-motion` | `735e64d` | `73c49af` | Repository root |
+| `com.sa.unity` | `3bff4ba` | `cfa8df4` | `packages/com.sa.unity/` |
+| `sa-inbetween` | `7493ddf` | `d8544f0` | `inbetween/` |
 
-```sh
-git clone --recurse-submodules https://github.com/IAFahim/sa.git
-cd sa
-```
-
-Initialize an existing clone, or check out the versions pinned by this repository:
-
-```sh
-git submodule update --init --recursive
-```
-
-Commit code changes inside the relevant submodule first, then commit its updated pointer in this repository. Each submodule retains its own build instructions, agent instructions, dependencies, and licence.
-
-## Local working folders
-
-`worktrees/` contains preserved local working folders when present. `.local/` holds the local migration inventory and backups. Both are ignored and are excluded from commits and GitHub pushes. Uncommitted changes inside any repository or worktree remain local.
-
-Compatibility links at the previous folder paths keep existing Unity project references working. The actual repositories and retained working folders live inside this workspace.
-
-## Export code for AI conversations
-
-Run `gc` in this workspace. Saved preferences select C# source plus Unity Runtime/Editor code across the submodules and save Markdown parts of at most 50,000 bytes. Use `gc sa-inbetween/src` to narrow the selection. See [context export](docs/context-export.md).
-
-## Motion generation model
-
-SA Inbetween uses `mmm_v6_soma_fp32.onnx` (757,864,273 bytes). Its filename, SHA-256, and upstream source are recorded in [models/manifest.json](models/manifest.json). See [models/README.md](models/README.md) for the runtime layout. The model binary is supplied separately from this source repository.
-
-## Publish this workspace
-
-```sh
-./scripts/publish.sh
-```
-
-This uses the GitHub CLI to create `IAFahim/sa` as a private repository if needed and push `main`. It publishes the workspace files and submodule pointers. It does not commit or push changes inside the submodules or local worktrees.
+The workspace merge `e7eb4a0` replaced the gitlinks. Historical instructions for updating submodules or publishing pointers apply only to the previous layout. The old `scripts/publish.sh` created a remote and pushed main. It has been retired.
