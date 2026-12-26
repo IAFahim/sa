@@ -98,6 +98,8 @@ namespace SA.Animation
 
             var window = Scalar.IsFinite(minJumpWindowSeconds) && minJumpWindowSeconds > 0f ? minJumpWindowSeconds : 0f;
             var bonus = NonNegative(weights.InertialContinueBonus);
+            var posed = WithCurrentPose(query, database, currentClipIndex, currentTimeSeconds);
+            var effective = HasPose(posed) ? weights : WithoutPose(weights);
             var bestIndex = -1;
             var bestAdjustedCost = float.PositiveInfinity;
             var bestRawCost = float.PositiveInfinity;
@@ -107,7 +109,7 @@ namespace SA.Animation
                 var candidate = database[i];
                 if (!MatchesTags(candidate.Tags, requiredTags, forbiddenTags))
                     continue;
-                var rawCost = SquaredCost(query, candidate, weights);
+                var rawCost = SquaredCost(posed, candidate, effective);
                 if (!Scalar.IsFinite(rawCost))
                     continue;
 
@@ -154,13 +156,14 @@ namespace SA.Animation
             if (database.IsEmpty || results.IsEmpty)
                 return 0;
 
+            var effective = HasPose(query) ? weights : WithoutPose(weights);
             var filled = 0;
             for (var i = 0; i < database.Length; i++)
             {
                 var candidate = database[i];
                 if (!MatchesTags(candidate.Tags, requiredTags, forbiddenTags))
                     continue;
-                var cost = SquaredCost(query, candidate, weights);
+                var cost = SquaredCost(query, candidate, effective);
                 if (!Scalar.IsFinite(cost))
                     continue;
 
@@ -187,6 +190,57 @@ namespace SA.Animation
             }
 
             return filled;
+        }
+
+        public static bool HasPose(in MotionFeatureDescriptor descriptor) =>
+            descriptor.LeftFootOffset.LengthSquared > 0f
+            || descriptor.RightFootOffset.LengthSquared > 0f
+            || descriptor.HipVelocity.LengthSquared > 0f;
+
+        public static int FindFrame(ReadOnlySpan<MotionFeatureDescriptor> database, int clipIndex, float timeSeconds)
+        {
+            if (clipIndex < 0 || !Scalar.IsFinite(timeSeconds))
+                return -1;
+            var best = -1;
+            var bestError = float.PositiveInfinity;
+            for (var i = 0; i < database.Length; i++)
+            {
+                if (database[i].ClipIndex != clipIndex || !Scalar.IsFinite(database[i].ClipTimeSeconds))
+                    continue;
+                var error = Scalar.Abs(database[i].ClipTimeSeconds - timeSeconds);
+                if (error < bestError)
+                {
+                    bestError = error;
+                    best = i;
+                }
+            }
+            return best;
+        }
+
+        public static MotionFeatureDescriptor WithCurrentPose(
+            in MotionFeatureDescriptor query,
+            ReadOnlySpan<MotionFeatureDescriptor> database,
+            int currentClipIndex,
+            float currentTimeSeconds)
+        {
+            if (HasPose(query))
+                return query;
+            var frame = FindFrame(database, currentClipIndex, currentTimeSeconds);
+            if (frame < 0)
+                return query;
+            var posed = query;
+            posed.LeftFootOffset = database[frame].LeftFootOffset;
+            posed.RightFootOffset = database[frame].RightFootOffset;
+            posed.HipVelocity = database[frame].HipVelocity;
+            return posed;
+        }
+
+        public static MotionFeatureWeights WithoutPose(in MotionFeatureWeights weights)
+        {
+            var trajectoryOnly = weights;
+            trajectoryOnly.FootPosition = 0f;
+            trajectoryOnly.HipVelocity = 0f;
+            return trajectoryOnly;
         }
 
         static float NonNegative(float value) => Scalar.IsFinite(value) && value > 0f ? value : 0f;

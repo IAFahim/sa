@@ -204,6 +204,76 @@ namespace SA.Animation.Tests
         }
 
         [Fact]
+        public void MotionMatchTakesTheQueryPoseFromThePlayingFrame()
+        {
+            var stride = new Float3(0.15f, 0f, 0.3f);
+            Span<MotionFeatureDescriptor> db = stackalloc MotionFeatureDescriptor[3];
+            db[0] = Locomotion(0f, 2f, stride, clip: 1, time: 0.4f);
+            db[1] = Locomotion(0f, 1f, stride, clip: 2, time: 0.2f);
+            db[2] = Locomotion(0f, 1f, Float3.Zero, clip: 3, time: 0.2f);
+
+            var query = Unposed(Locomotion(0f, 1f, Float3.Zero, clip: -1, time: 0f));
+            var result = MotionMatch.Search(query, db, MotionFeatureWeights.Default, currentClipIndex: 1, currentTimeSeconds: 0.41f);
+
+            Assert.Equal(1, result.Found);
+            Assert.Equal(2, result.ClipIndex);
+        }
+
+        [Fact]
+        public void MotionMatchWithoutAPoseRanksByTrajectoryAlone()
+        {
+            Span<MotionFeatureDescriptor> db = stackalloc MotionFeatureDescriptor[2];
+            db[0] = Locomotion(0f, 1.1f, new Float3(0.5f, 0f, 0.5f), clip: 4, time: 0f);
+            db[1] = Locomotion(0f, 0.6f, Float3.Zero, clip: 5, time: 0f);
+
+            var query = Unposed(Locomotion(0f, 1f, Float3.Zero, clip: -1, time: 0f));
+            var searched = MotionMatch.Search(query, db, MotionFeatureWeights.Default);
+            Span<MotionMatchResult> top = stackalloc MotionMatchResult[1];
+            var count = MotionMatch.TopK(query, db, MotionFeatureWeights.Default, 0u, 0u, top);
+
+            Assert.Equal(4, searched.ClipIndex);
+            Assert.Equal(1, count);
+            Assert.Equal(4, top[0].ClipIndex);
+        }
+
+        [Fact]
+        public void MotionMatchKeepsAPoseTheCallerSupplied()
+        {
+            Span<MotionFeatureDescriptor> db = stackalloc MotionFeatureDescriptor[1];
+            db[0] = Locomotion(0f, 1f, new Float3(0.1f, 0f, 0.2f), clip: 6, time: 0.5f);
+            var query = Locomotion(0f, 1f, new Float3(-0.3f, 0f, 0.1f), clip: -1, time: 0f);
+
+            var posed = MotionMatch.WithCurrentPose(query, db, 6, 0.5f);
+
+            Assert.Equal(-0.3f, posed.LeftFootOffset.X);
+            Assert.Equal(-1, MotionMatch.FindFrame(db, 7, 0.5f));
+            Assert.Equal(0, MotionMatch.FindFrame(db, 6, 0.9f));
+        }
+
+        static MotionFeatureDescriptor Unposed(MotionFeatureDescriptor descriptor)
+        {
+            descriptor.LeftFootOffset = Float3.Zero;
+            descriptor.RightFootOffset = Float3.Zero;
+            descriptor.HipVelocity = Float3.Zero;
+            return descriptor;
+        }
+
+        static MotionFeatureDescriptor Locomotion(float sideways, float forwardSpeed, Float3 footOffset, int clip, float time) => new MotionFeatureDescriptor
+        {
+            TrajPosNear = new Float2(sideways, forwardSpeed * 0.2f),
+            TrajPosMid = new Float2(sideways, forwardSpeed * 0.4f),
+            TrajPosFar = new Float2(sideways, forwardSpeed * 0.6f),
+            TrajDirFar = new Float2(0f, 1f),
+            PlanarVelocity = new Float2(0f, forwardSpeed),
+            LeftFootOffset = footOffset,
+            RightFootOffset = new Float3(-footOffset.X, footOffset.Y, -footOffset.Z),
+            HipVelocity = new Float3(0f, 0f, forwardSpeed),
+            ClipIndex = clip,
+            ClipTimeSeconds = time,
+            NormalizedPhase = time
+        };
+
+        [Fact]
         public void MotionWarpConvergesExactlyToTargetTransformAtWindowEnd()
         {
             var window = new MotionWarpWindow
