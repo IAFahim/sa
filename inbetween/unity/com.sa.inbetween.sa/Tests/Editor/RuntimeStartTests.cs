@@ -320,6 +320,17 @@ namespace SA.Inbetween.Clips.Tests
                 while (Time.realtimeSinceStartup - begun < chain.Pieces[1].Duration + 30f && player.Piece == 1) yield return null;
                 Assert.AreEqual(-1, player.Piece, "nothing follows the last piece without Loop");
                 Assert.That(player.Status, Does.StartWith("Finished"));
+                player.Play();
+                player.Tick(0f);
+                Assert.IsTrue(player.IsPlaying, player.Status);
+                player.Tick(player.Chain.Pieces[0].Duration + 0.04f);
+                Assert.AreEqual(1, player.Piece, player.Status);
+                var manager = World.DefaultGameObjectInjectionWorld.EntityManager;
+                Assert.IsTrue(SaCharacterPick.TryFind(manager, player.Character, out var character, out var waiting), waiting);
+                var contributions = manager.GetBuffer<SharedContribution>(character, true);
+                Assert.That(contributions[contributions.Length - 1].Sample, Is.EqualTo(0.04).Within(1e-5));
+                player.Stop();
+                Assert.IsFalse(player.IsPlaying);
                 TestContext.WriteLine("first piece " + firstDuration.ToString("0.000", CultureInfo.InvariantCulture) + " s handed over after " + handedAt.ToString("0.000", CultureInfo.InvariantCulture) + " s of game time");
                 yield return new ExitPlayMode();
             }

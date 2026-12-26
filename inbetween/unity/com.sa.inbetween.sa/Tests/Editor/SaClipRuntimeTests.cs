@@ -252,6 +252,64 @@ namespace SA.Inbetween.Clips.Tests
             }
         }
 
+        [TestCase(0.14f, 2f, 1, 0.08)]
+        [TestCase(0.25f, 1f, 2, 0.05)]
+        [TestCase(0.25f, 2f, 2, 0.10)]
+        public void ChainOverrunSamplesOnlyTheSurvivingPieceAfterTheClockTick(float delta, float speed, int expected, double sample)
+        {
+            var asset = ScriptableObject.CreateInstance<SaClipAsset>();
+            var chain = ScriptableObject.CreateInstance<SaChainAsset>();
+            var host = new GameObject("Overrun") { hideFlags = HideFlags.HideAndDontSave };
+            using var activeWorld = new World.ActiveWorldScope(world);
+            try
+            {
+                asset.Bytes = InstallSeed();
+                AddPlaybackRig();
+                var manager = world.EntityManager;
+                var system = world.GetOrCreateSystemManaged<SharedFamilySystem>();
+                for (var i = 0; i < 3; i++)
+                    chain.Pieces.Add(new ChainPiece { Name = "Block " + i, Start = i * 0.1f, Duration = 0.1f, Clip = asset, Speed = speed });
+                var player = host.AddComponent<SaChainPlayer>();
+                player.Chain = chain;
+                player.Playback = ChainPlayback.PieceByPiece;
+                player.Loop = false;
+                player.Play();
+                player.Tick(0f);
+                world.SetTime(new TimeData(1.0, 0.016f));
+                system.Update();
+                player.Tick(delta);
+                world.SetTime(new TimeData(1.0 + delta, 0.016f));
+                system.Update();
+                Assert.AreEqual(expected, player.Piece, player.Status);
+                Assert.AreEqual(sample, manager.GetBuffer<SharedContribution>(entity)[0].Sample, 1e-6, SharedFamilySystem.LastWarning);
+                player.Tick(0.4f);
+                Assert.AreEqual(-1, player.Piece);
+                Assert.IsFalse(player.IsPlaying);
+                StringAssert.StartsWith("Finished", player.Status);
+                Assert.AreEqual(1, manager.GetBuffer<SharedClipAsset>(entity).Length);
+
+                player.Loop = true;
+                player.Play();
+                player.Tick(0f);
+                player.Tick(0.72f);
+                world.SetTime(new TimeData(2.0, 0.02f));
+                system.Update();
+                Assert.AreEqual(1, player.Piece);
+                Assert.AreEqual(0.02 * speed, manager.GetBuffer<SharedContribution>(entity)[0].Sample, 1e-6);
+                world.SetTime(new TimeData(2.01, 0.01f));
+                system.Update();
+                Assert.AreEqual(0.03 * speed, manager.GetBuffer<SharedContribution>(entity)[0].Sample, 1e-6);
+                player.Stop();
+                Assert.AreEqual(0, manager.GetBuffer<SharedContribution>(entity).Length);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+                Object.DestroyImmediate(chain);
+                Object.DestroyImmediate(asset);
+            }
+        }
+
         [Test]
         public void ChainChangesReleaseTheOldClipBeforeRestartOrStop()
         {
