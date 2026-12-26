@@ -121,6 +121,48 @@ namespace SA.Tests
         }
 
         [Test]
+        public void SetupKeepsMeshesOutsideTheSkeletonAsSeparateObjects()
+        {
+            var root = Own(new GameObject("Character"));
+            var hips = Child(root.transform, "Hips");
+            var hand = Child(hips, "Hand");
+            var bodyMesh = Own(new Mesh { vertices = new[] { Vector3.zero, Vector3.right, Vector3.up }, triangles = new[] { 0, 1, 2 }, bindposes = new[] { Matrix4x4.identity, Matrix4x4.identity } });
+            var body = Child(root.transform, "Body").gameObject.AddComponent<SkinnedMeshRenderer>();
+            body.sharedMesh = bodyMesh;
+            body.bones = new[] { hips, hand };
+            var material = Own(new Material(Shader.Find("Universal Render Pipeline/Lit")));
+            var sword = PlainMesh(hand, "Sword", bodyMesh, null);
+            var badge = PlainMesh(hips, "Badge", bodyMesh, null);
+            var burning = Child(root.transform, "Burning");
+            var flame = PlainMesh(burning, "Flame", bodyMesh, material);
+            burning.gameObject.SetActive(false);
+
+            var rig = CharacterSetup.Configure(root);
+
+            Assert.IsTrue(sword.TryGetComponent<SkinAuthoring>(out _), "a mesh below a bone has to follow that bone");
+            Assert.IsTrue(badge.TryGetComponent<SkinAuthoring>(out _), "a mesh below a bone has to follow that bone");
+            Assert.IsFalse(flame.TryGetComponent<SkinAuthoring>(out _), "a mesh outside the skeleton became a bone");
+            Assert.AreSame(material, flame.sharedMaterial);
+            StringAssert.Contains("Left as separate objects, outside the skeleton: Burning.", CharacterSetup.Describe(rig));
+        }
+
+        static Transform Child(Transform parent, string name)
+        {
+            var child = new GameObject(name).transform;
+            child.SetParent(parent, false);
+            return child;
+        }
+
+        static MeshRenderer PlainMesh(Transform parent, string name, Mesh mesh, Material material)
+        {
+            var part = Child(parent, name).gameObject;
+            part.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = part.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            return renderer;
+        }
+
+        [Test]
         public void DiscoversChildAnimatorClipsWithoutChangingExplicitChoices()
         {
             var root = Own(new GameObject("Character"));
