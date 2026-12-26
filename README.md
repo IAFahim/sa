@@ -19,6 +19,14 @@ Edit portable code in `src/` or `inbetween/src/`. Run `tools/sync-unity.sh` and 
 
 The six packages in `packages/` include the motion bridge and ECS host. Four more in `inbetween/unity/` cover generation, playback, Timeline and installation. The [package table](docs/sa-workspace.md#unity-packages) lists their dependencies and roles.
 
+### Upgrading local Unity packages
+
+Before switching a local `file:` installation to source packages, save your work, close Unity and back up the project manifest, lock file and local changes. Update all SA packages together from the same revision. For Git installs, pin the package URLs to the same published SHA.
+
+Run `tools/sync-unity.sh --check` before opening Unity. Older checkouts can retain ignored `inbetween/unity/com.sa.inbetween/Plugins/SA.Inbetween.*.dll` files after a pull. After backing up, move confirmed obsolete portable DLLs and their matching metadata outside the project and package directories. Check the project's `Assets` folder for separate copies too. For orphan metadata, restore the missing asset if needed or move the obsolete metadata with its backup. Leave Unity's package cache alone.
+
+In your own asmdefs, replace old DLL entries under `precompiledReferences` with the corresponding assembly names under `references`. Repeat the check, reopen Unity, confirm the resolved package paths and let scripts recompile. Each portable assembly should resolve once.
+
 ## Checks
 
 Run `scripts/verify-sa.sh --no-unity` for both portable modules. For a configured Unity test project use `SA_PROJECT=/absolute/path/to/project scripts/verify-sa.sh`. See the [workspace guide](docs/sa-workspace.md#verify-and-update) for individual checks and [verification records](docs/verification.md) for historical measurements.

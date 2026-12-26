@@ -24,6 +24,7 @@ class UnitySourceTests(unittest.TestCase):
             script = work / "eng/sync_unity.py"
             script.parent.mkdir()
             shutil.copyfile(root / "eng/sync_unity.py", script)
+            shutil.copyfile(root / "eng/unity_assets.py", work / "eng/unity_assets.py")
             fixture = bridge / "Tests/Resources/SA.Motion/PackageSmoke.json"
             (work / fixture).parent.mkdir(parents=True)
             shutil.copyfile(root / fixture, work / fixture)
@@ -79,6 +80,23 @@ class UnitySourceTests(unittest.TestCase):
             plugin.write_bytes(b"legacy")
             self.assertIn("Remove legacy portable plugin", run("--check").stderr)
             plugin.unlink()
+            for package in ("packages/com.sa.unity", "inbetween/unity/com.sa.inbetween"):
+                directory = work / package
+                for ignored in ("Samples~", "Library/PackageCache", ".cache"):
+                    (directory / ignored).mkdir(parents=True)
+                    (directory / ignored / "Missing.meta").touch()
+                    (directory / ignored / "SA.Motion.dll").touch()
+                self.assertEqual(0, run("--check").returncode)
+                orphan = directory / "Plugins.meta"
+                orphan.touch()
+                self.assertIn(f"Orphan Unity metadata: {orphan}", run("--check").stderr)
+                plugins = directory / "Plugins"
+                plugins.mkdir()
+                self.assertEqual(0, run("--check").returncode)
+                stale = plugins / "SA.Inbetween.Engine.dll"
+                stale.touch()
+                self.assertIn(f"Remove legacy portable plugin: {stale}", run("--check").stderr)
+                stale.unlink()
             actual.write_bytes(b"drift")
             extra.touch()
             meta.unlink()

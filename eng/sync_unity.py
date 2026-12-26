@@ -5,6 +5,8 @@ import uuid
 from pathlib import Path
 from xml.etree import ElementTree
 
+from unity_assets import check_assets
+
 root = Path(__file__).resolve().parents[1]
 bridge = Path("packages/com.sa.motion.unity")
 reactions = Path("packages/com.sa.unity.reactions")
@@ -101,18 +103,16 @@ def sync(check):
         expected.update(files)
         directory = package / "Runtime" / name
         owned.update(path.relative_to(root) for path in (root / directory).rglob("*") if path.is_file())
-    legacy = {name + ".dll" for name in assemblies}
     for package in (bridge, reactions):
         manifest = {name: sha for name, sha in identities.items() if assemblies[name] == package}
         expected[package / "artifact.json"] = (json.dumps(dict(format="source", assemblies=manifest), indent=2) + "\n").encode()
-        for path in (root / package).rglob("*.dll*"):
-            if path.name.removesuffix(".meta") in legacy:
-                raise SystemExit(f"Remove legacy portable plugin: {path}")
     expected[bridge / "Runtime/Plugins/SA.Motion.LICENSE.txt"] = (root / "LICENSE").read_bytes()
     golden = json.loads((root / fixture).read_bytes())
     golden = {key: golden[key] for key in ("Version", "Scalar", "Position", "Rotation", "Scale")}
     golden["Sha256"] = identities["SA.Motion"]
     expected[fixture] = (json.dumps(golden, indent=2) + "\n").encode()
+    check_assets(root / "packages", assemblies, {root / path for path in expected})
+    check_assets(root / "inbetween/unity", assemblies)
     problems = []
     for path, data in sorted(expected.items()):
         target = root / path

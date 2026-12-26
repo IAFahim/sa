@@ -1,6 +1,8 @@
 # First motion-kernel checkpoint
 
-The initial checkpoint proves the portable kernel and its Unity Editor/Burst bridge. The follow-on player result validates the same artifact for the tested Linux CoreCLR/native-Burst host only; it is not an active-ragdoll controller or universal deployment certification.
+This historical checkpoint used a DLL bridge. The Linux CoreCLR/native-Burst results below apply to that build.
+
+For the current source packages, run `tools/sync-unity.sh` after portable edits, then `tools/sync-unity.sh --check` and `python3 eng/check_artifact.py`. The bridge's `artifact.json` records source hashes per assembly. Unity compiles the mirrored sources through asmdefs. Resolve the packages and run `SA_PROJECT=/absolute/path/to/project eng/unity.sh compile` before Unity tests. See the [workspace guide](sa-workspace.md) for installation and verification.
 
 Environment: .NET SDK 10.0.401, netstandard2.1/C#9 library, .NET10 test/package-consumer host; Unity 7000.0.0a12, installed Burst2 integration (package metadata 2.0.0), Entities/Physics 6.7.0 in `/home/i/ruk2`.
 
@@ -50,9 +52,9 @@ Verified portable DLL SHA256:
 
 `14cf3593e78d1c46653929f4abeabb8129d504df8c252f5b60f330958c85da4e`
 
-The committed `packages/com.sa.motion.unity/artifact.json` and package-consumer fixture record this identity. The runtime DLL is the exact `lib/netstandard2.1/SA.Motion.dll` payload extracted from the locally packed NuGet. Its Unity importer is explicitly referenced. The Unity adapter allows engine references for Unity.Mathematics; the portable assembly itself has none.
+The checkpoint used the `lib/netstandard2.1/SA.Motion.dll` payload from the locally packed NuGet. Its importer required an explicit reference.
 
-Actual verification commands:
+Historical commands (the packaging script has since been retired)
 
 ```bash
 TMPDIR="$PWD/artifacts/tmp" NUGET_PACKAGES="$PWD/artifacts/nuget" DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER=1 dotnet restore tests/SA.Motion.Tests/SA.Motion.Tests.csproj --force --locked-mode
