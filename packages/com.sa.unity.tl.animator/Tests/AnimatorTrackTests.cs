@@ -18,12 +18,17 @@ namespace SA.Tl.Tests
         string folder;
         Scene scene;
         Scene previous;
+        bool single;
 
         [SetUp]
         public void SetUp()
         {
             previous = SceneManager.GetActiveScene();
-            scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            single = string.IsNullOrEmpty(previous.path);
+            if (single)
+                Assert.That(Application.isBatchMode && SceneManager.sceneCount == 1 && !previous.isDirty,
+                    "Open a saved scene or run the Tl Animator tests in a clean batch project.");
+            scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, single ? NewSceneMode.Single : NewSceneMode.Additive);
             SceneManager.SetActiveScene(scene);
             folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "AnimatorTrack" + System.Guid.NewGuid().ToString("N")));
         }
@@ -31,9 +36,16 @@ namespace SA.Tl.Tests
         [TearDown]
         public void TearDown()
         {
-            SceneManager.SetActiveScene(previous);
             if (scene.IsValid() && scene.isLoaded)
-                EditorSceneManager.CloseScene(scene, true);
+            {
+                if (single)
+                    EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                else
+                {
+                    SceneManager.SetActiveScene(previous);
+                    EditorSceneManager.CloseScene(scene, true);
+                }
+            }
             if (!string.IsNullOrEmpty(folder) && AssetDatabase.IsValidFolder(folder))
                 AssetDatabase.DeleteAsset(folder);
         }
@@ -71,8 +83,9 @@ namespace SA.Tl.Tests
             AssetDatabase.SaveAssetIfDirty(timeline);
             var scenePath = folder + "/Actors.unity";
             Assert.That(EditorSceneManager.SaveScene(scene, scenePath), Is.True);
-            EditorSceneManager.CloseScene(scene, true);
-            scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Additive);
+            if (!single)
+                EditorSceneManager.CloseScene(scene, true);
+            scene = EditorSceneManager.OpenScene(scenePath, single ? OpenSceneMode.Single : OpenSceneMode.Additive);
             var roots = scene.GetRootGameObjects();
             var left = roots.Single(item => item.name == "Left");
             var right = roots.Single(item => item.name == "Right");
