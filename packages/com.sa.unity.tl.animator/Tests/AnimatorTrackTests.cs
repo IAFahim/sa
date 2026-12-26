@@ -37,38 +37,43 @@ namespace SA.Tl.Tests
     public sealed class AnimatorTrackTests
     {
         string folder;
-        Scene scene;
         Scene previous;
-        bool single;
+        bool dirty;
+        GameObject actors;
 
         [SetUp]
         public void SetUp()
         {
             previous = SceneManager.GetActiveScene();
-            single = string.IsNullOrEmpty(previous.path);
-            if (single)
-                Assert.That(Application.isBatchMode && SceneManager.sceneCount == 1 && !previous.isDirty,
-                    "Open a saved scene or run the Tl Animator tests in a clean batch project.");
-            scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, single ? NewSceneMode.Single : NewSceneMode.Additive);
-            SceneManager.SetActiveScene(scene);
+            dirty = previous.isDirty;
             folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "AnimatorTrack" + System.Guid.NewGuid().ToString("N")));
+            Assert.That(folder, Is.Not.Empty);
+            actors = new GameObject("Actors");
         }
 
         [TearDown]
         public void TearDown()
         {
-            if (scene.IsValid() && scene.isLoaded)
-            {
-                if (single)
-                    EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-                else
-                {
-                    SceneManager.SetActiveScene(previous);
-                    EditorSceneManager.CloseScene(scene, true);
-                }
-            }
+            if (actors != null)
+                Object.DestroyImmediate(actors);
             if (!string.IsNullOrEmpty(folder) && AssetDatabase.IsValidFolder(folder))
-                AssetDatabase.DeleteAsset(folder);
+                Assert.That(AssetDatabase.DeleteAsset(folder), Is.True);
+            Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(previous));
+            Assert.That(previous.isDirty, Is.EqualTo(dirty));
+        }
+
+        void ImportInPreview(System.Action body)
+        {
+            var preview = EditorSceneManager.NewPreviewScene();
+            try
+            {
+                SceneManager.MoveGameObjectToScene(actors, preview);
+                body();
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(preview);
+            }
         }
 
         [TestCase(false, false)]
@@ -100,18 +105,21 @@ namespace SA.Tl.Tests
             player.playableAsset = timeline;
             AddTrack(player, timeline, player.gameObject, leftKey, scrub, explicitLocal);
             AddTrack(player, timeline, Actor("Right", -5), rightKey, scrub);
-            Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(2));
-            Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(2));
-            EditorUtility.SetDirty(timeline);
-            AssetDatabase.SaveAssetIfDirty(timeline);
-            var scenePath = folder + "/Actors.unity";
-            Assert.That(EditorSceneManager.SaveScene(scene, scenePath), Is.True);
-            if (!single)
-                EditorSceneManager.CloseScene(scene, true);
-            scene = EditorSceneManager.OpenScene(scenePath, single ? OpenSceneMode.Single : OpenSceneMode.Additive);
-            var roots = scene.GetRootGameObjects();
-            var left = roots.Single(item => item.name == "Left");
-            var right = roots.Single(item => item.name == "Right");
+            var actorsPath = folder + "/Actors.prefab";
+            ImportInPreview(() =>
+            {
+                Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(2));
+                Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(2));
+                EditorUtility.SetDirty(timeline);
+                AssetDatabase.SaveAssetIfDirty(timeline);
+                Assert.That(PrefabUtility.SaveAsPrefabAsset(actors, actorsPath), Is.Not.Null);
+            });
+            AssetDatabase.ImportAsset(actorsPath, ImportAssetOptions.ForceUpdate);
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(actorsPath);
+            Assert.That(prefab, Is.Not.Null);
+            actors = Object.Instantiate(prefab);
+            var left = actors.transform.Find("Left").gameObject;
+            var right = actors.transform.Find("Right").gameObject;
             var host = left.GetComponent<TlDirector>();
             Assert.That(left.GetComponents<TlBinding>().Length, Is.EqualTo(1));
             Assert.That(right.GetComponents<TlBinding>().Length, Is.EqualTo(1));
@@ -164,13 +172,16 @@ namespace SA.Tl.Tests
             host.Bind(otherReceiver);
             player.playableAsset = timeline;
             AddTrack(player, timeline, left, key, false, true);
-            Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(1));
-            using (var serialized = new SerializedObject(host))
+            ImportInPreview(() =>
             {
-                var bindings = serialized.FindProperty("bindings");
-                Assert.That(bindings.arraySize, Is.EqualTo(1));
-                Assert.That(bindings.GetArrayElementAtIndex(0).objectReferenceValue, Is.EqualTo(otherReceiver));
-            }
+                Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(1));
+                using (var serialized = new SerializedObject(host))
+                {
+                    var bindings = serialized.FindProperty("bindings");
+                    Assert.That(bindings.arraySize, Is.EqualTo(1));
+                    Assert.That(bindings.GetArrayElementAtIndex(0).objectReferenceValue, Is.EqualTo(otherReceiver));
+                }
+            });
         }
 
         [TestCase(false)]
@@ -236,9 +247,10 @@ namespace SA.Tl.Tests
             Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
         }
 
-        static GameObject Actor(string label, float home)
+        GameObject Actor(string label, float home)
         {
             var actor = new GameObject(label, typeof(Animator));
+            actor.transform.SetParent(actors.transform, false);
             var bone = new GameObject("Joint").transform;
             bone.SetParent(actor.transform, false);
             bone.localPosition = Vector3.right * home;
