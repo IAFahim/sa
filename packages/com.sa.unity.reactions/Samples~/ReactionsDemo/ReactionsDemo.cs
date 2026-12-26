@@ -164,7 +164,11 @@ public class ReactionsDemo : MonoBehaviour
                     manager.SetComponentData(stepEntity, previousStep);
             }
             if (changedTime)
-                owner.GetExistingSystemManaged<FixedStepSimulationSystemGroup>().Timestep = previousTime;
+            {
+                var group = owner.GetExistingSystemManaged<FixedStepSimulationSystemGroup>();
+                if (group != null)
+                    group.Timestep = previousTime;
+            }
             foreach (var handle in disabled)
                 if (owner.Unmanaged.IsSystemValid(handle))
                     owner.Unmanaged.ResolveSystemStateRef(handle).Enabled = true;
