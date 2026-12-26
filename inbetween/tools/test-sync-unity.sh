@@ -15,6 +15,8 @@ for layer in Soma Contract Engine Generators; do
     mkdir -p "$work/$project"
     cp "$project"/*.cs "$project"/*.csproj "$work/$project/"
 done
+mkdir -p "$work/unity/com.sa.inbetween"
+cp -R unity/com.sa.inbetween/Runtime unity/com.sa.inbetween/Runtime.meta "$work/unity/com.sa.inbetween/"
 cd "$work"
 tools/sync-unity.sh
 output=unity/com.sa.inbetween/Runtime/Portable
@@ -22,7 +24,7 @@ expect_drift() {
     if tools/sync-unity.sh --check >log 2>&1; then
         exit 1
     fi
-    grep -Fx "$1" log
+    tr -d '\r' <log | grep -Fx "$1"
     tools/sync-unity.sh
     tools/sync-unity.sh --check
 }
@@ -37,11 +39,32 @@ expect_drift "changed: Contract/Wire.cs"
 diff -r --exclude='*.meta' --exclude=Wire.cs "$output" "../../../unity/com.sa.inbetween/Runtime/Portable"
 cmp src/SA.Inbetween.Contract/Wire.cs "$output/Contract/Wire.cs"
 
+native_root="$("${SA_VERIFY_PYTHON:-python3}" -c 'from pathlib import Path; print(Path.cwd().as_posix(), end="")')"
+expect_metadata_failure() {
+    if tools/sync-unity.sh "$@" >log 2>&1; then
+        exit 1
+    fi
+    tr '\\' '/' <log | tr -d '\r' | grep -Fx "Missing Unity metadata: $native_root/$missing"
+}
+for missing in "$output/Engine/Kernels.cs.meta" "$output/Soma.meta"; do
+    mv "$missing" saved
+    expect_metadata_failure --check
+    expect_metadata_failure
+    mv saved "$missing"
+done
+touch src/SA.Inbetween.Engine/ReviewProbe.cs
+missing="$output/Engine/ReviewProbe.cs.meta"
+expect_metadata_failure
+expect_metadata_failure --check
+rm src/SA.Inbetween.Engine/ReviewProbe.cs "$output/Engine/ReviewProbe.cs"
+tools/sync-unity.sh --check
+
 plugins=unity/com.sa.inbetween/Plugins
 mkdir -p "$plugins"
 touch "$plugins/SA.Inbetween.Engine.dll" "$plugins/SHA256SUMS.meta"
 if tools/sync-unity.sh --check >log 2>&1; then
     exit 1
 fi
-grep -Fx "Remove legacy portable plugin: $PWD/$plugins/SA.Inbetween.Engine.dll" log
-grep -Fx "Orphan Unity metadata: $PWD/$plugins/SHA256SUMS.meta" log
+tr '\\' '/' <log | tr -d '\r' >normalized
+grep -Fx "Remove legacy portable plugin: $native_root/$plugins/SA.Inbetween.Engine.dll" normalized
+grep -Fx "Orphan Unity metadata: $native_root/$plugins/SHA256SUMS.meta" normalized

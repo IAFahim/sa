@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parent / "eng"))
-from unity_assets import check_assets
+from unity_assets import check_assets, mirror_files
 
 PACKAGE = ROOT / "unity/com.sa.inbetween"
 OUTPUT = PACKAGE / "Runtime/Portable"
@@ -38,26 +38,27 @@ def generate():
 
 
 def sync(check):
-    check_assets(ROOT / "unity")
     expected = dict(generate())
-    actual = {p.relative_to(OUTPUT) for p in OUTPUT.rglob("*") if p.is_file() and p.suffix != ".meta"}
+    check_assets(ROOT / "unity", generated={OUTPUT / path for path in expected}, require_meta=False)
+    actual = {p.relative_to(OUTPUT) for p in mirror_files(OUTPUT) if p.suffix != ".meta"}
     errors = []
     for path, content in expected.items():
         target = OUTPUT / path
         if path in actual and target.read_bytes() == content.encode():
             continue
         if check:
-            errors.append(f"{'changed' if path in actual else 'missing'}: {path}")
+            errors.append(f"{'changed' if path in actual else 'missing'}: {path.as_posix()}")
         else:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content.encode())
     for path in sorted(actual - expected.keys()):
         if check or path.suffix not in (".cs", ".asmdef", ".rsp"):
-            errors.append(f"extra: {path}")
+            errors.append(f"extra: {path.as_posix()}")
         else:
             (OUTPUT / path).unlink()
     if errors:
         raise SystemExit("\n".join(errors))
+    check_assets(ROOT / "unity")
     print(f"SA Inbetween: {len(expected)} portable files match")
 
 

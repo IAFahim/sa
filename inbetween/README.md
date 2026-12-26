@@ -92,6 +92,7 @@ Known deviations (documented, not bugs):
 
 Work from `inbetween/`. Edit the portable code in `src/`. Run `tools/sync-unity.sh` (Bash and Python 3)
 to refresh the checked-in Unity sources under `unity/com.sa.inbetween/Runtime/Portable`.
+If sync reports missing metadata after adding files, import the local package in Unity, commit the generated file and folder metadata with the sources, and rerun the check.
 The sync copies Soma, Contract, Engine and Generators verbatim, derives assembly references and
 friend access from their projects, and enables C# 10 and nullable checking per assembly.
 Unity compiles these sources directly. Before updating local packages, follow the [upgrade steps](../README.md#upgrading-local-unity-packages) to check for old ignored plugins. The .NET CLI, ONNX host and benchmark tools stay outside Unity.

@@ -69,6 +69,13 @@ class ValidatePackageTests(unittest.TestCase):
         self.write(".editorconfig", "root = true\n")
         self.assertEqual(self.errors(), [])
 
+    def test_generated_projects_need_no_meta_but_generated_sources_do(self):
+        self.write("SA.gen.csproj", "")
+        self.write("SA.Analyzers.gen.props", "")
+        self.assertEqual(self.errors(), [])
+        self.write("Runtime/SA.gen.cs", "")
+        self.assertFlags("SA.gen.cs: no .meta")
+
     def test_an_orphan_meta_is_flagged(self):
         os.remove(self.path("plan.md"))
         self.assertFlags("plan.md.meta: meta file has no asset")

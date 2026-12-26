@@ -54,7 +54,7 @@ Verified portable DLL SHA256:
 
 The checkpoint used the `lib/netstandard2.1/SA.Motion.dll` payload from the locally packed NuGet. Its importer required an explicit reference.
 
-Historical commands (the packaging script has since been retired)
+Historical commands for the DLL checkpoint. The current `eng/pack_bridge.py` packs NuGet libraries and synchronizes Unity source packages.
 
 ```bash
 TMPDIR="$PWD/artifacts/tmp" NUGET_PACKAGES="$PWD/artifacts/nuget" DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER=1 dotnet restore tests/SA.Motion.Tests/SA.Motion.Tests.csproj --force --locked-mode

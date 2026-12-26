@@ -5,7 +5,7 @@ import uuid
 from pathlib import Path
 from xml.etree import ElementTree
 
-from unity_assets import check_assets
+from unity_assets import check_assets, mirror_files
 
 root = Path(__file__).resolve().parents[1]
 bridge = Path("packages/com.sa.motion.unity")
@@ -102,7 +102,7 @@ def sync(check):
         files, identities[name] = mirror(name, package)
         expected.update(files)
         directory = package / "Runtime" / name
-        owned.update(path.relative_to(root) for path in (root / directory).rglob("*") if path.is_file())
+        owned.update(path.relative_to(root) for path in mirror_files(root / directory))
     for package in (bridge, reactions):
         manifest = {name: sha for name, sha in identities.items() if assemblies[name] == package}
         expected[package / "artifact.json"] = (json.dumps(dict(format="source", assemblies=manifest), indent=2) + "\n").encode()
@@ -111,7 +111,7 @@ def sync(check):
     golden = {key: golden[key] for key in ("Version", "Scalar", "Position", "Rotation", "Scale")}
     golden["Sha256"] = identities["SA.Motion"]
     expected[fixture] = (json.dumps(golden, indent=2) + "\n").encode()
-    check_assets(root / "packages", assemblies, {root / path for path in expected})
+    check_assets(root / "packages", assemblies, {root / path for path in expected}, require_meta=False)
     check_assets(root / "inbetween/unity", assemblies)
     problems = []
     for path, data in sorted(expected.items()):
@@ -130,6 +130,7 @@ def sync(check):
             (root / path).unlink()
     if problems:
         raise SystemExit("Unity source drift. Run tools/sync-unity.sh\n" + "\n".join(problems))
+    check_assets(root / "packages", assemblies)
     print(f"Unity source: {len(assemblies)} assemblies, {sum(p.suffix == '.cs' for p in expected) - 1} mirrored files")
 
 

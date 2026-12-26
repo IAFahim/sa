@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-exec python3 tools/unity_source.py "$@"
+exec "${SA_VERIFY_PYTHON:-python3}" tools/unity_source.py "$@"

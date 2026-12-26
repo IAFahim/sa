@@ -25,9 +25,8 @@ class UnitySourceTests(unittest.TestCase):
             script.parent.mkdir()
             shutil.copyfile(root / "eng/sync_unity.py", script)
             shutil.copyfile(root / "eng/unity_assets.py", work / "eng/unity_assets.py")
-            fixture = bridge / "Tests/Resources/SA.Motion/PackageSmoke.json"
-            (work / fixture).parent.mkdir(parents=True)
-            shutil.copyfile(root / fixture, work / fixture)
+            for package in packages:
+                shutil.copytree(root / package, work / package)
 
             def run(*args):
                 return subprocess.run([sys.executable, str(script), *args], cwd=work, capture_output=True, text=True)
@@ -80,6 +79,11 @@ class UnitySourceTests(unittest.TestCase):
             plugin.write_bytes(b"legacy")
             self.assertIn("Remove legacy portable plugin", run("--check").stderr)
             plugin.unlink()
+            for name in ("Motion.gen.csproj", "Motion.Analyzers.gen.props", ".generated.cs", "scratch~"):
+                (target / name).touch()
+            self.assertEqual(0, run("--check").returncode)
+            self.assertEqual(0, run().returncode)
+            self.assertTrue((target / "Motion.gen.csproj").exists())
             for package in ("packages/com.sa.unity", "inbetween/unity/com.sa.inbetween"):
                 directory = work / package
                 for ignored in ("Samples~", "Library/PackageCache", ".cache"):
@@ -88,11 +92,18 @@ class UnitySourceTests(unittest.TestCase):
                     (directory / ignored / "SA.Motion.dll").touch()
                 self.assertEqual(0, run("--check").returncode)
                 orphan = directory / "Plugins.meta"
-                orphan.touch()
+                shutil.copyfile(root / bridge / "Runtime/Plugins.meta", orphan)
                 self.assertIn(f"Orphan Unity metadata: {orphan}", run("--check").stderr)
                 plugins = directory / "Plugins"
                 plugins.mkdir()
                 self.assertEqual(0, run("--check").returncode)
+                orphan.unlink()
+                self.assertIn(f"Missing Unity metadata: {orphan}", run("--check").stderr)
+                shutil.copyfile(root / bridge / "Runtime/Plugins.meta", orphan)
+                new_source = plugins / "ReviewProbe.gen.cs"
+                new_source.touch()
+                self.assertIn(f"Missing Unity metadata: {new_source}.meta", run("--check").stderr)
+                new_source.unlink()
                 stale = plugins / "SA.Inbetween.Engine.dll"
                 stale.touch()
                 self.assertIn(f"Remove legacy portable plugin: {stale}", run("--check").stderr)
@@ -112,6 +123,30 @@ class UnitySourceTests(unittest.TestCase):
             self.assertEqual(guid, meta.read_bytes())
             self.assertFalse(extra.exists())
             self.assertEqual(0, run("--check").returncode)
+
+    def test_installed_assets_need_metadata_in_every_package(self):
+        root = Path(__file__).resolve().parents[1]
+        sys.path.insert(0, str(root / "eng"))
+        from unity_assets import check_assets
+        sys.path.pop(0)
+        packages = [p for base in ("packages", "inbetween/unity") for p in (root / base).glob("com.sa.*") if p.is_dir()]
+        self.assertEqual(10, len(packages))
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            for package in packages:
+                with self.subTest(package=package.name):
+                    target = directory / package.name
+                    shutil.copytree(package, target)
+                    check_assets(directory)
+                    folder = target / "Runtime" if (target / "Runtime").is_dir() else target / "Editor"
+                    for asset in (folder, next(folder.rglob("*.cs"))):
+                        meta = asset.with_name(asset.name + ".meta")
+                        meta.unlink()
+                        with self.assertRaises(SystemExit) as failure:
+                            check_assets(directory)
+                        self.assertIn(f"Missing Unity metadata: {meta}", str(failure.exception))
+                        shutil.copyfile(package / meta.relative_to(target), meta)
+                    shutil.rmtree(target)
 
 
 if __name__ == "__main__":

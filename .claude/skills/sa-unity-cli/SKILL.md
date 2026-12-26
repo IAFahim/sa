@@ -29,7 +29,7 @@ SA_PROJECT=/absolute/path/to/project eng/unity.sh test SA.Motion.Unity.Tests
 SA_PROJECT=/absolute/path/to/project eng/unity.sh eval /tmp/sa-state.cs
 ```
 
-Start only after confirming there is no Editor already running for that project. `SA_UNITY_WINDOW=1` requests a visible window. On another machine, set `SA_UNITY_EDITOR` to its installed Editor executable if the starter's default path is wrong. `SA_PROJECT` defaults to `/home/i/ruk2`, so always pass it when targeting a different project. These variables choose tooling targets; they must not become hidden runtime feature switches.
+Start only after confirming there is no Editor already running for that project. `SA_UNITY_WINDOW=1` requests a visible window. To launch, set `SA_UNITY_EDITOR` to the absolute path of the installed Editor executable. `SA_PROJECT` defaults to `/home/i/ruk2`, so always pass it when targeting a different project. These variables choose tooling targets; they must not become hidden runtime feature switches.
 
 The wrapper locks the shared Editor and is the required path for compiling, running tests and executing C#. Do not use `unity test`, a second batch Editor or a separate eval path to bypass that lock. Read `eng/unity-test-assemblies.txt` for the assemblies relevant to other packages. Pure `src/` changes use `eng/dotnet_test.sh` and need no Editor.
 

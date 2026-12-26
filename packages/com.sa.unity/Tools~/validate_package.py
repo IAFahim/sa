@@ -49,6 +49,8 @@ def check_meta_pairs(root, errors):
             continue
         for name in dirs + files:
             path = os.path.join(folder, name)
+            if name in files and name.casefold().endswith((".gen.csproj", ".gen.props", ".gen.targets")):
+                continue
             if name.endswith(".meta"):
                 if not os.path.exists(path[:-5]):
                     errors.append(f"{path}: meta file has no asset")
