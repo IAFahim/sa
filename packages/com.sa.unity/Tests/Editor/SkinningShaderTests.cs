@@ -179,7 +179,8 @@ namespace SA.Tests
         [Test]
         public void SkinnedLitIsAsBrightAsUrpLitUnderTheProjectExposure()
         {
-            TestRigs.RequireGpu();
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                Assert.Ignore("no graphics device (-nographics): cameras do not render");
             if (GraphicsSettings.currentRenderPipeline == null)
                 Assert.Ignore("no render pipeline asset in this project");
             const int layer = 31;
