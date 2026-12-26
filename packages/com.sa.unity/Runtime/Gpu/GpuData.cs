@@ -165,6 +165,9 @@ namespace SA
         static GpuSkinResources current;
 
         internal static bool Active => current != null;
+#if UNITY_EDITOR
+        internal static event Action LastWorldReleased;
+#endif
         readonly List<Range> matrices = new List<Range>();
         readonly List<Range> influences = new List<Range>();
         readonly CommandBuffer commands = new CommandBuffer { name = "SA skin buffer resize" };
@@ -206,6 +209,9 @@ namespace SA
             if (matrices.Count == 0)
             {
                 current = null;
+#if UNITY_EDITOR
+                LastWorldReleased?.Invoke();
+#endif
                 Dispose();
             }
         }

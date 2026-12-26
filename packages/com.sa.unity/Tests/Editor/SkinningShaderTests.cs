@@ -57,6 +57,49 @@ namespace SA.Tests
             AssertInfluences(grown, start, boundary);
         }
 
+        [Test]
+        public void LastWorldRestoresUnskinnedLightingBeforeTheNextEditorUpdate()
+        {
+            TestRigs.RequireGpu();
+            using var rig = TestRigs.Build();
+            using var liveSkin = LargeSkin(1, 20);
+            using var streamedSkin = LargeSkin(2, 32);
+            GraphicsBuffer matrices;
+            GraphicsBuffer influences;
+            using (var live = new World("SA.Shader.Live"))
+            {
+                var entity = AddSkin(live, rig, liveSkin);
+                var system = live.GetOrCreateSystemManaged<SkinningSystem>();
+                system.Update();
+                var binding = live.EntityManager.GetComponentData<SkinBinding>(entity);
+                var original = system.SharedInfluenceBuffer;
+                using (var streaming = new World("SA.Shader.Streaming"))
+                {
+                    AddSkin(streaming, rig, streamedSkin);
+                    streaming.GetOrCreateSystemManaged<SkinningSystem>().Update();
+                    matrices = system.SkinMatrixBuffer;
+                    influences = system.SharedInfluenceBuffer;
+                    Assert.AreNotSame(original, influences);
+                }
+                Assert.IsFalse(original.IsValid());
+                Assert.AreSame(matrices, system.SkinMatrixBuffer);
+                Assert.AreSame(influences, system.SharedInfluenceBuffer);
+                AssertInfluences(influences, (int)binding.InfluenceBase, 16);
+                var palette = new float4x4[1];
+                matrices.GetData(palette, 0, (int)binding.MatrixBase, 1);
+                system.Update();
+                Assert.AreEqual(binding, live.EntityManager.GetComponentData<SkinBinding>(entity));
+                var after = new float4x4[1];
+                matrices.GetData(after, 0, (int)binding.MatrixBase, 1);
+                Assert.AreEqual(palette[0], after[0]);
+            }
+            Assert.IsFalse(matrices.IsValid());
+            Assert.IsFalse(influences.IsValid());
+            SkinnedLitIsAsBrightAsUrpLitUnderTheProjectExposure();
+            SkinningSystemInitializesTheSentinelBeforeAnySkinIsLoaded();
+            SkinnedLitIsAsBrightAsUrpLitUnderTheProjectExposure();
+        }
+
         static BlobAssetReference<SkinBlob> LargeSkin(uint id, int count)
         {
             using var builder = new BlobBuilder(Allocator.Temp);
