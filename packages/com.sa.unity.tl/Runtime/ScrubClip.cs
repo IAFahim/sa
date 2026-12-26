@@ -98,6 +98,8 @@ namespace SA.Tl
         public global::SA.Wrap SavedWrap;
         public float SavedSpeed;
         public float SavedWeight;
+        public float SavedFade;
+        public float SavedFadeRate;
         public bool HadPriorState;
         public uint AppliedScrubs;
         public byte AppliedScrubLayer;

@@ -8,10 +8,12 @@ using Unity.Transforms;
 using UnityEditor;
 using UnityEngine;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SA.Reactions.Tests")]
+
 namespace SA.Reactions
 {
     [UpdateInGroup(typeof(PresentationSystemGroup))]
-    public partial struct LegIKWatchSystem : ISystem
+    public partial struct LegIKWatchSystem : ISystem, ISystemStartStop
     {
         public const string ContactsKey = "SA.LegIK.Contacts";
         const float Gap = 0.5f;
@@ -29,20 +31,40 @@ namespace SA.Reactions
             public float Since;
             public float Seen;
             public Told Told;
+            public uint Update;
         }
 
         NativeHashMap<Entity, Watch> watches;
+        NativeList<Entity> tracked;
+        uint update;
+
+        internal int WatchCount => watches.Count;
 
         public void OnCreate(ref SystemState state)
         {
             watches = new NativeHashMap<Entity, Watch>(16, Allocator.Persistent);
-            state.RequireForUpdate<LegIK>();
+            tracked = new NativeList<Entity>(16, Allocator.Persistent);
+            state.RequireForUpdate(SystemAPI.QueryBuilder().WithAll<LegIK, LegIKFoot>().Build());
         }
 
-        public void OnDestroy(ref SystemState state) => watches.Dispose();
+        public void OnStartRunning(ref SystemState state) { }
+
+        public void OnStopRunning(ref SystemState state)
+        {
+            watches.Clear();
+            tracked.Clear();
+        }
+
+        public void OnDestroy(ref SystemState state)
+        {
+            watches.Dispose();
+            tracked.Dispose();
+        }
 
         public void OnUpdate(ref SystemState state)
         {
+            update++;
+            var seen = 0;
             var manager = state.EntityManager;
             var now = (float)SystemAPI.Time.ElapsedTime;
             var contacts = EditorPrefs.GetBool(ContactsKey, true);
@@ -57,9 +79,15 @@ namespace SA.Reactions
                     if (contacts)
                         Mark((Vector3)Conversions.ToUnity(feet[i].State.Anchor));
                 }
-                watches.TryGetValue(entity, out var watch);
-                if (now - watch.Seen > Gap)
+                seen++;
+                if (!watches.TryGetValue(entity, out var watch))
+                {
+                    tracked.Add(entity);
                     watch.Since = now;
+                }
+                else if (now - watch.Seen > Gap || now < watch.Seen)
+                    watch = new Watch { Since = now };
+                watch.Update = update;
                 watch.Seen = now;
                 if (planted)
                 {
@@ -78,6 +106,16 @@ namespace SA.Reactions
                     }
                 }
                 watches[entity] = watch;
+            }
+            if (seen == tracked.Length)
+                return;
+            for (var i = tracked.Length - 1; i >= 0; i--)
+            {
+                var entity = tracked[i];
+                if (watches[entity].Update == update)
+                    continue;
+                watches.Remove(entity);
+                tracked.RemoveAtSwapBack(i);
             }
         }
 

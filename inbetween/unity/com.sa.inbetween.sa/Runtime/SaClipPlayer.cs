@@ -3,6 +3,30 @@ using UnityEngine;
 
 namespace SA.Inbetween.Clips
 {
+#if UNITY_EDITOR
+    [global::Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+    static partial class ClipBackgroundPlayback
+    {
+        static int players;
+        static bool previous;
+
+        public static void Acquire()
+        {
+            if (players++ == 0)
+            {
+                previous = Application.runInBackground;
+                Application.runInBackground = true;
+            }
+        }
+
+        public static void Release()
+        {
+            if (--players == 0)
+                Application.runInBackground = previous;
+        }
+    }
+#endif
+
     [DisallowMultipleComponent]
     public sealed class SaClipPlayer : MonoBehaviour
     {
@@ -22,14 +46,19 @@ namespace SA.Inbetween.Clips
 
         public bool IsPlaying => clip.IsValid && world != null && world.IsCreated && SaClipRuntime.IsAttached(world.EntityManager, entity, clip);
 
-        bool previousRunInBackground;
+#if UNITY_EDITOR
+        bool holdsBackground;
+#endif
 
         void OnEnable()
         {
             wanted = PlayOnStart;
-            previousRunInBackground = Application.runInBackground;
 #if UNITY_EDITOR
-            Application.runInBackground = true;
+            if (!holdsBackground)
+            {
+                ClipBackgroundPlayback.Acquire();
+                holdsBackground = true;
+            }
 #endif
         }
 
@@ -37,7 +66,11 @@ namespace SA.Inbetween.Clips
         {
             Stop();
 #if UNITY_EDITOR
-            Application.runInBackground = previousRunInBackground;
+            if (holdsBackground)
+            {
+                holdsBackground = false;
+                ClipBackgroundPlayback.Release();
+            }
 #endif
         }
 

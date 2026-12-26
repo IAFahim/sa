@@ -34,6 +34,7 @@ public class ReactionsDemo : MonoBehaviour
     public Transform Floor;
 
     World owner;
+    ulong placementWorld;
     Entity floor;
     Entity stepEntity;
     bool createdStep;
@@ -62,16 +63,31 @@ public class ReactionsDemo : MonoBehaviour
 
     public string[] DisabledSystems = { "ShowcaseSystem", "HeadLookSystem" };
 
-    void Start()
+    void OnEnable() => BindWorld();
+
+    bool BindWorld()
     {
-        owner = World.DefaultGameObjectInjectionWorld;
+        var active = World.DefaultGameObjectInjectionWorld;
+        if (owner != null && owner == active && owner.IsCreated)
+            return true;
+        Release();
+        if (active == null || !active.IsCreated)
+            return false;
+        var group = active.GetExistingSystemManaged<FixedStepSimulationSystemGroup>();
+        if (group == null)
+            return false;
+        if (placementWorld != active.Unmanaged.SequenceNumber)
+        {
+            placed.Clear();
+            placementWorld = active.Unmanaged.SequenceNumber;
+        }
+        owner = active;
         previousRate = Application.targetFrameRate;
         previousSync = QualitySettings.vSyncCount;
         Application.targetFrameRate = 60;
         QualitySettings.vSyncCount = 0;
         manager = owner.EntityManager;
         DisableSystems(owner);
-        var group = owner.GetExistingSystemManaged<FixedStepSimulationSystemGroup>();
         previousTime = group.Timestep;
         changedTime = HighRatePhysics;
         if (changedTime)
@@ -102,6 +118,7 @@ public class ReactionsDemo : MonoBehaviour
         inertials = manager.CreateEntityQuery(ComponentType.ReadWrite<TransitionIntent>(), ComponentType.ReadOnly<Rig>(), ComponentType.Exclude<Ragdoll>());
         if (WriteTelemetry && (Application.isEditor || RecordInPlayer))
             telemetry = new StringBuilder("time,mode,strength,pelvis_y,head_y,head_x,head_z,event,decision,feet,margin,distL,distR,jump,blend\n");
+        return true;
     }
 
     static void StopPlaying()
@@ -127,7 +144,9 @@ public class ReactionsDemo : MonoBehaviour
             }
     }
 
-    void OnDestroy()
+    void OnDisable() => Release();
+
+    void Release()
     {
         if (owner == null)
             return;
@@ -137,7 +156,7 @@ public class ReactionsDemo : MonoBehaviour
         {
             if (manager.Exists(floor))
                 manager.DestroyEntity(floor);
-            if (manager.Exists(stepEntity))
+            if (manager.Exists(stepEntity) && manager.HasComponent<PhysicsStep>(stepEntity))
             {
                 if (createdStep)
                     manager.DestroyEntity(stepEntity);
@@ -145,24 +164,41 @@ public class ReactionsDemo : MonoBehaviour
                     manager.SetComponentData(stepEntity, previousStep);
             }
             if (changedTime)
-                owner.GetExistingSystemManaged<FixedStepSimulationSystemGroup>().Timestep = previousTime;
+            {
+                var group = owner.GetExistingSystemManaged<FixedStepSimulationSystemGroup>();
+                if (group != null)
+                    group.Timestep = previousTime;
+            }
             foreach (var handle in disabled)
                 if (owner.Unmanaged.IsSystemValid(handle))
                     owner.Unmanaged.ResolveSystemStateRef(handle).Enabled = true;
             ragdolls.Dispose();
             inertials.Dispose();
         }
+        disabled.Clear();
+        owner = null;
+        manager = default;
+        ragdolls = default;
+        inertials = default;
+        floor = Entity.Null;
+        stepEntity = Entity.Null;
+        createdStep = false;
+        changedTime = false;
+        ready = false;
+        lastBones = null;
+        jumpMax = 0f;
         if (telemetry != null)
         {
             var folder = Application.isEditor ? "Temp/sa" : Path.Combine(Application.persistentDataPath, "sa");
             Directory.CreateDirectory(folder);
             File.WriteAllText(Path.Combine(folder, "demo_telemetry.csv"), telemetry.ToString());
+            telemetry = null;
         }
     }
 
     void Update()
     {
-        if (World.DefaultGameObjectInjectionWorld == null || !World.DefaultGameObjectInjectionWorld.IsCreated || World.DefaultGameObjectInjectionWorld.EntityManager != manager)
+        if (!BindWorld())
             return;
         clock += Time.deltaTime;
         if (StopAfterSeconds > 0f && clock >= StopAfterSeconds)
@@ -288,6 +324,8 @@ public class ReactionsDemo : MonoBehaviour
 
     public void Hit(Role role, float3 direction, float impulse, string label)
     {
+        if (owner == null || !owner.IsCreated || owner != World.DefaultGameObjectInjectionWorld)
+            return;
         using var rigs = ragdolls.ToEntityArray(Allocator.Temp);
         foreach (var rig in rigs)
         {
