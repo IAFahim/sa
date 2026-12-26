@@ -1,0 +1,11 @@
+{
+    "name": "com.sa.unity.animator",
+    "displayName": "SA Animator Timeline",
+    "version": "0.1.0",
+    "unity": "7000.0",
+    "description": "Open a scene Animator on a bound Unity Timeline Animation Track.",
+    "license": "MIT",
+    "dependencies": {
+        "com.unity.timeline": "7.0.0"
+    }
+}

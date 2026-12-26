@@ -1,0 +1,5 @@
+{
+    "name": "SA.AnimatorTimeline.Editor",
+    "references": ["Unity.Timeline", "Unity.Timeline.Editor"],
+    "includePlatforms": ["Editor"]
+}

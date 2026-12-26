@@ -23,7 +23,7 @@ dotnet run --project tools/SA.Soma.Bake -- families/humanoid-v1.safamily walk.sa
 
 ## Unity packages
 
-The first six directories are under `packages/`. The last four are under `inbetween/unity/`. Each directory matches its package ID.
+The first seven directories are under `packages/`. The last four are under `inbetween/unity/`. Each directory matches its package ID.
 
 | Package | Role |
 | --- | --- |
@@ -33,6 +33,7 @@ The first six directories are under `packages/`. The last four are under `inbetw
 | `com.sa.unity.reactions` | Ragdolls and hits, plus portable humanoid mapping, balance, controller contracts and arm assistance |
 | `com.sa.unity.tl` | SA clip playback on Tl (`com.tl.unity`) |
 | `com.sa.unity.layers` | Layered locomotion, motion matching and warping |
+| [`com.sa.unity.animator`](../packages/com.sa.unity.animator/README.md) | Editor setup for a scene Animator using Unity Timeline alone |
 | `com.sa.inbetween` | Standalone Unity adapters and portable Contract, Engine, Generators and Soma assemblies |
 | `com.sa.inbetween.sa` | Import and play baked `.saclip` files with SA Animation |
 | `com.sa.inbetween.sa.timeline` | Author and bake generated sequences in Unity Timeline |
