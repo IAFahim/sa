@@ -32,6 +32,36 @@ Bone overrides, masks, sample rate and engine selection live under **Advanced**.
 
 Why the conversion: a `SkinnedMeshRenderer` is always baked by someone else's deformation pipeline. A `MeshRenderer` goes through the standard Entities Graphics baker and SA owns the skinning.
 
+Export rig settings for another host
+------------------------------------
+
+Select the GameObject with **Rig Authoring** in Edit Mode. Choose **Tools/SA/Export Rig JSON...**
+and pick a file. With Studio Authoring installed, **SA rig and animation settings** writes
+`rig.json` for the same selection. Both actions read current Inspector values. To keep clip
+keys stable across model renames, give clips explicit names in **Resolved animations**.
+When two source clips share a name, give each a distinct key before exporting.
+
+[ThreeBoneRig.json](Tests/Editor/ThreeBoneRig.json) shows version 1. The rig name identifies
+the binding. The first `rigClipCount` entries of `clips` are the rig's resolved slots in bake
+order. Additional entries supply explicit Shared Family clips. Bind autoplay, motion rows,
+database entries and reactions by `key`. Each clip records seconds, loop, effective in-place,
+mirror and foot IK flags. Sample rate is the starting bake rate. Zero on the rig requests
+adaptive sampling. Bones use root-relative names in SA order and `.` denotes the root.
+Masks keep humanoid body flags in AvatarMaskBodyPart order and named transform selections.
+
+`controls` follows component order on the selected object. It keeps authored list order,
+Inspector field names, numeric enum values and XY or XYZ arrays. Motion Wrap values 0, 1
+and 2 mean loop, clamp and ping-pong. Installed Layers, Shape, Reactions and IK components
+contribute their settings, including database clip rows, shape requests, ragdoll gains and
+foot overrides. Put the shared family and shape controls on the rig for this export.
+Supply external IK targets and shape sources by their `target:` and `text:` keys.
+
+Keep models, controllers and animation data separate. Bind the keys to compatible native
+`.saclip` files and provide the family and reference pose as usual. The
+[portable example](../../tests/SA.Animation.Tests/RigManifestTests.cs) applies playback
+speed, time scale and clamp mode, then samples a three-bone clip with SA.Animation.Content.
+Gameplay, rendering, physical bodies and timeline events come from the host.
+
 Shared-family rigs
 ------------------
 

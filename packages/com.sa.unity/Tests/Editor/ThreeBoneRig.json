@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "rig": "Beacon",
+  "engine": "Cpu",
+  "timeScale": 4.0,
+  "inertialize": true,
+  "footIK": false,
+  "inPlace": false,
+  "sampleRate": 24.0,
+  "discoverClips": false,
+  "motionBone": "Hips",
+  "extraBones": [],
+  "bones": ["Hips", "Hips/Tip"],
+  "masks": [],
+  "autoplay": "Rise",
+  "rigClipCount": 1,
+  "clips": [
+    {
+      "key": "Rise",
+      "seconds": 1.0,
+      "loop": false,
+      "sampleRate": 24.0,
+      "inPlace": true,
+      "mirror": false,
+      "useFootIK": true,
+      "applyFootIK": false
+    }
+  ],
+  "controls": [
+    {
+      "type": "SA.SingleMotionAuthoring",
+      "enabled": true,
+      "settings": {
+        "Clip": "Rise",
+        "StartEnabled": true,
+        "Wrap": 1,
+        "TimeDriven": false,
+        "Playback": {
+          "Priority": 3,
+          "Speed": 0.5,
+          "TransitionSeconds": 0.25,
+          "MatchRate": false,
+          "MinRate": 0.5,
+          "MaxRate": 2.0
+        }
+      }
+    }
+  ]
+}
