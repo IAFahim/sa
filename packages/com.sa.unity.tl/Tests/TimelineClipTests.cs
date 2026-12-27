@@ -610,6 +610,11 @@ namespace SA.Tl.Tests
                     Assert.That(control.FullBodyActionWeight, Is.Zero);
                     control.PauseMotionMatching = true;
                     control.RequiredTags = 4;
+                    var sample = TimelineMotionControlTrack.SampleOf(control.ToClip(), 0.5f);
+                    var walk = new LayerRequest { Slot = AnimationLayerSlot.Locomotion, Weight = 1f, Active = 1 };
+                    var resolved = LayerArbitration.ResolveWeights(new[] { walk }, false, 0f, sample.FullBodyActionWeight);
+                    Assert.That(resolved.Get(AnimationLayerSlot.Locomotion), Is.EqualTo(1f));
+                    Assert.That(resolved.Get(AnimationLayerSlot.Action), Is.Zero);
                     control.FullBodyActionWeight = 0.75f;
                     var authored = control.ToClip();
                     Assert.That(authored.PauseMotionMatching, Is.True);
