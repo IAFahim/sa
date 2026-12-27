@@ -1,0 +1,7 @@
+# Grounded recovery anchor
+
+Use `GroundedRecoveryAnchor.TryFit` once at the handoff from a settled ragdoll to a selected get-up clip. Supply the world root position, settled world pelvis position and facing direction, and the pelvis position and facing direction in the first clip frame's model space. The host selects the clip and a stable semantic facing direction; this call does not infer prone/supine from an unsteady bone.
+
+The returned rigid transform maps model to world with yaw only (Y up). Its root Y is exactly the supplied support height. The projected pelvis and facing match in XZ within float precision. Movement from the current root to the returned root, including vertical movement, must fit `maxRootMove`; the remaining pelvis Y mismatch must fit `maxPelvisHeightError`. Both bounds are inclusive and measured in the same units as the positions. A degenerate, tiny or nearly vertical heading, invalid input, excessive movement or an unrepresentable fit returns false with identity output. On false, keep the existing pose; do not apply the output.
+
+Snapshot the last rendered bones before changing the actor root. Re-express each hierarchy root bone under the inverse fitted transform to preserve its old world pose. The existing pose transition/inertialization can then blend those bones onto the clip. The anchor alone does not preserve limb poses, drive rigid bodies, sense terrain, choose clips or establish Unity visual continuity.
