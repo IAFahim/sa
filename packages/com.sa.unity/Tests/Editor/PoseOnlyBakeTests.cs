@@ -41,6 +41,31 @@ namespace SA.Tests
         }
     }
 
+    internal struct EffectReference : IComponentData
+    {
+        public Entity Effect;
+        public byte Active;
+    }
+
+    internal sealed class EffectReferenceBaker : Baker<RigAuthoring>
+    {
+        public override void Bake(RigAuthoring authoring)
+        {
+            if (!authoring.name.StartsWith("SaBakedEffect", StringComparison.Ordinal))
+                return;
+            foreach (var target in GetComponentsInChildren<Transform>())
+                if (target.name == "Effect")
+                {
+                    AddComponent(GetEntity(TransformUsageFlags.Dynamic), new EffectReference
+                    {
+                        Effect = GetEntity(target.gameObject, TransformUsageFlags.Dynamic),
+                        Active = target.gameObject.activeSelf ? (byte)1 : (byte)0
+                    });
+                    return;
+                }
+        }
+    }
+
     public class PoseOnlyBakeTests
     {
         const string ProbeKey = "SA.Tests.PoseOnlyBakeTests.Folder";
@@ -815,7 +840,7 @@ namespace SA.Tests
                 CheckEffectMaterial(array.GetMaterial(manager.GetComponentData<MaterialMeshInfo>(member.Value)), material);
                 shapes++;
             }
-            Assert.AreEqual(1, shapes);
+            Assert.AreEqual(3, shapes);
         }
 
         [UnityTest]
@@ -848,8 +873,11 @@ namespace SA.Tests
                 var part = new GameObject("Part").transform;
                 part.SetParent(burning.transform, false);
                 var flame = EffectShape("Flame", part, Vector3.up, plain);
+                EffectShape("Ember", part, Vector3.left, plain);
+                EffectShape("Spark", part, Vector3.right, plain);
                 burning.SetActive(false);
                 Assert.AreEqual(0, SkinnedMeshConversion.Convert(actor), "Burning is a switchable group");
+                Assert.AreEqual(3, burning.GetComponentsInChildren<MeshRenderer>(true).Length);
                 Assert.IsFalse(flame.TryGetComponent<SkinAuthoring>(out _));
                 CheckEffectMaterial(flame.GetComponent<MeshRenderer>().sharedMaterial, plain);
             }
@@ -897,6 +925,146 @@ namespace SA.Tests
                 yield return null;
                 Assert.IsFalse(manager.Exists(group));
                 manager.SetEnabled(BurningOf(manager, actor), false);
+            }
+            GC.KeepAlive(skin);
+            GC.KeepAlive(mesh);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        static Entity CheckGameEffect(EntityManager manager, Entity actor, bool visible, Material material)
+        {
+            var target = manager.GetComponentData<EffectReference>(actor).Effect;
+            Assert.AreNotEqual(Entity.Null, target, "GetEntity(Effect, Dynamic) returned an empty reference");
+            Assert.IsTrue(manager.Exists(target), "The game baker's target was stripped.");
+            Assert.AreEqual(visible, manager.IsEnabled(target));
+            var model = manager.GetComponentData<Parent>(target).Value;
+            Assert.AreNotEqual(actor, model);
+            Assert.AreEqual(actor, manager.GetComponentData<Parent>(model).Value);
+            var frames = new HashSet<Entity>();
+            var draws = 0;
+            var body = 0;
+            foreach (var member in manager.GetBuffer<LinkedEntityGroup>(actor))
+            {
+                var entity = member.Value;
+                if (!manager.HasComponent<MaterialMeshInfo>(entity))
+                    continue;
+                if (manager.HasComponent<Skin>(entity))
+                {
+                    Assert.AreEqual(actor, manager.GetComponentData<Skin>(entity).Rig);
+                    body++;
+                    continue;
+                }
+                Assert.AreEqual(4, DepthBelow(manager, entity, actor, target));
+                var part = manager.GetComponentData<Parent>(entity).Value;
+                frames.Add(part);
+                Assert.AreEqual(target, manager.GetComponentData<Parent>(part).Value);
+                Assert.AreEqual(visible, manager.IsEnabled(part));
+                Assert.AreEqual(visible, manager.IsEnabled(entity));
+                Assert.IsTrue(manager.IsComponentEnabled<MaterialMeshInfo>(entity));
+                var array = manager.GetSharedComponent<RenderMeshArray>(entity);
+                var info = manager.GetComponentData<MaterialMeshInfo>(entity);
+                Assert.IsNotNull(array.GetMesh(info));
+                CheckEffectMaterial(array.GetMaterial(info), material);
+                draws++;
+            }
+            Assert.AreEqual(1, body);
+            Assert.AreEqual(2, frames.Count);
+            Assert.AreEqual(4, draws);
+            return target;
+        }
+
+        [UnityTest]
+        [Timeout(900000)]
+        public IEnumerator GameBakerKeepsAnInactiveEffectWithoutGroupAuthoring() => ReferencedEffect(false);
+
+        [UnityTest]
+        [Timeout(900000)]
+        public IEnumerator GameBakerKeepsAnActiveEffectWithoutGroupAuthoring() => ReferencedEffect(true);
+
+        IEnumerator ReferencedEffect(bool active)
+        {
+            var scene = NewScene();
+            if (SceneManager.GetActiveScene() != scene)
+                Assert.IsTrue(SceneManager.SetActiveScene(scene));
+            CreateFolder();
+            var skin = new Material(Shader.Find("SA/Skinned Lit"));
+            var plain = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            plain.SetColor("_BaseColor", EffectTint);
+            AssetDatabase.CreateAsset(skin, Folder + "/Body.mat");
+            AssetDatabase.CreateAsset(plain, Folder + "/Effect.mat");
+            Mesh mesh = null;
+            AnimationClip clip = null;
+            for (var index = 0; index < 4; index++)
+            {
+                var actor = Character("SaBakedEffect" + index, index == 3 ? SharedBones.PoseOnly : SharedBones.Entities, ref mesh, skin, ref clip, false);
+                if (index < 2)
+                {
+                    UnityEngine.Object.DestroyImmediate(actor.GetComponent<SharedFamilyAuthoring>());
+                    actor.GetComponent<RigAuthoring>().Engine = index == 0 ? Engine.Gpu : Engine.Cpu;
+                }
+                actor.AddComponent<LinkedEntityGroupAuthoring>();
+                var effect = new GameObject("Effect");
+                effect.transform.SetParent(actor.transform.Find("Armature"), false);
+                for (var branch = 0; branch < 2; branch++)
+                {
+                    var part = new GameObject("Part" + branch).transform;
+                    part.SetParent(effect.transform, false);
+                    EffectShape("Fire", part, Vector3.up, plain);
+                    EffectShape("Smoke", part, Vector3.right, plain);
+                }
+                effect.SetActive(active);
+                Assert.IsNull(effect.GetComponent<LinkedEntityGroupAuthoring>());
+                Assert.AreEqual(0, SkinnedMeshConversion.Convert(actor), "Effect meshes need their original renderer after Set Up Character.");
+                foreach (var shape in effect.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    Assert.IsFalse(shape.TryGetComponent<SkinAuthoring>(out _), shape.name);
+                    CheckEffectMaterial(shape.sharedMaterial, plain);
+                }
+            }
+            SaveNestedScene(scene, mesh);
+            Close(scene);
+            SaveClosedHost(NewScene());
+            yield return new EnterPlayMode();
+            Assert.IsTrue(Application.isPlaying);
+            plain = AssetDatabase.LoadAssetAtPath<Material>(Folder + "/Effect.mat");
+            skin = AssetDatabase.LoadAssetAtPath<Material>(Folder + "/Body.mat");
+            mesh = PreloadMesh(out var characters);
+            var world = World.DefaultGameObjectInjectionWorld;
+            var manager = world.EntityManager;
+            var loaded = SceneSystem.LoadSceneAsync(world.Unmanaged, characters.SceneGUID,
+                new SceneSystem.LoadParameters { Flags = SceneLoadFlags.BlockOnImport | SceneLoadFlags.BlockOnStreamIn });
+            var timer = Stopwatch.StartNew();
+            while (!SceneSystem.IsSceneLoaded(world.Unmanaged, loaded))
+            {
+                Assert.Less(timer.Elapsed.TotalSeconds, LoadSeconds, "waiting for the closed effect scene");
+                yield return null;
+            }
+            using var query = manager.CreateEntityQuery(typeof(EffectReference), typeof(Rig));
+            using var actors = query.ToEntityArray(Allocator.Persistent);
+            Assert.AreEqual(4, actors.Length);
+            foreach (var actor in actors)
+            {
+                var expected = manager.GetComponentData<EffectReference>(actor).Active != 0;
+                var original = CheckGameEffect(manager, actor, expected, plain);
+                var clone = manager.Instantiate(actor);
+                var twin = manager.Instantiate(actor);
+                var copy = CheckGameEffect(manager, clone, expected, plain);
+                var other = CheckGameEffect(manager, twin, expected, plain);
+                Assert.AreNotEqual(original, copy);
+                Assert.AreNotEqual(original, other);
+                Assert.AreNotEqual(copy, other);
+                manager.SetEnabled(copy, !expected);
+                yield return null;
+                Assert.AreEqual(!expected, manager.IsEnabled(copy));
+                CheckGameEffect(manager, actor, expected, plain);
+                CheckGameEffect(manager, twin, expected, plain);
+                manager.SetEnabled(copy, expected);
+                manager.DestroyEntity(clone);
+                manager.DestroyEntity(twin);
+                yield return null;
+                Assert.IsFalse(manager.Exists(copy));
+                Assert.IsFalse(manager.Exists(other));
+                CheckGameEffect(manager, actor, expected, plain);
             }
             GC.KeepAlive(skin);
             GC.KeepAlive(mesh);

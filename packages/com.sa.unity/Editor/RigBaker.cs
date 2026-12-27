@@ -114,11 +114,11 @@ namespace SA.Editor
                     break;
                 }
 
-            var skeleton = RigBuilder.Skeleton(root, clips, skins, errors, authoring.ExtraBones);
+            var skeleton = RigBuilder.Skeleton(root, clips, skins, errors, authoring.ExtraBones, out var paths);
             var skeletonSet = new HashSet<Transform>(skeleton);
             foreach (var group in GetComponentsInChildren<LinkedEntityGroupAuthoring>())
                 DependsOn(group);
-            var switches = RigBuilder.SwitchableObjects(root, skeleton, skins);
+            var switches = RigBuilder.SwitchableObjects(authoring, skeleton, skins, paths);
             var reported = new HashSet<Transform>();
             foreach (var skin in skins)
             {
