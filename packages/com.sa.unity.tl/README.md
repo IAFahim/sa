@@ -31,3 +31,12 @@ How it works: the clip sends one pulse at its start (`PlayClipTrack`). `PlayClip
 Put the Playable Director on the same object as the `RigAuthoring`, so the timeline and the rig bake to one entity.
 
 Limits: playing time backward over a clip's start plays nothing. A clip the character does not list plays nothing either.
+
+
+## Foot IK Weight
+
+Install **SA Reactions** (`com.sa.unity.reactions` 0.2.2 or later) to add **SA/Foot IK Weight** to the Tl track menu. Enable **Foot IK** on Rig Authoring or add **Leg IK Authoring** on a baked character with humanoid feet. Enable **Plant** on the animation clip to let its animated foot contacts drive planting. The track controls the strength of planting while the character's Leg IK component is enabled.
+
+Create a Tl track with **SA/Foot IK Weight**, then add a clip. Leave **Target** empty to use the Playable Director’s rig, or bind the baked rig object the feet belong to. **Weight** is 1 by default. Set it to 0 to release the feet for a jump. To fade planting, enable **Use Weight Curve** and draw a multiplier between 0 and 1 across the clip. The strongest overlapping clip wins. The track samples the current project tick, including a seek or reverse playback, and returns the previous weight when the last clip ends. It leaves the rig's other settings and enabled state alone.
+
+Use the baked Entities director in a SubScene. Scene Animators have no Leg IK weight component. Tl’s JSON export includes the clip data and routes a bound track to its actor. Run the sample in Play mode to see the result of the physics solver.
