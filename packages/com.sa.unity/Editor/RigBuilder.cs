@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.Entities.Hybrid.Baking;
 using Unity.Mathematics;
 using UnityEditor;
 using UnityEngine;
@@ -170,6 +171,24 @@ namespace SA.Editor
             var ordered = new List<Transform>(closure.Count);
             Collect(root, closure, ordered);
             return ordered;
+        }
+
+        internal static HashSet<Transform> SwitchableObjects(Transform root, IReadOnlyList<Transform> skeleton, IReadOnlyList<SkinAuthoring> skins)
+        {
+            var groups = new HashSet<Transform>();
+            foreach (var bone in skeleton)
+                if (bone.TryGetComponent<LinkedEntityGroupAuthoring>(out _) || !bone.gameObject.activeSelf)
+                    groups.Add(bone);
+            if (groups.Count == 0)
+                return groups;
+            foreach (var skin in skins)
+                for (var t = skin.transform; t != null && t != root; t = t.parent)
+                    groups.Remove(t);
+            var objects = new HashSet<Transform>();
+            foreach (var bone in skeleton)
+                if (groups.Contains(bone) || objects.Contains(bone.parent))
+                    objects.Add(bone);
+            return objects;
         }
 
         internal static bool InRig(Transform root, Transform bone)

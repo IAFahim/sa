@@ -15,6 +15,7 @@ namespace SA.Editor
     {
         public Entity Value;
         public bool NeedsPostTransform;
+        public bool KeepHierarchy;
     }
 
     [TemporaryBakingType]
@@ -115,6 +116,9 @@ namespace SA.Editor
 
             var skeleton = RigBuilder.Skeleton(root, clips, skins, errors, authoring.ExtraBones);
             var skeletonSet = new HashSet<Transform>(skeleton);
+            foreach (var group in GetComponentsInChildren<LinkedEntityGroupAuthoring>())
+                DependsOn(group);
+            var switches = RigBuilder.SwitchableObjects(root, skeleton, skins);
             if (authoring.MotionBone != null)
             {
                 DependsOn(authoring.MotionBone);
@@ -122,7 +126,10 @@ namespace SA.Editor
                     errors.Add("MotionBone must be part of this rig's skeleton.");
             }
             foreach (var bone in skeleton)
+            {
                 DependsOn(bone);
+                IsActive(bone);
+            }
             for (var i = 0; i < skins.Count; i++)
                 RigBuilder.ValidateSkin(skins[i], meshes[i], skeletonSet, errors);
             var cpu = authoring.Engine == Engine.Cpu || authoring.FootIK || features.Length > 0;
@@ -130,7 +137,7 @@ namespace SA.Editor
                 foreach (var renderer in GetComponentsInChildren<Renderer>())
                     if (RigBuilder.InRig(root, renderer.transform) && !renderer.TryGetComponent<SkinAuthoring>(out _) && Draws(renderer))
                         for (var t = renderer.transform; t != null && t != root; t = t.parent)
-                            if (skeletonSet.Contains(t))
+                            if (skeletonSet.Contains(t) && !switches.Contains(renderer.transform))
                             {
                                 errors.Add($"renderer '{renderer.name}' sits under bone '{t.name}'. GPU rigs cannot carry rigid attachments; use Engine.Cpu or skin it.");
                                 break;
@@ -146,7 +153,7 @@ namespace SA.Editor
                     if (RigBuilder.InRig(root, renderer.transform) && Draws(renderer)
                         && (!renderer.TryGetComponent<SkinAuthoring>(out var binding) || binding.Rig != authoring))
                         for (var t = renderer.transform; t != null && t != root; t = t.parent)
-                            if (skeletonSet.Contains(t))
+                            if (skeletonSet.Contains(t) && !switches.Contains(renderer.transform))
                             {
                                 errors.Add($"Bones is PoseOnly, but renderer '{renderer.name}' sits under bone '{t.name}' and needs that bone entity to carry it." + fix + ", or skin the renderer.");
                                 break;
@@ -248,12 +255,15 @@ namespace SA.Editor
                     Fade = 1f
                 });
 
-            var keptForSkins = new HashSet<Transform>();
+            var retained = new HashSet<Transform>();
+            foreach (var item in switches)
+                for (var t = item; t != root && !retained.Contains(t); t = t.parent)
+                    retained.Add(t);
             foreach (var skinAuth in skins)
-                keptForSkins.Add(skinAuth.transform);
+                retained.Add(skinAuth.transform);
             var boneEntities = new NativeArray<Entity>(skeleton.Count, Allocator.Temp);
             for (var b = 0; b < skeleton.Count; b++)
-                boneEntities[b] = GetEntity(skeleton[b], (cpu && !poseOnly) || keptForSkins.Contains(skeleton[b]) ? TransformUsageFlags.Dynamic : TransformUsageFlags.None);
+                boneEntities[b] = GetEntity(skeleton[b], (cpu && !poseOnly) || retained.Contains(skeleton[b]) ? TransformUsageFlags.Dynamic : TransformUsageFlags.None);
             if (cpu)
                 AddComponent<CpuEngine>(entity);
             if (cpu && !poseOnly)
@@ -274,7 +284,7 @@ namespace SA.Editor
                 AddBuffer<TransitionIntent>(entity);
             var baked = AddBuffer<BakedBone>(entity);
             for (var b = 0; b < boneEntities.Length; b++)
-                baked.Add(new BakedBone { Value = boneEntities[b], NeedsPostTransform = NeedsPostTransform(ref rig.Value, nonuniform, b) });
+                baked.Add(new BakedBone { Value = boneEntities[b], KeepHierarchy = retained.Contains(skeleton[b]), NeedsPostTransform = NeedsPostTransform(ref rig.Value, nonuniform, b) });
 
             var bakedClips = new List<BlobAssetReference<Clip>>(clipAssets.Length);
             for (var i = 0; i < clipAssets.Length; i++)
@@ -343,7 +353,7 @@ namespace SA.Editor
         protected override void OnUpdate()
         {
             var commands = new EntityCommandBuffer(Allocator.Temp);
-            foreach (var (bones, bakedSkins, entity) in SystemAPI.Query<DynamicBuffer<BakedBone>, DynamicBuffer<BakedSkin>>().WithEntityAccess().WithOptions(EntityQueryOptions.IncludePrefab | EntityQueryOptions.IncludeDisabledEntities))
+            foreach (var (bones, entity) in SystemAPI.Query<DynamicBuffer<BakedBone>>().WithEntityAccess().WithOptions(EntityQueryOptions.IncludePrefab | EntityQueryOptions.IncludeDisabledEntities))
             {
                 var kept = EntityManager.HasComponent<CpuEngine>(entity) && EntityManager.HasBuffer<BoneEntity>(entity);
                 foreach (var bone in bones)
@@ -355,14 +365,7 @@ namespace SA.Editor
                         commands.AddComponent<PoseDriven>(bone.Value);
                         continue;
                     }
-                    var isSkinRenderer = false;
-                    for (var i = 0; i < bakedSkins.Length; i++)
-                        if (bakedSkins[i].Renderer == bone.Value)
-                        {
-                            isSkinRenderer = true;
-                            break;
-                        }
-                    if (!isSkinRenderer)
+                    if (!bone.KeepHierarchy)
                         commands.AddComponent<BakingOnlyEntity>(bone.Value);
                 }
             }

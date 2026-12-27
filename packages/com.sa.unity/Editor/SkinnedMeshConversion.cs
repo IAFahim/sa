@@ -153,7 +153,10 @@ namespace SA.Editor
             foreach (var skin in rig.GetComponentsInChildren<SkinAuthoring>(true))
                 if (RigBuilder.InRig(rig.transform, skin.transform))
                     skins.Add(skin);
-            return new HashSet<Transform>(RigBuilder.Skeleton(rig.transform, AnimationDiscovery.Clips(rig), skins, new List<string>(), rig.ExtraBones));
+            var bones = RigBuilder.Skeleton(rig.transform, AnimationDiscovery.Clips(rig), skins, new List<string>(), rig.ExtraBones);
+            var skeleton = new HashSet<Transform>(bones);
+            skeleton.ExceptWith(RigBuilder.SwitchableObjects(rig.transform, bones, skins));
+            return skeleton;
         }
 
         static Bounds MeshSpaceBounds(SkinnedMeshRenderer smr)
