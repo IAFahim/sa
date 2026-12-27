@@ -1,7 +1,7 @@
 using Tl;
 using Unity.Mathematics;
 
-#if SA_TL_ECS
+#if SA_TL_ECS && SA_TL_MOTION
 using BlendModeType = SA.ClipMode;
 #else
 using BlendModeType = SA.Tl.AnimatorBlendMode;
@@ -9,7 +9,7 @@ using BlendModeType = SA.Tl.AnimatorBlendMode;
 
 namespace SA.Tl
 {
-#if !SA_TL_ECS
+#if (!SA_TL_ECS || !SA_TL_MOTION)
     public enum AnimatorBlendMode : byte { Override, Additive }
 #endif
 
@@ -17,9 +17,9 @@ namespace SA.Tl
     [TlClip("SA/Scrub Clip")]
     public struct ScrubClip
     {
-#if SA_TL_ECS && SA_TL_ANIMATOR
+#if SA_TL_ECS && SA_TL_MOTION && SA_TL_ANIMATOR
         [System.ComponentModel.Description("Choose a non-legacy AnimationClip for a scene Animator and run Tools > SA > Bind Tl Animator Clips after changes. For a baked rig choose a clip from its animation packs.")]
-#elif SA_TL_ECS
+#elif SA_TL_ECS && SA_TL_MOTION
         [System.ComponentModel.Description("Choose an animation from this character's Rig Authoring > Animation packs.")]
 #elif SA_TL_ANIMATOR
         [System.ComponentModel.Description("Choose a non-legacy AnimationClip for a scene Animator and run Tools > SA > Bind Tl Animator Clips after changes.")]
@@ -27,9 +27,9 @@ namespace SA.Tl
         [System.ComponentModel.Description("Install com.sa.unity for baked rigs or com.sa.unity.tl.animator for scene Animators to play this clip.")]
 #endif
         public AnimationClipRef Clip;
-#if SA_TL_ECS && SA_TL_ANIMATOR
+#if SA_TL_ECS && SA_TL_MOTION && SA_TL_ANIMATOR
         [System.ComponentModel.Description("Use layer 0 for a scene Animator. Baked rigs support layers 0 to 7.")]
-#elif SA_TL_ECS
+#elif SA_TL_ECS && SA_TL_MOTION
         [System.ComponentModel.Description("Animation layer from 0 to 7. Layer 0 is the base.")]
 #elif SA_TL_ANIMATOR
         [System.ComponentModel.Description("Use layer 0 for a scene Animator.")]
@@ -37,9 +37,9 @@ namespace SA.Tl
         [System.ComponentModel.Description("Animation layer from 0 to 7 when com.sa.unity is installed.")]
 #endif
         public byte Layer;
-#if SA_TL_ECS && SA_TL_ANIMATOR
+#if SA_TL_ECS && SA_TL_MOTION && SA_TL_ANIMATOR
         [System.ComponentModel.Description("Use Override for a scene Animator. Baked rigs also support Additive.")]
-#elif SA_TL_ECS
+#elif SA_TL_ECS && SA_TL_MOTION
         [System.ComponentModel.Description("Choose how this layer combines with the pose below it.")]
 #elif SA_TL_ANIMATOR
         [System.ComponentModel.Description("Use Override for a scene Animator.")]
@@ -77,6 +77,9 @@ namespace SA.Tl
     {
         [Feeds(typeof(ScrubClipKind))]
         public static ScrubSample Evaluate(in TlFrame<ScrubClip> frame) => SampleOf(frame.Clip, frame.Progress);
+
+        public static bool CanSampleOnAnimator(in ScrubClip clip) =>
+            clip.Layer == 0 && clip.BlendMode == BlendModeType.Override;
 
         public static ScrubSample SampleOf(in ScrubClip clip, float progress)
         {
@@ -140,7 +143,7 @@ namespace SA.Tl
         public bool Scrubbing;
         public AnimationClipRef ScrubbedClip;
         public byte ScrubbedLayer;
-#if SA_TL_ECS
+#if SA_TL_ECS && SA_TL_MOTION
         public global::SA.Wrap SavedWrap;
 #endif
         public float SavedSpeed;

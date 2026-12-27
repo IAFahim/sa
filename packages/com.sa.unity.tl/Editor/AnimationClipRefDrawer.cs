@@ -1,6 +1,6 @@
 using UnityEditor;
 using UnityEngine;
-#if SA_TL_ECS
+#if SA_TL_ECS && SA_TL_MOTION
 using System.Collections.Generic;
 using Tl.Unity;
 using UnityEngine.Playables;
@@ -24,11 +24,11 @@ namespace SA.Tl.Editor
         internal const string MissingAnimatorClip = "Choose a non-legacy AnimationClip. Select the Playable Director and run Tools > SA > Bind Tl Animator Clips.";
         internal const string InvalidAnimatorScrub = "For a scene Animator, set Layer to 0 and Blend Mode to Override.";
 #endif
-#if SA_TL_ECS && SA_TL_ANIMATOR
+#if SA_TL_ECS && SA_TL_MOTION && SA_TL_ANIMATOR
         internal const string MissingMixedClip = "Pick a non-legacy animation from Rig Authoring > Animation packs, then run Tools > SA > Bind Tl Animator Clips for the scene Animator.";
         internal const string UnsupportedAnimatorLayer = "Play Layer requires Rig Authoring and does not run on a scene Animator.";
 #endif
-#if !SA_TL_ECS && !SA_TL_ANIMATOR
+#if (!SA_TL_ECS || !SA_TL_MOTION) && !SA_TL_ANIMATOR
         internal const string MissingHost = "Install com.sa.unity for baked rigs or com.sa.unity.tl.animator for scene Animators to play this clip.";
 #endif
 
@@ -61,11 +61,11 @@ namespace SA.Tl.Editor
             var reference = AnimationClipRefs.Of(clip);
             if (reference.IsSet && !Read(property).IsSet)
             {
-#if SA_TL_ECS && SA_TL_ANIMATOR
+#if SA_TL_ECS && SA_TL_MOTION && SA_TL_ANIMATOR
                 var hosts = InspectTargets(property, null);
                 if (hosts.HasRig || !hosts.HasAnimator)
                     SetIfZero(Sibling(property, nameof(PlayClip.BlendSeconds)), AnimationClipRefs.FirstBlendSeconds);
-#elif SA_TL_ECS
+#elif SA_TL_ECS && SA_TL_MOTION
                 SetIfZero(Sibling(property, nameof(PlayClip.BlendSeconds)), AnimationClipRefs.FirstBlendSeconds);
 #endif
                 SetIfZero(Sibling(property, nameof(ScrubClip.Weight)), AnimationClipRefs.FirstWeight);
@@ -81,11 +81,11 @@ namespace SA.Tl.Editor
 
         internal static string Hint(SerializedProperty property, AnimationClip clip)
         {
-#if !SA_TL_ECS && !SA_TL_ANIMATOR
+#if (!SA_TL_ECS || !SA_TL_MOTION) && !SA_TL_ANIMATOR
             return MissingHost;
 #else
             var layer = Sibling(property, nameof(ScrubClip.Layer));
-#if SA_TL_ECS
+#if SA_TL_ECS && SA_TL_MOTION
             var rigs = new List<RigAuthoring>();
             var hosts = InspectTargets(property, rigs);
 #if SA_TL_ANIMATOR
@@ -141,7 +141,7 @@ namespace SA.Tl.Editor
 #endif
         }
 
-#if SA_TL_ECS
+#if SA_TL_ECS && SA_TL_MOTION
         struct TargetHosts
         {
             public bool HasRig;
