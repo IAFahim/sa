@@ -328,6 +328,7 @@ namespace SA.Reactions
             var states = manager.GetBuffer<ClipState>(rig);
             var intents = manager.GetBuffer<TransitionIntent>(rig);
             TransitionPlayback.Play(ref states, ref intents, getUp.Clip, clip, ragdoll.BlendSeconds, PlayOptions.Default.WithWrap(Wrap.Clamp).WithRestart(true));
+            getUp.MotionStartPhase = -1f;
             ragdoll.Mode = RagdollMode.GetUp;
             ragdoll.Timer = 0f;
             ragdoll.BlendLeft = 0f;

@@ -39,6 +39,7 @@ namespace SA.Reactions
         public float RootMove;
         public float Turn;
         public float PelvisHeightError;
+        internal float MotionStartPhase;
         public byte Warned;
     }
 

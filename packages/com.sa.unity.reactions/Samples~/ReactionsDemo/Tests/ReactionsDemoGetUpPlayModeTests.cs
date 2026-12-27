@@ -149,6 +149,29 @@ namespace SA.Reactions.Samples.Tests
             return positions;
         }
 
+        static float3[] RawLandmarks(EntityManager manager, Entity rig, ClipId clip, float phase)
+        {
+            var skeleton = manager.GetComponentData<Rig>(rig).Value;
+            ref var blob = ref skeleton.Value;
+            var bodies = manager.GetBuffer<RagdollBody>(rig, true);
+            var assets = manager.GetBuffer<ClipAsset>(rig, true).AsNativeArray().AsReadOnlySpan();
+            var state = new ClipState { Clip = clip, Phase = phase, Wrap = Wrap.Clamp };
+            var root = manager.GetComponentData<LocalTransform>(rig);
+            var points = new float3[LandmarkRoles.Length];
+            for (var i = 0; i < points.Length; i++)
+            {
+                var bone = bodies[(int)LandmarkRoles[i]].BoneIndex;
+                var point = float3.zero;
+                for (var b = bone; b >= 0; b = blob.Bones[b].Parent)
+                {
+                    var local = Evaluation.Sample(ref blob, assets, state, b);
+                    point = local.Position + math.rotate(local.Rotation, point * local.Scale);
+                }
+                points[i] = root.TransformPoint(point);
+            }
+            return points;
+        }
+
         static float[] StepDeltas(float3[] previous, float3[] current, out float maxStep)
         {
             var deltas = new float[LandmarkRoles.Length];
@@ -277,6 +300,7 @@ namespace SA.Reactions.Samples.Tests
             var maxStepDuringGetUp = 0f;
             var peaks = new float[LandmarkRoles.Length];
             var peakFrames = new int[LandmarkRoles.Length];
+            var rawHistory = new float3[LandmarkRoles.Length];
             var blendFramesLogged = 0;
             var rootBefore = manager.GetComponentData<LocalTransform>(rig);
             var prevLandmarks = SampleLandmarks(manager, rig);
@@ -341,6 +365,16 @@ namespace SA.Reactions.Samples.Tests
                 }
                 if (ragdoll.Mode == RagdollMode.GetUp)
                 {
+                    var phase = Playback.NormalizedTime(states, 0, layId);
+                    var raw = RawLandmarks(manager, rig, layId, phase);
+                    if (getUpFrames > 1)
+                    {
+                        var rawSteps = StepDeltas(rawHistory, raw, out var rawMax);
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "SA_GETUP_RECEIPT| MOTION frame={0} phase={1:F6} live={2} raw={3} handR={4} authoredR={5}",
+                            getUpFrames - 1, phase, FormatSteps(deltas, maxStep), FormatSteps(rawSteps, rawMax), FormatVec(landmarks[3]), FormatVec(raw[3])));
+                    }
+                    rawHistory = raw;
                     var layer0Count = 0;
                     for (var s = 0; s < states.Length; s++)
                     {

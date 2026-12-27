@@ -53,11 +53,19 @@ namespace SA.Reactions
             var getUp = manager.GetComponentData<RagdollGetUp>(rig);
             var clips = manager.GetBuffer<ClipAsset>(rig, true).AsNativeArray().AsReadOnlySpan();
             var clip = Names.Clip(clips, getUp.Clip);
+            if (clip.IsNone)
+                return;
             var states = manager.GetBuffer<ClipState>(rig, true);
             var index = Playback.Find(states, 0, clip);
             if (index < 0)
                 return;
             var playing = states[index];
+            if (getUp.MotionStartPhase < 0f)
+            {
+                getUp.MotionStartPhase = playing.Phase;
+                manager.SetComponentData(rig, getUp);
+                return;
+            }
             var duration = clips[clip.Index].Value.Value.Duration;
             var elapsed = playing.Phase * duration;
             var window = math.min(seconds, duration);
@@ -65,7 +73,7 @@ namespace SA.Reactions
                 return;
             var weight = math.smoothstep(0f, window, elapsed);
             var first = playing;
-            first.Phase = 0f;
+            first.Phase = getUp.MotionStartPhase;
             var skeleton = manager.GetComponentData<Rig>(rig).Value;
             ref var blob = ref skeleton.Value;
             var bones = manager.GetBuffer<BoneEntity>(rig, true);
