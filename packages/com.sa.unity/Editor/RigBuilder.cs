@@ -101,6 +101,10 @@ namespace SA.Editor
             new float3x4(new float3(m.m00, m.m10, m.m20), new float3(m.m01, m.m11, m.m21), new float3(m.m02, m.m12, m.m22), new float3(m.m03, m.m13, m.m23));
 
         public static List<Transform> Skeleton(Transform root, IReadOnlyList<AnimationClip> clips, IReadOnlyList<SkinAuthoring> skins, List<string> errors, IReadOnlyList<Transform> extraBones = null)
+            => Skeleton(root, clips, skins, errors, extraBones, out _);
+
+        internal static List<Transform> Skeleton(Transform root, IReadOnlyList<AnimationClip> clips, IReadOnlyList<SkinAuthoring> skins,
+            List<string> errors, IReadOnlyList<Transform> extraBones, out List<Transform> paths)
         {
             var required = new HashSet<Transform>();
             var skinHolders = new HashSet<Transform>();
@@ -162,8 +166,8 @@ namespace SA.Editor
                 for (var t = bone; t != root; t = t.parent)
                     closure.Add(t);
             }
-            var branches = new List<Transform>(closure);
-            foreach (var bone in branches)
+            paths = new List<Transform>(closure);
+            foreach (var bone in paths)
                 if (bone.parent == root)
                     foreach (var descendant in bone.GetComponentsInChildren<Transform>(true))
                         if (descendant.childCount != 0 || !skinHolders.Contains(descendant))
@@ -173,14 +177,29 @@ namespace SA.Editor
             return ordered;
         }
 
-        internal static HashSet<Transform> SwitchableObjects(Transform root, IReadOnlyList<Transform> skeleton, IReadOnlyList<SkinAuthoring> skins)
+        internal static HashSet<Transform> SwitchableObjects(RigAuthoring rig, IReadOnlyList<Transform> skeleton, IReadOnlyList<SkinAuthoring> skins,
+            IReadOnlyList<Transform> paths)
         {
             var groups = new HashSet<Transform>();
+            var root = rig.transform;
+            var required = new HashSet<Transform>(paths);
+            for (var t = rig.MotionBone; t != null && t != root; t = t.parent)
+                required.Add(t);
+            foreach (var skin in skins)
+                for (var t = skin.transform; t != null && t != root; t = t.parent)
+                    required.Add(t);
             foreach (var bone in skeleton)
+            {
                 if (bone.TryGetComponent<LinkedEntityGroupAuthoring>(out _) || !bone.gameObject.activeSelf)
                     groups.Add(bone);
-            if (groups.Count == 0)
-                return groups;
+                if (required.Contains(bone) || required.Contains(bone.parent) || bone.parent == root || !bone.TryGetComponent<MeshRenderer>(out _))
+                    continue;
+                var branch = bone.parent;
+                while (branch.parent != root && !required.Contains(branch.parent))
+                    branch = branch.parent;
+                if (!branch.TryGetComponent<Renderer>(out _))
+                    groups.Add(branch);
+            }
             foreach (var skin in skins)
                 for (var t = skin.transform; t != null && t != root; t = t.parent)
                     groups.Remove(t);

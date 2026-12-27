@@ -146,6 +146,40 @@ namespace SA.Tests
             StringAssert.Contains("Left as separate objects, outside the skeleton: Burning.", CharacterSetup.Describe(rig));
         }
 
+        [Test]
+        public void SetupKeepsEffectsUnderAHandButSkinsTheRigAndAnimatedProps()
+        {
+            var root = Own(new GameObject("Character"));
+            var rig = root.AddComponent<RigAuthoring>();
+            var bone = Child(Child(root.transform, "Model"), "Joint");
+            var grip = Child(bone, "Grip");
+            var pivot = Child(bone, "Pivot");
+            var mesh = Own(new Mesh { vertices = new[] { Vector3.zero, Vector3.right, Vector3.up }, triangles = new[] { 0, 1, 2 }, bindposes = new[] { Matrix4x4.identity } });
+            var body = Child(root.transform, "Body").gameObject.AddComponent<SkinnedMeshRenderer>();
+            body.sharedMesh = mesh;
+            body.bones = new[] { bone };
+            rig.ExtraBones.Add(grip);
+            var clip = Own(new AnimationClip());
+            clip.SetCurve("Model/Joint/Pivot", typeof(Transform), "m_LocalPosition.y", AnimationCurve.Linear(0, 0, 1, 1));
+            rig.Clips.Add(clip);
+            var retained = new[]
+            {
+                PlainMesh(bone, "Sword", mesh, null),
+                PlainMesh(grip, "Extra", mesh, null),
+                PlainMesh(pivot, "Spinning", mesh, null)
+            };
+            var cluster = Child(bone, "A12");
+            var part = Child(cluster, "B34");
+            var flashy = PlainMesh(part, "C56", mesh, null);
+
+            Assert.AreEqual(4, SkinnedMeshConversion.Convert(root));
+            foreach (var prop in retained)
+                Assert.AreEqual(prop.transform, prop.GetComponent<SkinAuthoring>().Bones[0], prop.name);
+            Assert.IsFalse(flashy.TryGetComponent<SkinAuthoring>(out _));
+            Assert.AreEqual(0, SkinnedMeshConversion.Convert(root), "A second setup must leave the same effects alone.");
+            Assert.IsFalse(flashy.TryGetComponent<SkinAuthoring>(out _));
+        }
+
         static Transform Child(Transform parent, string name)
         {
             var child = new GameObject(name).transform;
