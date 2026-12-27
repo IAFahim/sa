@@ -243,6 +243,13 @@ namespace SA.Tl.Tests
             }
         }
 
+        static void SetRate(TlTrack track, int rate)
+        {
+            using var serialized = new SerializedObject(track);
+            serialized.FindProperty("bakedRate").intValue = rate;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         void CheckClock(int rate)
         {
             actors = new GameObject("Actors");
@@ -260,12 +267,10 @@ namespace SA.Tl.Tests
             AddTrack(player, timeline, fixedActor, key, false);
             AddTrack(player, timeline, visual, key, false);
             AddTrack(player, timeline, reverse, key, true);
-            var tracks = timeline.GetRootTracks().Cast<TlTrack>().ToArray();
+            var tracks = timeline.GetOutputTracks().OfType<TlTrack>().ToArray();
             foreach (var track in tracks)
             {
-                using var serialized = new SerializedObject(track);
-                serialized.FindProperty("bakedRate").intValue = rate;
-                serialized.ApplyModifiedPropertiesWithoutUndo();
+                SetRate(track, rate);
                 var window = track.GetClips().Single();
                 window.duration = track == tracks[2] ? (rate + 1d) / rate : 2;
                 var clip = (TlClip)window.asset;
@@ -279,13 +284,15 @@ namespace SA.Tl.Tests
             reverse.AddComponent<AnimatorScrubClip>().Register(key, motion);
             var host = actors.AddComponent<TlDirector>();
             foreach (var fps in new[] { 30, 60, 144 })
-            for (var frame = 0; frame <= fps; frame++)
             {
-                host.Seek(frame / (double)fps);
-                Assert.That(host.BindingError, Is.Null);
-                Expect(fixedActor, (float)(4d * System.Math.Round(frame / (double)fps * rate) / rate));
-                Expect(visual, 4f * (frame % fps) / fps);
-                Expect(reverse, 4f * (fps - frame) / fps);
+                for (var frame = 0; frame <= fps; frame++)
+                {
+                    host.Seek(frame / (double)fps);
+                    Assert.That(host.BindingError, Is.Null);
+                    Expect(fixedActor, (float)(4d * System.Math.Round(frame / (double)fps * rate) / rate));
+                    Expect(visual, 4f * (frame % fps) / fps);
+                    Expect(reverse, 4f * (fps - frame) / fps);
+                }
             }
             host.Seek(1.25);
             Expect(fixedActor, 4);
@@ -293,6 +300,29 @@ namespace SA.Tl.Tests
             host.Seek(0.255);
             Expect(visual, 1.02f);
             Expect(reverse, 2.98f);
+            var alternate = new GameObject("Alternate");
+            alternate.transform.SetParent(actors.transform, false);
+            var second = alternate.AddComponent<PlayableDirector>();
+            second.playOnAwake = false;
+            var other = ScriptableObject.CreateInstance<TimelineAsset>();
+            AssetDatabase.CreateAsset(other, folder + "/Alternate" + rate + ".playable");
+            second.playableAsset = other;
+            AddTrack(second, other, fixedActor, key, false);
+            var otherRate = rate == 50 ? 120 : 50;
+            SetRate(other.GetOutputTracks().OfType<TlTrack>().Single(), otherRate);
+            var otherHost = alternate.AddComponent<TlDirector>();
+            for (var pass = 0; pass < 3; pass++)
+            {
+                otherHost.Seek(0);
+                otherHost.Seek(0.5);
+                Expect(fixedActor, 2);
+                host.Seek(0);
+                host.Seek(0.5);
+                Expect(fixedActor, 2);
+                Expect(visual, 2);
+                Expect(reverse, 2);
+            }
+            otherHost.Stop();
             Object.DestroyImmediate(visual);
             host.Seek(0.375);
             Expect(reverse, 2.5f);
