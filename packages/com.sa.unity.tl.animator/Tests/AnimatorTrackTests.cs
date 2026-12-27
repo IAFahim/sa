@@ -41,15 +41,36 @@ namespace SA.Tl.Tests
         Scene previous;
         bool dirty;
         GameObject actors;
+        Scene saveScene;
+        bool single;
+        int previewCount;
 
         [SetUp]
         public void SetUp()
         {
             previous = SceneManager.GetActiveScene();
             dirty = previous.isDirty;
+            saveScene = default;
+            single = false;
+            previewCount = EditorSceneManager.previewSceneCount;
+            var savesScene = TestContext.CurrentContext.Test.MethodName == nameof(SavingPreviewWritesRestAndPreservesControllerSkinAndMaterial);
+            if (savesScene)
+            {
+                single = string.IsNullOrEmpty(previous.path);
+                if (single)
+                    Assert.That(Application.isBatchMode && SceneManager.sceneCount == 1 && !dirty && previous.rootCount == 0,
+                        "Open a saved scene or run in a disposable batch project with one clean empty scene.");
+                else
+                {
+                    for (var i = 0; i < SceneManager.sceneCount; i++)
+                        Assert.That(SceneManager.GetSceneAt(i).path, Is.Not.Null.And.Not.Empty,
+                            "Save each untitled scene yourself before running the Animator save test.");
+                }
+            }
             folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "AnimatorTrack" + System.Guid.NewGuid().ToString("N")));
             Assert.That(folder, Is.Not.Empty);
-            actors = new GameObject("Actors");
+            if (!savesScene)
+                actors = new GameObject("Actors");
         }
 
         [TearDown]
@@ -57,10 +78,21 @@ namespace SA.Tl.Tests
         {
             if (actors != null)
                 Object.DestroyImmediate(actors);
+            if (single && !previous.IsValid())
+            {
+                previous = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                Assert.That(previous.rootCount, Is.Zero);
+            }
+            else if (saveScene.IsValid() && saveScene.isLoaded)
+            {
+                Assert.That(SceneManager.SetActiveScene(previous), Is.True);
+                Assert.That(EditorSceneManager.CloseScene(saveScene, true), Is.True);
+            }
             if (!string.IsNullOrEmpty(folder) && AssetDatabase.IsValidFolder(folder))
                 Assert.That(AssetDatabase.DeleteAsset(folder), Is.True);
             Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(previous));
             Assert.That(previous.isDirty, Is.EqualTo(dirty));
+            Assert.That(EditorSceneManager.previewSceneCount, Is.EqualTo(previewCount));
         }
 
         void ImportInPreview(System.Action body)
@@ -206,6 +238,10 @@ namespace SA.Tl.Tests
         [Test]
         public void SavingPreviewWritesRestAndPreservesControllerSkinAndMaterial()
         {
+            saveScene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, single ? NewSceneMode.Single : NewSceneMode.Additive);
+            Assert.That(SceneManager.SetActiveScene(saveScene), Is.True);
+            actors = new GameObject("Actors");
+            Assert.That(actors.scene, Is.EqualTo(saveScene));
             var motion = Motion(8);
             AssetDatabase.CreateAsset(motion, folder + "/Preview.anim");
             var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
@@ -214,49 +250,44 @@ namespace SA.Tl.Tests
             var controller = AnimatorController.CreateAnimatorControllerAtPath(folder + "/Robot.controller");
             var material = new Material(Shader.Find("Hidden/InternalErrorShader"));
             AssetDatabase.CreateAsset(material, folder + "/Skin.mat");
-            var scene = EditorSceneManager.NewPreviewScene();
             var path = folder + "/Preview.unity";
-            try
+            actor.GetComponent<Animator>().runtimeAnimatorController = controller;
+            var skin = actor.AddComponent<SkinnedMeshRenderer>();
+            skin.bones = new[] { actor.transform.GetChild(0) };
+            skin.sharedMaterial = material;
+            var player = actors.AddComponent<PlayableDirector>();
+            player.playOnAwake = false;
+            player.playableAsset = timeline;
+            AddTrack(player, timeline, actor, AnimationClipRefs.Of(motion), false);
+            Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(1));
+            var host = actors.GetComponent<TlDirector>();
+            host.Seek(0.75);
+            Expect(actor, 6);
+            actor.GetComponent<AnimatorPlayClip>().Register(AnimationClipRefs.Of(motion), motion);
+            Expect(actor, -3);
+            actor.transform.GetChild(0).localPosition = Vector3.left * 4;
+            host.Seek(0.5);
+            Expect(actor, 4);
+            Assert.That(EditorSceneManager.SaveScene(saveScene, path), Is.True);
+            Expect(actor, -4);
+            host.Seek(0.25);
+            Expect(actor, 2);
+            host.Stop();
+            Expect(actor, -4);
+            if (!single)
             {
-                SceneManager.MoveGameObjectToScene(actors, scene);
-                actor.GetComponent<Animator>().runtimeAnimatorController = controller;
-                var skin = actor.AddComponent<SkinnedMeshRenderer>();
-                skin.bones = new[] { actor.transform.GetChild(0) };
-                skin.sharedMaterial = material;
-                var player = actors.AddComponent<PlayableDirector>();
-                player.playOnAwake = false;
-                player.playableAsset = timeline;
-                AddTrack(player, timeline, actor, AnimationClipRefs.Of(motion), false);
-                Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(1));
-                var host = actors.GetComponent<TlDirector>();
-                host.Seek(0.75);
-                Expect(actor, 6);
-                actor.GetComponent<AnimatorPlayClip>().Register(AnimationClipRefs.Of(motion), motion);
-                Expect(actor, -3);
-                actor.transform.GetChild(0).localPosition = Vector3.left * 4;
-                host.Seek(0.5);
-                Expect(actor, 4);
-                Assert.That(EditorSceneManager.SaveScene(scene, path), Is.True);
-                Expect(actor, -4);
-                host.Seek(0.25);
-                Expect(actor, 2);
-                host.Stop();
-                Expect(actor, -4);
-                Assert.That(EditorSceneManager.ClosePreviewScene(scene), Is.True);
-                scene = EditorSceneManager.OpenPreviewScene(path);
-                actors = scene.GetRootGameObjects().Single();
-                actor = actors.transform.Find("Robot").gameObject;
-                Expect(actor, -4);
-                Assert.That(actor.GetComponent<Animator>().runtimeAnimatorController, Is.EqualTo(controller));
-                skin = actor.GetComponent<SkinnedMeshRenderer>();
-                Assert.That(skin.bones.Single(), Is.EqualTo(actor.transform.GetChild(0)));
-                Assert.That(skin.sharedMaterial, Is.EqualTo(material));
+                Assert.That(SceneManager.SetActiveScene(previous), Is.True);
+                Assert.That(EditorSceneManager.CloseScene(saveScene, true), Is.True);
             }
-            finally
-            {
-                if (scene.IsValid())
-                    Assert.That(EditorSceneManager.ClosePreviewScene(scene), Is.True);
-            }
+            saveScene = EditorSceneManager.OpenScene(path, single ? OpenSceneMode.Single : OpenSceneMode.Additive);
+            Assert.That(saveScene.path, Is.EqualTo(path));
+            actors = saveScene.GetRootGameObjects().Single();
+            actor = actors.transform.Find("Robot").gameObject;
+            Expect(actor, -4);
+            Assert.That(actor.GetComponent<Animator>().runtimeAnimatorController, Is.EqualTo(controller));
+            skin = actor.GetComponent<SkinnedMeshRenderer>();
+            Assert.That(skin.bones.Single(), Is.EqualTo(actor.transform.GetChild(0)));
+            Assert.That(skin.sharedMaterial, Is.EqualTo(material));
         }
 
         [Test]
