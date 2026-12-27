@@ -264,7 +264,8 @@ public class ReactionsDemo : MonoBehaviour
             var clips = manager.GetBuffer<ClipAsset>(rig, true);
             var masks = manager.GetBuffer<MaskAsset>(rig, true);
             var states = manager.GetBuffer<ClipState>(rig);
-            Playback.Play(ref states, Names.Clip(clips, IdleName), PlayOptions.Default);
+            if (manager.GetComponentData<Ragdoll>(rig).Mode != RagdollMode.GetUp)
+                Playback.Play(ref states, Names.Clip(clips, IdleName), PlayOptions.Default);
             if (!string.IsNullOrEmpty(AdditiveName) && cycle > 14f && cycle < 18f)
                 Playback.CrossFade(ref states, Names.Clip(clips, AdditiveName), 0.3f, PlayOptions.Default.WithLayer(1).WithMode(ClipMode.Additive).WithMask(UseMasks ? Names.Mask(masks, UpperBodyMaskName) : MaskId.Full));
             else

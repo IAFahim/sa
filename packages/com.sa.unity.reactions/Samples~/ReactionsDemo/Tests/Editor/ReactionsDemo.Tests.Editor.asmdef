@@ -5,6 +5,8 @@
     "UnityEngine.TestRunner",
     "UnityEditor.TestRunner",
     "ReactionsDemo",
+    "ReactionsDemo.Editor",
+    "SA.Editor",
     "Unity.Entities",
     "Unity.Physics",
     "SA.Reactions.Character"

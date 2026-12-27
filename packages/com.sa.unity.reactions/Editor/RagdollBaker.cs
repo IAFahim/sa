@@ -48,6 +48,7 @@ namespace SA.Reactions.Editor
                     Layer = 2, Weight = authoring.FlinchWeight, FadeSeconds = 0.08f
                 });
             }
+            BakeGetUp(authoring, rigAuthoring, animations, entity);
             AddComponent(entity, new Ragdoll
             {
                 MaxStrength = authoring.MaxStrength,
@@ -87,6 +88,42 @@ namespace SA.Reactions.Editor
                     TrackGain = item.TrackGain
                 });
             }
+        }
+
+        void BakeGetUp(RagdollAuthoring authoring, RigAuthoring rigAuthoring, List<AnimationClip> animations, Entity entity)
+        {
+            var getUp = authoring.GetUpFromBack;
+            var stand = authoring.StandAfterGetUp;
+            if (getUp == null)
+                return;
+            DependsOn(getUp);
+            if (stand == null)
+            {
+                Debug.LogError($"SA: '{authoring.name}' has a Get Up From Back clip but no Stand After Get Up clip, so it cannot get up. Assign the clip to play after getting up (usually the idle), or clear Get Up From Back.", authoring);
+                return;
+            }
+            DependsOn(stand);
+            if (rigAuthoring == null || !rigAuthoring.Inertialize)
+            {
+                Debug.LogError($"SA: '{authoring.name}' cannot get up: tick Rig Authoring > Inertialize, which blends the fallen pose into the get-up clip.", authoring);
+                return;
+            }
+            AddComponent(entity, new RagdollGetUp
+            {
+                Clip = ClipHash(rigAuthoring, getUp, animations),
+                Stand = ClipHash(rigAuthoring, stand, animations),
+                StandWrap = stand.isLooping ? Wrap.Loop : Wrap.Clamp,
+                MaxRootMove = math.max(0f, math.isfinite(authoring.GetUpMaxRootMove) ? authoring.GetUpMaxRootMove : 0f),
+                MaxPelvisHeightError = math.max(0f, math.isfinite(authoring.GetUpMaxPelvisHeightError) ? authoring.GetUpMaxPelvisHeightError : 0f),
+                MinUpAgreement = math.cos(math.radians(math.clamp(math.isfinite(authoring.GetUpMaxTilt) ? authoring.GetUpMaxTilt : 0f, 0f, 90f)))
+            });
+        }
+
+        static uint ClipHash(RigAuthoring rigAuthoring, AnimationClip clip, List<AnimationClip> animations)
+        {
+            var name = new FixedString64Bytes();
+            name.CopyFromTruncated(SA.Editor.AnimationDiscovery.Name(rigAuthoring, clip, animations));
+            return SA.Names.Hash(name);
         }
     }
 }

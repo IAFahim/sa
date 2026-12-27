@@ -1,0 +1,35 @@
+{
+  "name": "ReactionsDemo.Tests",
+  "rootNamespace": "SA.Reactions.Samples.Tests",
+  "references": [
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner",
+    "ReactionsDemo",
+    "SA.Runtime",
+    "SA.Reactions",
+    "SA.Reactions.Character",
+    "SA.Motion.Unity",
+    "Unity.Collections",
+    "Unity.Entities",
+    "Unity.Mathematics",
+    "Unity.Physics",
+    "Unity.Scenes",
+    "Unity.Transforms",
+    "SA.Motion",
+    "SA.Humanoid",
+    "SA.Animation"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

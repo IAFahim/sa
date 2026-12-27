@@ -40,6 +40,7 @@ namespace SA.Reactions.Editor
             }
             serializedObject.Update();
             DrawPropertiesExcluding(serializedObject, "m_Script", "Overrides");
+            DrawGetUpHelp(authoring);
             overrides = EditorGUILayout.Foldout(overrides, "Bone overrides (optional)", true);
             if (overrides)
             {
@@ -61,6 +62,32 @@ namespace SA.Reactions.Editor
                 EditorGUILayout.HelpBox("Leave empty to use the Humanoid Avatar or bone-name matching.", MessageType.Info);
             }
             serializedObject.ApplyModifiedProperties();
+        }
+
+        static void DrawGetUpHelp(RagdollAuthoring authoring)
+        {
+            var rig = authoring.GetComponent<RigAuthoring>();
+            if (authoring.GetUpFromBack != null)
+            {
+                if (authoring.StandAfterGetUp == null)
+                    EditorGUILayout.HelpBox("Assign Stand After Get Up (usually the idle clip) so the character can blend into standing after getting up, or clear Get Up From Back.", MessageType.Error);
+                else if (rig == null || !rig.Inertialize)
+                {
+                    EditorGUILayout.HelpBox("Tick Rig Authoring > Inertialize so the fallen pose can blend into the get-up clip.", MessageType.Error);
+                    if (rig != null && GUILayout.Button("Enable Inertialize on Rig Authoring"))
+                    {
+                        Undo.RecordObject(rig, "Enable Inertialize");
+                        rig.Inertialize = true;
+                        EditorUtility.SetDirty(rig);
+                    }
+                }
+                else if (authoring.transform.parent != null)
+                    EditorGUILayout.HelpBox("Get-up moves the rig root in world space and will not run while this object has a parent.", MessageType.Warning);
+                else
+                    EditorGUILayout.HelpBox("Back-down get-up runs on a flat floor after Limp Seconds. Face-down and side poses stay limp; prone get-up and uneven terrain are not handled yet.", MessageType.Info);
+            }
+            else if (authoring.StandAfterGetUp != null)
+                EditorGUILayout.HelpBox("Stand After Get Up is only used when Get Up From Back is assigned.", MessageType.Info);
         }
     }
 }
