@@ -1,4 +1,4 @@
-#if SA_TL_ECS
+#if SA_TL_ECS && SA_TL_MOTION
 using System;
 using System.Collections.Generic;
 using Tl.Unity;

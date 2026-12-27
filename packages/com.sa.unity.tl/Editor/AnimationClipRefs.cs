@@ -13,7 +13,7 @@ namespace SA.Tl.Editor
         {
             if (clip == null || !AssetDatabase.TryGetGUIDAndLocalFileIdentifier(clip, out string guid, out long localId))
                 return default;
-#if SA_TL_ECS
+#if SA_TL_ECS && SA_TL_MOTION
             var asset = new Unity.Entities.Hash128(guid).Value;
 #else
             var asset = new Unity.Mathematics.uint4(Word(0), Word(8), Word(16), Word(24));
@@ -29,7 +29,7 @@ namespace SA.Tl.Editor
             return new AnimationClipRef { AssetX = asset.x, AssetY = asset.y, AssetZ = asset.z, AssetW = asset.w, LocalId = localId, Loops = clip.isLooping };
         }
 
-#if SA_TL_ECS
+#if SA_TL_ECS && SA_TL_MOTION
         public static ClipSource SourceOf(AnimationClip clip)
         {
             var reference = Of(clip);
@@ -41,7 +41,7 @@ namespace SA.Tl.Editor
         {
             if (!reference.IsSet)
                 return null;
-#if SA_TL_ECS
+#if SA_TL_ECS && SA_TL_MOTION
             var guid = new Unity.Entities.Hash128(reference.AssetX, reference.AssetY, reference.AssetZ, reference.AssetW).ToString();
 #else
             var digits = new char[32];

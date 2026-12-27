@@ -26,7 +26,7 @@ namespace SA.Tl
 
         void Show(in ScrubClip value, double within, int length)
         {
-            if (value.Layer != 0 || (byte)value.BlendMode != 0)
+            if (!ScrubClipTrack.CanSampleOnAnimator(value))
             {
                 UnsupportedLayer();
                 return;

@@ -1,5 +1,5 @@
 {
   "name": "SA.Tl.Animator.Editor",
-  "references": ["SA.Tl", "SA.Runtime", "SA.Tl.Editor", "SA.Tl.Animator", "Tl.Core", "Tl.Unity", "Tl.Unity.Tracks", "Unity.Timeline"],
+  "references": ["SA.Tl", "SA.Tl.Editor", "SA.Tl.Animator", "Tl.Core", "Tl.Unity", "Tl.Unity.Tracks", "Unity.Timeline"],
   "includePlatforms": ["Editor"]
 }
