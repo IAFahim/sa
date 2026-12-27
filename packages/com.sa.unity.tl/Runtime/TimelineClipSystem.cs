@@ -1,3 +1,4 @@
+#if SA_TL_ECS && SA_TL_MOTION
 using System;
 using SA.Animation;
 using SA.Motion.Inertialization;
@@ -87,6 +88,8 @@ namespace SA.Tl
                             s.SavedWrap = playing[existing].Wrap;
                             s.SavedSpeed = playing[existing].Speed;
                             s.SavedWeight = playing[existing].Weight;
+                            s.SavedFade = playing[existing].Fade;
+                            s.SavedFadeRate = playing[existing].FadeRate;
                         }
                         else
                         {
@@ -150,6 +153,8 @@ namespace SA.Tl
                         clipState.Wrap = s.SavedWrap;
                         clipState.Speed = s.SavedSpeed;
                         clipState.Weight = s.SavedWeight;
+                        clipState.Fade = s.SavedFade;
+                        clipState.FadeRate = s.SavedFadeRate;
                     }
                     else
                     {
@@ -302,3 +307,4 @@ namespace SA.Tl
         }
     }
 }
+#endif

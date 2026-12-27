@@ -98,6 +98,11 @@ namespace SA.Reactions.Tests
         void Animate(float3 rigPosition, float lift)
         {
             manager.SetComponentData(rig, LocalTransform.FromPosition(rigPosition));
+            SolvePose(lift);
+        }
+
+        void SolvePose(float lift)
+        {
             manager.SetComponentData(upper, LocalTransform.FromPosition(UpperRest + new float3(0, lift, 0)));
             manager.SetComponentData(lower, LocalTransform.FromPosition(LowerRest));
             manager.SetComponentData(foot, LocalTransform.FromPosition(FootRest));
@@ -107,7 +112,15 @@ namespace SA.Reactions.Tests
             manager.CompleteAllTrackedJobs();
         }
 
-        LegIKFoot Leg => manager.GetBuffer<LegIKFoot>(rig)[0];
+        LegIKFoot Leg
+        {
+            get => manager.GetBuffer<LegIKFoot>(rig)[0];
+            set
+            {
+                var feet = manager.GetBuffer<LegIKFoot>(rig);
+                feet[0] = value;
+            }
+        }
 
         [Test]
         public void ContactWatcherReportsAPlantedFootOnce()
@@ -121,6 +134,174 @@ namespace SA.Reactions.Tests
             LogAssert.Expect(UnityEngine.LogType.Log, "SA Leg IK on 'watcher rig': feet are planted. Green crosses in the Scene view mark each planted foot (Tools > SA > Show Leg IK Contacts turns them off).");
             watch.Update(world.Unmanaged);
             watch.Update(world.Unmanaged);
+            for (var i = 0; i < 64; i++)
+            {
+                var transient = manager.CreateEntity(typeof(LegIK), typeof(LegIKFoot), typeof(LocalToWorld));
+                watch.Update(world.Unmanaged);
+                Assert.AreEqual(2, world.Unmanaged.GetUnsafeSystemRef<LegIKWatchSystem>(watch).WatchCount);
+                manager.DestroyEntity(transient);
+            }
+            watch.Update(world.Unmanaged);
+            Assert.AreEqual(1, world.Unmanaged.GetUnsafeSystemRef<LegIKWatchSystem>(watch).WatchCount);
+            manager.AddComponent<Disabled>(rig);
+            watch.Update(world.Unmanaged);
+            Assert.AreEqual(0, world.Unmanaged.GetUnsafeSystemRef<LegIKWatchSystem>(watch).WatchCount);
+            manager.RemoveComponent<Disabled>(rig);
+            manager.SetComponentData(rig, new LegIK { Weight = 0f });
+            leg.State.Planted = 0;
+            feet = manager.GetBuffer<LegIKFoot>(rig);
+            feet[0] = leg;
+            world.SetTime(new TimeData(1, 1f));
+            watch.Update(world.Unmanaged);
+            var warning = "SA Leg IK on 'watcher rig': " + LegIKAdvice.Message(LegIKCause.WeightZero);
+            LogAssert.Expect(UnityEngine.LogType.Warning, warning);
+            for (var tick = 1; tick <= 12; tick++)
+            {
+                world.SetTime(new TimeData(1 + tick * 0.25, 0.25f));
+                watch.Update(world.Unmanaged);
+            }
+            watch.Update(world.Unmanaged);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        void Present(double seconds, int expected)
+        {
+            world.SetTime(new TimeData(seconds, 0.25f));
+            var watch = world.GetOrCreateSystem<LegIKWatchSystem>();
+            watch.Update(world.Unmanaged);
+            Assert.AreEqual(expected, world.Unmanaged.GetUnsafeSystemRef<LegIKWatchSystem>(watch).WatchCount);
+        }
+
+        void ExpectDiagnostic(double start, LegIKCause cause)
+        {
+            Present(start, 1);
+            for (var i = 1; i < 12; i++)
+                Present(start + i * 0.25, 1);
+            LogAssert.Expect(UnityEngine.LogType.Warning, "SA Leg IK on 'local rig': " + LegIKAdvice.Message(cause));
+            Present(start + 3, 1);
+            Present(start + 3.25, 1);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void LocalTransformsDiagnoseOnlyLiveLegsAndRestartAfterFootLoss()
+        {
+            manager.SetName(rig, "local rig");
+            var valid = Leg;
+            var stale = valid;
+            stale.Foot = Node(lower, FootRest);
+            manager.DestroyEntity(stale.Foot);
+            stale.State.Planted = 1;
+            var feet = manager.GetBuffer<LegIKFoot>(rig);
+            feet.Add(stale);
+            feet.Add(default);
+            ExpectDiagnostic(0, LegIKCause.NoGround);
+            manager.DestroyEntity(foot);
+            Present(3.5, 0);
+            foot = Node(lower, FootRest);
+            valid.Foot = foot;
+            Leg = valid;
+            ExpectDiagnostic(3.75, LegIKCause.NoGround);
+        }
+
+        [Test]
+        public void WorldScaleAndLocalHierarchyGiveTheSameReachDiagnostic()
+        {
+            manager.SetName(rig, "local rig");
+            manager.SetComponentData(lower, LocalTransform.FromScale(3f));
+            ExpectDiagnostic(0, LegIKCause.BadFootShape);
+            manager.AddComponent<Disabled>(rig);
+            Present(3.5, 0);
+            manager.RemoveComponent<Disabled>(rig);
+            manager.SetComponentData(lower, LocalTransform.FromPosition(LowerRest));
+            manager.AddComponentData(foot, new LocalToWorld { Value = float4x4.Scale(3f) });
+            ExpectDiagnostic(3.75, LegIKCause.BadFootShape);
+        }
+
+        [Test]
+        public void SolverRechecksTheRootAndReplacementFootAfterStructuralChanges()
+        {
+            manager.AddComponent<Disabled>(step);
+            for (var i = 0; i < 8; i++)
+                Animate(float3.zero, 0f);
+            Assert.AreEqual(floor, Leg.Support);
+            manager.RemoveComponent<LocalTransform>(rig);
+            SolvePose(0f);
+            Assert.AreEqual(Entity.Null, Leg.Support);
+            Assert.AreEqual(0, Leg.State.Planted);
+            manager.AddComponentData(rig, new LocalToWorld { Value = float4x4.identity });
+            for (var i = 0; i < 8; i++)
+                SolvePose(0f);
+            Assert.AreEqual(floor, Leg.Support);
+            manager.DestroyEntity(foot);
+            foot = Node(lower, FootRest);
+            SolvePose(0f);
+            Assert.AreEqual(Entity.Null, Leg.Support);
+            var replacement = Leg;
+            replacement.Foot = foot;
+            Leg = replacement;
+            manager.AddComponentData(rig, LocalTransform.FromPosition(float3.zero));
+            for (var i = 0; i < 8; i++)
+                Animate(float3.zero, 0f);
+            Assert.AreEqual(floor, Leg.Support);
+        }
+
+        [Test]
+        public void DisabledLimbsReleaseThePinAndResumeFromAnimation()
+        {
+            for (var i = 0; i < 8; i++)
+                Animate(float3.zero, 0f);
+            Assert.AreEqual(1, Leg.State.Planted);
+            Assert.AreEqual(floor, Leg.Support);
+            manager.SetName(rig, "moving rig");
+            foreach (var bone in new[] { upper, lower, foot })
+            {
+                LogAssert.Expect(UnityEngine.LogType.Log, "SA Leg IK on 'moving rig': feet are planted. Green crosses in the Scene view mark each planted foot (Tools > SA > Show Leg IK Contacts turns them off).");
+                Present(frame / 60.0, 1);
+                manager.AddComponent<Disabled>(bone);
+                Present(frame / 60.0, 0);
+                Animate(float3.zero, 0f);
+                Assert.AreEqual(0, Leg.State.Planted);
+                Assert.AreEqual(Entity.Null, Leg.Support);
+                Assert.AreEqual(float3.zero, Leg.SupportAnchor);
+                Assert.AreEqual(quaternion.identity, manager.GetComponentData<LocalTransform>(upper).Rotation);
+                manager.RemoveComponent<Disabled>(bone);
+                for (var i = 0; i < 8; i++)
+                    Animate(float3.zero, 0f);
+                Assert.AreEqual(1, Leg.State.Planted);
+                Assert.AreEqual(floor, Leg.Support);
+            }
+        }
+
+        [Test]
+        public void WatcherRetiresBrokenLinksAndTheLastCharacter()
+        {
+            Present(0, 1);
+            var leg = Leg;
+            var broken = leg;
+            broken.State.Planted = 1;
+            broken.Lower = Entity.Null;
+            Leg = broken;
+            Present(0.1, 0);
+            broken.Lower = upper;
+            Leg = broken;
+            Present(0.2, 0);
+            Leg = leg;
+            Present(0.3, 1);
+            manager.RemoveComponent<LocalTransform>(foot);
+            Present(0.4, 0);
+            manager.AddComponentData(foot, LocalTransform.FromPosition(FootRest));
+            Present(0.5, 1);
+            manager.RemoveComponent<LocalTransform>(rig);
+            Present(0.6, 0);
+            manager.AddComponentData(rig, LocalTransform.FromPosition(float3.zero));
+            Present(0.7, 1);
+            manager.SetComponentEnabled<LegIK>(rig, false);
+            Present(0.8, 0);
+            manager.SetComponentEnabled<LegIK>(rig, true);
+            Present(0.9, 1);
+            manager.DestroyEntity(rig);
+            Present(1, 0);
             LogAssert.NoUnexpectedReceived();
         }
 

@@ -17,7 +17,7 @@
   "samples": [
     {
       "displayName": "Reactions Demo",
-      "description": "Two characters: an active ragdoll that takes hits, and an inertialized locomotion switcher. Tools/SA/Build Reactions Demo builds it with the Humanoid Clips mannequin, or with Robot Kyle when the project has it.",
+      "description": "Install Input System (com.unity.inputsystem) before importing this sample or the demo scripts will fail to compile. Two characters: an active ragdoll that takes hits, and an inertialized locomotion switcher. Tools/SA/Build Reactions Demo builds it with the Humanoid Clips mannequin, or with Robot Kyle when the project has it.",
       "path": "Samples~/ReactionsDemo"
     }
   ]

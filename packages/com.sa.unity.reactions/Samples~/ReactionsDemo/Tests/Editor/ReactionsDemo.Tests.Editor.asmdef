@@ -1,0 +1,27 @@
+{
+  "name": "ReactionsDemo.Tests.Editor",
+  "rootNamespace": "SA.Reactions.Samples.Tests.Editor",
+  "references": [
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner",
+    "ReactionsDemo",
+    "Unity.Entities",
+    "Unity.Physics",
+    "SA.Reactions.Character"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

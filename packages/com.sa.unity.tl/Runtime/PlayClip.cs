@@ -1,6 +1,8 @@
 using System;
 using Tl;
+#if SA_TL_ECS && SA_TL_MOTION
 using Unity.Entities;
+#endif
 
 [assembly: Tl.Unity.TlMenuEntries]
 
@@ -29,11 +31,31 @@ namespace SA.Tl
         Hold,
     }
 
+    [TlPresentation]
     [TlClip("SA/Play Clip")]
     public struct PlayClip
     {
+#if SA_TL_ECS && SA_TL_MOTION && SA_TL_ANIMATOR
+        [System.ComponentModel.Description("Choose a non-legacy AnimationClip for a scene Animator and run Tools > SA > Bind Tl Animator Clips after changes. For a baked rig choose a clip from its animation packs.")]
+#elif SA_TL_ECS && SA_TL_MOTION
+        [System.ComponentModel.Description("Choose an animation from this character's Rig Authoring > Animation packs.")]
+#elif SA_TL_ANIMATOR
+        [System.ComponentModel.Description("Choose a non-legacy AnimationClip for a scene Animator and run Tools > SA > Bind Tl Animator Clips after changes.")]
+#else
+        [System.ComponentModel.Description("Install com.sa.unity for baked rigs or com.sa.unity.tl.animator for scene Animators to play this clip.")]
+#endif
         public AnimationClipRef Clip;
+#if SA_TL_ECS && SA_TL_MOTION && SA_TL_ANIMATOR
+        [System.ComponentModel.Description("Baked rig transition time in seconds. 0 switches immediately. Scene Animators always switch immediately.")]
+#elif SA_TL_ECS && SA_TL_MOTION
+        [System.ComponentModel.Description("Transition time in seconds. 0 switches immediately.")]
+#elif SA_TL_ANIMATOR
+        [System.ComponentModel.Description("Unused on a scene Animator; scene Animators always switch immediately.")]
+#else
+        [System.ComponentModel.Description("Transition time in seconds when com.sa.unity is installed. 0 switches immediately.")]
+#endif
         public float BlendSeconds;
+        [System.ComponentModel.Description("Use the animation's Loop Time, loop continuously or hold the final pose.")]
         public ClipEnd End;
     }
 
@@ -87,6 +109,7 @@ namespace SA.Tl
         public ushort AppliedClipIndex;
     }
 
+#if SA_TL_ECS && SA_TL_MOTION
     [InternalBufferCapacity(0)]
     public struct ClipSource : IBufferElementData
     {
@@ -101,4 +124,5 @@ namespace SA.Tl
         public bool Is(in AnimationClipRef clip) =>
             clip.Is(new AnimationClipRef { AssetX = AssetX, AssetY = AssetY, AssetZ = AssetZ, AssetW = AssetW, LocalId = LocalId });
     }
+#endif
 }

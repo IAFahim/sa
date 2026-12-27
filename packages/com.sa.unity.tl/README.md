@@ -1,7 +1,22 @@
 SA Timeline Clips
 =================
 
-For an ordinary scene Animator, install [SA Animator Timeline](../com.sa.unity.animator/README.md) and use **Tools > SA > Set Up Animator Timeline**. The SA Play Clip and Scrub Clip entries below target baked ECS rigs.
+**Presentation Clock** on Play Clip and Scrub Clip controls the optional scene Animator receiver. Choose **Logical** for baked rigs. The Burst consumer processes Play requests and Scrub phases on simulation ticks. Rendering reads the rig’s existing pose. Use a separate [scene Animator](../com.sa.unity.tl.animator/README.md) for fractional visual playback.
+
+
+## Install
+
+Use **Window > Package Manager > + > Install package from disk** and choose each package's `package.json` in order. Keep all SA packages on the same revision. Install `com.tl.unity` from `unity/com.tl.unity` in the Tl checkout first. Both SA Timeline packages require Tl `0.4.0-preview.1`. Several revisions share this version. Choose a checkout with per-track GameObject targets (`TlTrack.TargetOf`) and the field defaults and tooltips from Tl #817. For the root installation example, verify that Tl main includes these changes before importing.
+
+- **Scene Animator** — add `packages/com.sa.unity.tl` and `packages/com.sa.unity.tl.animator`. Follow [SA Tl Animator](../com.sa.unity.tl.animator/README.md) to bind **SA/Play Clip** and **SA/Scrub Clip**. This path works without Entities.
+- **Baked ECS rig** — add `packages/com.sa.motion.unity`, `packages/com.sa.unity` and `packages/com.sa.unity.tl`. Installing `com.sa.unity` enables the systems, baker and **SA/Play Layer**. The [first animation walkthrough](../../README.md#install) explains the rig setup.
+- **Both** — add `packages/com.sa.unity.tl.animator` to the baked rig installation. For a native Unity Animation Track, see the independent [SA Animator Timeline](../com.sa.unity.animator/README.md) package.
+
+New **Play Layer** and **Scrub Clip** clips start at **Weight** 1 with the updated Tl generator. On older clips that still have **Weight** 0, picking the first animation sets it to 1. After that your value stays, including 0, when you reopen the Timeline or pick another animation. The Inspector says so when a clip cannot show.
+
+The optional **Clip Switcher** sample requires the baked ECS rig installation and `com.humanoid.clips` for its mannequin and animations. With that package available, import **Clip Switcher** from **Package Manager > SA Timeline Clips > Samples**, choose **Tools > SA > Build Clip Switcher** and press Play. [Sample instructions](Samples~/ClipSwitcher/README.md)
+
+## Play Clip on a baked rig
 
 Play SA animation clips from a Tl timeline. In the Timeline window, add an **SA/Play Clip** clip and drag an animation clip onto its **Clip** field. When the timeline reaches the clip's start, the character switches to that animation.
 

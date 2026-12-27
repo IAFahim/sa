@@ -24,6 +24,23 @@ using Hash128 = Unity.Entities.Hash128;
 
 namespace SA.Tests
 {
+    internal struct BurningReference : IComponentData
+    {
+        public Entity Group;
+    }
+
+    internal sealed class BurningReferenceBaker : Baker<LinkedEntityGroupAuthoring>
+    {
+        public override void Bake(LinkedEntityGroupAuthoring authoring)
+        {
+            if (GetComponent<RigAuthoring>() == null)
+                return;
+            foreach (var group in GetComponentsInChildren<LinkedEntityGroupAuthoring>())
+                if (group.name == "Burning")
+                    AddComponent(GetEntity(TransformUsageFlags.Dynamic), new BurningReference { Group = GetEntity(group.gameObject, TransformUsageFlags.Dynamic) });
+        }
+    }
+
     public class PoseOnlyBakeTests
     {
         const string ProbeKey = "SA.Tests.PoseOnlyBakeTests.Folder";
@@ -174,6 +191,114 @@ namespace SA.Tests
             return root;
         }
 
+        static TextAsset ShapeSource(Animation.AssetId target, int channel)
+        {
+            var bytes = new List<byte>();
+            foreach (var part in new[] { target.A, target.B, target.C, target.D })
+                bytes.AddRange(BitConverter.GetBytes(part));
+            var key = BitConverter.ToString(bytes.ToArray()).Replace("-", "").ToLowerInvariant();
+            var text = "{\"schemaVersion\":1,\"targetRigId\":\"" + key + "\",\"units\":\"metres\",\"up\":\"+Y\",\"grounding\":\"Free\","
+                + "\"supports\":[{\"bone\":1,\"offset\":[0,0,0]},{\"bone\":2,\"offset\":[0,0,0]}],"
+                + "\"channels\":[{\"id\":" + channel + ",\"name\":\"Height\",\"min\":-1,\"max\":1}]}";
+            var path = Folder + "/Source" + channel + ".txt";
+            File.WriteAllText(path, text);
+            AssetDatabase.ImportAsset(path);
+            return AssetDatabase.LoadAssetAtPath<TextAsset>(path);
+        }
+
+        static IEnumerator AwaitShape(World world, uint channel, List<Animation.AssetId> definitions)
+        {
+            var timer = Stopwatch.StartNew();
+            while (timer.Elapsed.TotalSeconds < LoadSeconds)
+            {
+                yield return null;
+                world.Update();
+                world.EntityManager.CompleteAllTrackedJobs();
+                var entity = Find(world.EntityManager, "ShapeProbe");
+                if (entity == Entity.Null || !world.EntityManager.HasComponent<Shape.Unity.ShapeDefinitionRef>(entity))
+                    continue;
+                var blob = world.EntityManager.GetComponentData<Shape.Unity.ShapeDefinitionRef>(entity).Value;
+                if (blob.Value.Channels.Length == 1 && blob.Value.Channels[0].Id == channel)
+                {
+                    definitions.Add(blob.Value.Definition);
+                    yield break;
+                }
+            }
+            Assert.Fail("Expected baked shape channel " + channel);
+        }
+
+        [UnityTest]
+        public IEnumerator DefinitionSourceChangesMatchCleanShapeBake()
+        {
+            var scene = NewScene();
+            CreateFolder();
+            var material = new Material(Shader.Find("SA/Skinned Lit"));
+            AssetDatabase.CreateAsset(material, Folder + "/Skin.mat");
+            Mesh mesh = null;
+            AnimationClip clip = null;
+            var root = Character("ShapeProbe", SharedBones.Entities, ref mesh, material, ref clip, false);
+            SceneManager.MoveGameObjectToScene(root, scene);
+            var family = root.GetComponent<SharedFamilyAuthoring>();
+            Assert.IsTrue(ShapeRigContext.Describe(family.Rig, family, out _, out _, out var target, out var error), error);
+            var first = ShapeSource(target, 11);
+            var second = ShapeSource(target, 22);
+            var definition = ScriptableObject.CreateInstance<Shape.Unity.ShapeDefinitionAsset>();
+            AssetDatabase.CreateAsset(definition, Folder + "/Shape.asset");
+            var shape = root.AddComponent<Shape.Unity.ShapeAuthoring>();
+            shape.Family = family;
+            shape.Definition = definition;
+            var path = Folder + "/Shape.unity";
+            Assert.IsTrue(EditorSceneManager.SaveScene(scene, path));
+            Close(scene);
+            var definitions = new List<Animation.AssetId>();
+            var host = NewScene();
+            try
+            {
+                var holder = new GameObject("ShapeSubScene");
+                SceneManager.MoveGameObjectToScene(holder, host);
+                holder.SetActive(false);
+                var subScene = holder.AddComponent<SubScene>();
+                LogAssert.Expect(LogType.Error, "SA: shape 'ShapeProbe': no shape definition assigned. Fix: assign a .sashape TextAsset on a ShapeDefinitionAsset, then rebake.");
+                subScene.SceneAsset = AssetDatabase.LoadAssetAtPath<SceneAsset>(path);
+                holder.SetActive(true);
+                SubSceneUtility.EditScene(subScene);
+                Assert.IsTrue(subScene.IsLoaded);
+                yield return null;
+                var world = World.DefaultGameObjectInjectionWorld;
+                Assert.IsNotNull(world, "Live baking requires the Editor world.");
+                var timer = Stopwatch.StartNew();
+                while (Find(world.EntityManager, "ShapeProbe") == Entity.Null)
+                {
+                    if (timer.Elapsed.TotalSeconds > LoadSeconds)
+                        Assert.Fail("The open SubScene did not bake the shared rig.");
+                    yield return null;
+                    world.Update();
+                }
+                LogAssert.NoUnexpectedReceived();
+                var sources = new[] { first, second };
+                for (var i = 0; i < sources.Length; i++)
+                {
+                    using var serialized = new SerializedObject(definition);
+                    serialized.FindProperty("Source").objectReferenceValue = sources[i];
+                    Assert.IsTrue(serialized.ApplyModifiedPropertiesWithoutUndo());
+                    AssetDatabase.SaveAssetIfDirty(definition);
+                    yield return AwaitShape(world, i == 0 ? 11u : 22u, definitions);
+                }
+            }
+            finally
+            {
+                Close(host);
+            }
+            mesh = AssetDatabase.LoadAssetAtPath<Mesh>(MeshPath);
+            Assert.IsTrue(mesh != null, MeshPath);
+            using var clean = Load(path, out var sceneEntity);
+            yield return AwaitShape(clean, 22u, definitions);
+            GC.KeepAlive(mesh);
+            Assert.AreNotEqual(definitions[0], definitions[1]);
+            Assert.AreEqual(definitions[1], definitions[2]);
+            Assert.IsTrue(SceneSystem.IsSceneLoaded(clean.Unmanaged, sceneEntity));
+        }
+
         const double LoadSeconds = 600.0;
 
         static World Load(string scenePath, out Entity sceneEntity)
@@ -266,6 +391,35 @@ namespace SA.Tests
             {
                 UnityEngine.Object.DestroyImmediate(root);
             }
+        }
+
+        [Test]
+        public void GameTransformRequestsKeepThePathThatSkinDrawsAloneWouldLose()
+        {
+            using var world = new World("SA.GameTransform");
+            var manager = world.EntityManager;
+            var actor = manager.CreateEntity();
+            var model = manager.CreateEntity();
+            var joint = manager.CreateEntity();
+            var mesh = manager.CreateEntity();
+            var effect = manager.CreateEntity();
+            var unused = manager.CreateEntity();
+            manager.AddComponentData(model, new TransformAuthoring { RuntimeParent = actor });
+            manager.AddComponentData(joint, new TransformAuthoring { RuntimeParent = model });
+            manager.AddComponentData(mesh, new TransformAuthoring { AuthoringParent = joint });
+            manager.AddComponentData(effect, new TransformAuthoring { RuntimeParent = model });
+            manager.AddComponentData(unused, new TransformAuthoring { AuthoringParent = model });
+            manager.AddBuffer<BakedSkin>(actor).Add(new BakedSkin { Renderer = mesh });
+            var bones = manager.AddBuffer<BakedBone>(actor);
+            foreach (var item in new[] { model, joint, effect, unused })
+                bones.Add(new BakedBone { Value = item });
+
+            world.GetOrCreateSystemManaged<BoneBakingSystem>().Update();
+
+            Assert.IsFalse(manager.HasComponent<BakingOnlyEntity>(effect));
+            Assert.IsFalse(manager.HasComponent<BakingOnlyEntity>(model));
+            Assert.IsTrue(manager.HasComponent<BakingOnlyEntity>(joint));
+            Assert.IsTrue(manager.HasComponent<BakingOnlyEntity>(unused));
         }
 
         [TestCase(false, true)]
@@ -632,6 +786,121 @@ namespace SA.Tests
                 Assert.Less(timer.Elapsed.TotalSeconds, MoveSeconds, "waiting for the spawned character to reach " + spot);
                 yield return null;
             }
+        }
+
+        static Entity BurningOf(EntityManager manager, Entity actor)
+        {
+            Assert.IsTrue(manager.HasComponent<BurningReference>(actor), "the game baker must store a reference");
+            var burning = manager.GetComponentData<BurningReference>(actor).Group;
+            Assert.IsTrue(manager.Exists(burning), "Burning was stripped from " + actor);
+            Assert.AreEqual(burning, EffectOf(manager, actor));
+            var model = manager.GetComponentData<Parent>(burning).Value;
+            Assert.AreNotEqual(actor, model);
+            Assert.AreEqual(actor, manager.GetComponentData<Parent>(model).Value);
+            return burning;
+        }
+
+        static void CheckBurning(EntityManager manager, Entity actor, bool visible, Material material)
+        {
+            var group = BurningOf(manager, actor);
+            var shapes = 0;
+            foreach (var member in manager.GetBuffer<LinkedEntityGroup>(group))
+            {
+                Assert.AreEqual(visible, manager.IsEnabled(member.Value));
+                if (!manager.HasComponent<MaterialMeshInfo>(member.Value))
+                    continue;
+                Assert.IsFalse(manager.HasComponent<Skin>(member.Value));
+                Assert.AreEqual(4, DepthBelow(manager, member.Value, actor, group));
+                var array = manager.GetSharedComponent<RenderMeshArray>(member.Value);
+                CheckEffectMaterial(array.GetMaterial(manager.GetComponentData<MaterialMeshInfo>(member.Value)), material);
+                shapes++;
+            }
+            Assert.AreEqual(1, shapes);
+        }
+
+        [UnityTest]
+        [Timeout(900000)]
+        public IEnumerator BurningUnderTheModelKeepsItsBakedReferenceOnEachCharacter()
+        {
+            TestRigs.RequireGpu();
+            var scene = NewScene();
+            SceneManager.SetActiveScene(scene);
+            CreateFolder();
+            var skin = new Material(Shader.Find("SA/Skinned Lit"));
+            var plain = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            plain.SetColor("_BaseColor", EffectTint);
+            AssetDatabase.CreateAsset(skin, Folder + "/Body.mat");
+            AssetDatabase.CreateAsset(plain, Folder + "/Effect.mat");
+            Mesh mesh = null;
+            AnimationClip clip = null;
+            for (var index = 0; index < 4; index++)
+            {
+                var actor = Character("BurningActor" + index, index == 3 ? SharedBones.PoseOnly : SharedBones.Entities, ref mesh, skin, ref clip, false);
+                if (index < 2)
+                {
+                    UnityEngine.Object.DestroyImmediate(actor.GetComponent<SharedFamilyAuthoring>());
+                    actor.GetComponent<RigAuthoring>().Engine = index == 0 ? Engine.Gpu : Engine.Cpu;
+                }
+                actor.AddComponent<LinkedEntityGroupAuthoring>();
+                var burning = new GameObject("Burning");
+                burning.transform.SetParent(actor.transform.Find("Armature"), false);
+                burning.AddComponent<LinkedEntityGroupAuthoring>();
+                var part = new GameObject("Part").transform;
+                part.SetParent(burning.transform, false);
+                var flame = EffectShape("Flame", part, Vector3.up, plain);
+                burning.SetActive(false);
+                Assert.AreEqual(0, SkinnedMeshConversion.Convert(actor), "Burning is a switchable group");
+                Assert.IsFalse(flame.TryGetComponent<SkinAuthoring>(out _));
+                CheckEffectMaterial(flame.GetComponent<MeshRenderer>().sharedMaterial, plain);
+            }
+            SaveNestedScene(scene, mesh);
+            Close(scene);
+            SaveClosedHost(NewScene());
+            yield return new EnterPlayMode();
+            skin = AssetDatabase.LoadAssetAtPath<Material>(Folder + "/Body.mat");
+            plain = AssetDatabase.LoadAssetAtPath<Material>(Folder + "/Effect.mat");
+            mesh = PreloadMesh(out var characters);
+            var world = World.DefaultGameObjectInjectionWorld;
+            var manager = world.EntityManager;
+            var loaded = SceneSystem.LoadSceneAsync(world.Unmanaged, characters.SceneGUID,
+                new SceneSystem.LoadParameters { Flags = SceneLoadFlags.BlockOnImport | SceneLoadFlags.BlockOnStreamIn });
+            var timer = Stopwatch.StartNew();
+            while (!SceneSystem.IsSceneLoaded(world.Unmanaged, loaded))
+            {
+                Assert.Less(timer.Elapsed.TotalSeconds, LoadSeconds, "waiting for the closed Burning scene");
+                yield return null;
+            }
+            using var query = manager.CreateEntityQuery(typeof(BurningReference), typeof(Rig));
+            using var actors = query.ToEntityArray(Allocator.Persistent);
+            Assert.AreEqual(4, actors.Length);
+            foreach (var actor in actors)
+            {
+                CheckBurning(manager, actor, false, plain);
+                var first = manager.Instantiate(actor);
+                var second = manager.Instantiate(actor);
+                var group = BurningOf(manager, first);
+                Assert.AreNotEqual(group, BurningOf(manager, actor));
+                Assert.AreNotEqual(group, BurningOf(manager, second));
+                manager.SetEnabled(group, true);
+                yield return null;
+                CheckBurning(manager, first, true, plain);
+                CheckBurning(manager, second, false, plain);
+                CheckBurning(manager, actor, false, plain);
+                manager.SetEnabled(group, false);
+                manager.SetEnabled(BurningOf(manager, actor), true);
+                yield return null;
+                CheckBurning(manager, first, false, plain);
+                CheckBurning(manager, actor, true, plain);
+                CheckBurning(manager, second, false, plain);
+                manager.DestroyEntity(first);
+                manager.DestroyEntity(second);
+                yield return null;
+                Assert.IsFalse(manager.Exists(group));
+                manager.SetEnabled(BurningOf(manager, actor), false);
+            }
+            GC.KeepAlive(skin);
+            GC.KeepAlive(mesh);
+            LogAssert.NoUnexpectedReceived();
         }
 
         [UnityTest]

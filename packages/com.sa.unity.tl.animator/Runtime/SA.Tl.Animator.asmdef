@@ -1,0 +1,8 @@
+{
+  "name": "SA.Tl.Animator",
+  "versionDefines": [
+    { "name": "com.sa.unity", "expression": "", "define": "SA_TL_ECS" },
+    { "name": "com.sa.motion.unity", "expression": "", "define": "SA_TL_MOTION" }
+  ],
+  "references": ["SA.Tl", "SA.Runtime", "Tl.Core", "Tl.Unity", "Tl.Unity.Tracks"]
+}

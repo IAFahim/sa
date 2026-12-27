@@ -28,8 +28,15 @@ namespace SA.Inbetween.Clips
         Entity entity;
         SaClipHandle clip;
         int piece = -1;
-        float elapsed;
+        double elapsed;
         bool wanted;
+        SaChainAsset attachedChain;
+        ChainPlayback attachedPlayback;
+        SaClipAsset attachedAsset;
+        int attachedCount;
+        float attachedDuration;
+        float attachedSpeed;
+        bool attachedLoop;
 
         public int Piece => piece;
 
@@ -45,7 +52,6 @@ namespace SA.Inbetween.Clips
         {
             Detach();
             world = null;
-            piece = -1;
             wanted = false;
             Status = "Stopped";
         }
@@ -55,9 +61,33 @@ namespace SA.Inbetween.Clips
             if (clip.IsValid && world != null && world.IsCreated)
                 SaClipRuntime.Detach(world.EntityManager, entity, clip);
             clip = default;
+            attachedChain = null;
+            attachedAsset = null;
+            piece = -1;
         }
 
-        internal void Update()
+        bool SourceChanged()
+        {
+            if (Chain == null || Chain != attachedChain || Playback != attachedPlayback)
+                return true;
+            if (Playback == ChainPlayback.Whole)
+                return Loop != attachedLoop || Chain.Whole == null || Chain.Whole != attachedAsset;
+            if (Chain.Pieces == null || piece < 0 || piece >= Chain.Pieces.Count || Chain.Pieces.Count != attachedCount)
+                return true;
+            var current = Chain.Pieces[piece];
+            return current.Clip == null || current.Clip != attachedAsset ||
+                current.Duration != attachedDuration || current.Speed != attachedSpeed;
+        }
+
+        internal void Update() => Tick(Time.deltaTime);
+
+        internal void Tick(float deltaTime)
+        {
+            if (PrepareTick(deltaTime))
+                StartWhenReady();
+        }
+
+        internal bool PrepareTick(float deltaTime)
         {
             if (clip.IsValid)
             {
@@ -65,26 +95,75 @@ namespace SA.Inbetween.Clips
                 {
                     Stop();
                     Status = SaClipRuntime.PlaybackUnavailable;
-                    return;
+                    return false;
                 }
-                if (Playback != ChainPlayback.PieceByPiece) return;
-                elapsed += Time.deltaTime;
-                if (elapsed < Chain.Pieces[piece].Duration) return;
-                var next = Chain.Next(piece, Loop);
-                Detach();
-                if (next < 0)
+                if (SourceChanged())
                 {
-                    Status = "Finished " + Chain.name;
-                    piece = -1;
-                    return;
+                    Stop();
+                    Play();
                 }
-
-                Attach(next, elapsed - Chain.Pieces[piece].Duration);
-                return;
+                else
+                {
+                    Advance(deltaTime);
+                    return false;
+                }
             }
 
+            return wanted;
+        }
+
+        void Advance(float deltaTime)
+        {
+            if (Playback != ChainPlayback.PieceByPiece) return;
+            if (!(deltaTime > 0f) || float.IsInfinity(deltaTime)) return;
+            elapsed += deltaTime;
+            if (elapsed < attachedDuration) return;
+
+            var index = piece;
+            var remaining = elapsed;
+            var duration = attachedDuration;
+            var cycle = 0.0;
+            while (remaining >= duration)
+            {
+                remaining -= duration;
+                cycle += duration;
+                index++;
+                if (index == Chain.Pieces.Count)
+                {
+                    if (!Loop)
+                    {
+                        Detach();
+                        Status = "Finished " + Chain.name;
+                        return;
+                    }
+                    index = 0;
+                }
+                if (index == piece)
+                    remaining %= cycle;
+                duration = Chain.Pieces[index].Duration;
+                if (!ValidDuration(duration))
+                {
+                    InvalidDuration();
+                    return;
+                }
+            }
+
+            Detach();
+            Attach(index, remaining);
+        }
+
+        static bool ValidDuration(float duration) => duration > 0f && !float.IsInfinity(duration);
+
+        void InvalidDuration()
+        {
+            Stop();
+            Status = "Piece duration must be positive and finite; bake the chain again";
+        }
+
+        internal void StartWhenReady()
+        {
             if (!wanted) return;
-            if (Chain == null || (Playback == ChainPlayback.Whole ? Chain.Whole == null : Chain.Pieces.Count == 0))
+            if (Chain == null || (Playback == ChainPlayback.Whole ? Chain.Whole == null : Chain.Pieces == null || Chain.Pieces.Count == 0))
             {
                 Status = "No chain assigned (bake a Chain Track, then drop its _Chain asset here)";
                 return;
@@ -110,26 +189,40 @@ namespace SA.Inbetween.Clips
             Attach(0, 0f);
         }
 
-        void Attach(int index, float carry)
+        void Attach(int index, double carry)
         {
             var whole = Playback == ChainPlayback.Whole;
-            var asset = whole ? Chain.Whole : Chain.Pieces[index].Clip;
-            if (asset == null || asset.Bytes.Length == 0)
+            var block = whole ? default : Chain.Pieces[index];
+            if (!whole && !ValidDuration(block.Duration))
+            {
+                InvalidDuration();
+                return;
+            }
+            var asset = whole ? Chain.Whole : block.Clip;
+            if (asset == null || asset.Bytes == null || asset.Bytes.Length == 0)
             {
                 Status = "Piece " + index + " has no clip; bake the chain again";
                 return;
             }
 
-            if (!SaClipRuntime.TryAttach(world.EntityManager, entity, asset.Bytes, whole && Loop, index == 0, out clip, out var error))
+            var speed = block.Speed > 0f && !float.IsInfinity(block.Speed) ? block.Speed : 1f;
+            if (!SaClipRuntime.TryAttach(world.EntityManager, entity, asset.Bytes, whole && Loop, true,
+                speed, carry * speed, out clip, out var error))
             {
                 Status = error;
                 return;
             }
 
-            if (!whole && Chain.Pieces[index].Speed > 0f) SaClipRuntime.SetSpeed(world.EntityManager, entity, clip, Chain.Pieces[index].Speed);
+            attachedChain = Chain;
+            attachedPlayback = Playback;
+            attachedAsset = asset;
+            attachedLoop = Loop;
+            attachedCount = whole ? 0 : Chain.Pieces.Count;
+            attachedDuration = block.Duration;
+            attachedSpeed = block.Speed;
             piece = index;
-            elapsed = whole ? 0f : Mathf.Max(0f, carry);
-            Status = "Playing " + (whole ? Chain.name : Chain.Pieces[index].Name);
+            elapsed = carry;
+            Status = "Playing " + (whole ? Chain.name : block.Name);
         }
     }
 }

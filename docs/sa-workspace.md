@@ -39,6 +39,12 @@ The first seven directories are under `packages/`. The last four are under `inbe
 | `com.sa.inbetween.sa.timeline` | Author and bake generated sequences in Unity Timeline |
 | `com.sa.inbetween.install` | Install published tools and packages from a release |
 
+## Install from Git
+
+For a Unity project without a source checkout, use the [Git URLs and first animation walkthrough](../README.md#install-in-unity). Add the motion bridge before the ECS host. For Timeline, install Tl first and SA Timeline Clips last. Keep both Timeline packages in the project manifest when loading Tl from Git. Each Git dependency needs its own entry.
+
+For a reproducible import, replace each `#main` with a full commit hash, check `Packages/packages-lock.json` against those hashes and keep it with `Packages/manifest.json`. The [Timeline package guide](../packages/com.sa.unity.tl/README.md) describes the Tl version used by the example.
+
 ## Install local Unity packages
 
 With Unity closed, point your project's `Packages/manifest.json` dependencies at the package directories. For example, if `sa` and the Unity project are siblings, merge these entries into `dependencies` for playback on Unity 7.
@@ -54,7 +60,7 @@ When upgrading from `com.sa.motion.unity` 0.1.3 or earlier, replace the DLL brid
 
 For optional packages, include their SA dependencies from the same checkout. Check each `package.json` for external dependencies. Include FBX Exporter for clip authoring and Unity Timeline for Timeline integration. For example, the generated clip importer uses the two packages above plus `file:../../sa/inbetween/unity/com.sa.inbetween.sa`. Standalone generation uses `file:../../sa/inbetween/unity/com.sa.inbetween`. See the [Inbetween guide](../inbetween/README.md) for tools, model and project settings. The release installer can rewrite the manifest, so omit it for local development.
 
-For ordinary Layers, install `com.sa.unity.layers` and the dependencies in its manifest. Locomotion, motion matching, layer masks, warping, IK and recovery work without Tl. Existing projects that relied on Layers to pull in Tl must now keep `com.sa.unity.tl` 0.1.3 or later explicit in their project manifest. It brings `com.tl.unity` through its own manifest. Use the same checkout of SA for all three packages so they share the mask resolver in `SA.Runtime`.
+For ordinary Layers, install `com.sa.unity.layers` and the dependencies in its manifest. Locomotion, motion matching, layer masks, warping, IK and recovery work without Tl. Existing projects that relied on Layers to pull in Tl must now keep `com.sa.unity.tl` 0.1.3 or later explicit in their project manifest. Include `com.tl.unity` explicitly for Git or local installs. Use the same checkout of SA for all three packages so they share the mask resolver in `SA.Runtime`.
 
 The optional assemblies under `Runtime/Timeline`, `Editor/Timeline` and `Tests/Timeline` activate together when the SA Tl package is present. The original `LayeredCharacterAuthoring.EnableTimelineDrivers` field still controls baking of motion control and warp drivers. Without Tl the field is inert. A single `SA.Layers.MotionWarpSystem` runs in either installation. The Timeline variant reads restart and scrub state inside the same parallel job. Both variants use the same warp step.
 

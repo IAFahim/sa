@@ -18,6 +18,17 @@ namespace SA.Reactions
     {
         public const int MaxLegs = 8;
         uint frame;
+        EntityQueryMask activeBones;
+
+        public void OnCreate(ref SystemState state)
+        {
+            activeBones = ActiveBones(ref state);
+        }
+
+        internal static EntityQueryMask ActiveBones(ref SystemState state) =>
+            new EntityQueryBuilder(Allocator.Temp).WithAll<LocalTransform>().WithNone<Disabled>()
+                .WithOptions(EntityQueryOptions.IncludePrefab | EntityQueryOptions.IncludeSystems | EntityQueryOptions.IncludeMetaChunks)
+                .Build(ref state).GetEntityQueryMask();
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
@@ -34,6 +45,7 @@ namespace SA.Reactions
                 Parents = SystemAPI.GetComponentLookup<Parent>(true),
                 Post = SystemAPI.GetComponentLookup<PostTransformMatrix>(true),
                 Fixed = SystemAPI.GetComponentLookup<LocalToWorld>(true),
+                Bones = activeBones,
                 Ragdolls = SystemAPI.GetComponentLookup<Ragdoll>(true),
                 Clips = SystemAPI.GetBufferLookup<ClipAsset>(true),
                 States = SystemAPI.GetBufferLookup<ClipState>(true)
@@ -55,6 +67,41 @@ namespace SA.Reactions
             return total > 0f ? weighted / total : 1f;
         }
 
+        internal static bool Active(in LegIKFoot leg, in EntityQueryMask bones) =>
+            leg.Upper.Index >= 0 && leg.Lower.Index >= 0 && leg.Foot.Index >= 0
+            && leg.Upper != leg.Lower && leg.Upper != leg.Foot && leg.Lower != leg.Foot
+            && bones.MatchesIgnoreFilter(leg.Upper) && bones.MatchesIgnoreFilter(leg.Lower) && bones.MatchesIgnoreFilter(leg.Foot);
+
+        internal static float4x4 WorldMatrix(Entity entity, in ComponentLookup<LocalTransform> transforms,
+            in ComponentLookup<Parent> parents, in ComponentLookup<PostTransformMatrix> post, in ComponentLookup<LocalToWorld> worlds)
+        {
+            TryWorldMatrix(entity, transforms, parents, post, worlds, out var matrix);
+            return matrix;
+        }
+
+        static bool TryWorldMatrix(Entity entity, in ComponentLookup<LocalTransform> transforms,
+            in ComponentLookup<Parent> parents, in ComponentLookup<PostTransformMatrix> post, in ComponentLookup<LocalToWorld> worlds,
+            out float4x4 matrix)
+        {
+            matrix = float4x4.identity;
+            for (var depth = 0; depth < 256 && entity != Entity.Null; depth++)
+            {
+                if (!transforms.TryGetComponent(entity, out var transform))
+                {
+                    if (!worlds.TryGetComponent(entity, out var world))
+                        return depth > 0;
+                    matrix = math.mul(world.Value, matrix);
+                    return true;
+                }
+                var local = transform.ToMatrix();
+                if (post.TryGetComponent(entity, out var adjustment))
+                    local = math.mul(local, adjustment.Value);
+                matrix = math.mul(local, matrix);
+                entity = parents.TryGetComponent(entity, out var parent) ? parent.Value : Entity.Null;
+            }
+            return true;
+        }
+
         [BurstCompile]
         [WithAll(typeof(CpuEngine), typeof(BoneEntity))]
         partial struct SolveJob : IJobEntity
@@ -66,6 +113,7 @@ namespace SA.Reactions
             [ReadOnly] public ComponentLookup<Parent> Parents;
             [ReadOnly] public ComponentLookup<PostTransformMatrix> Post;
             [ReadOnly] public ComponentLookup<LocalToWorld> Fixed;
+            public EntityQueryMask Bones;
             [ReadOnly] public ComponentLookup<Ragdoll> Ragdolls;
             [ReadOnly] public BufferLookup<ClipAsset> Clips;
             [ReadOnly] public BufferLookup<ClipState> States;
@@ -75,7 +123,9 @@ namespace SA.Reactions
                 var resumed = ik.LastFrame + 1u != Frame;
                 ik.LastFrame = Frame;
                 var physical = Ragdolls.HasComponent(entity) && Ragdolls[entity].Spawned == 1 && Ragdolls[entity].BlendLeft <= 0f;
-                if (resumed || physical)
+                var root = float4x4.identity;
+                var unavailable = physical || !TryWorldMatrix(entity, Transforms, Parents, Post, Fixed, out root);
+                if (resumed || unavailable)
                 {
                     ik.State = default;
                     for (var i = 0; i < feet.Length; i++)
@@ -83,20 +133,20 @@ namespace SA.Reactions
                         var reset = feet[i];
                         reset.State = default;
                         reset.Support = Entity.Null;
+                        reset.SupportAnchor = default;
                         feet[i] = reset;
                     }
-                    if (physical)
+                    if (unavailable)
                         return;
                 }
                 var count = math.min(feet.Length, MaxLegs);
                 if (count == 0)
                     return;
-                var root = Matrix(entity);
                 var rootScale = math.max(0.01f, math.length(root.c1.xyz));
                 var up = math.normalizesafe(root.c1.xyz, math.up());
                 var forward = math.normalizesafe(root.c2.xyz, new float3(0f, 0f, 1f));
                 var parameters = ik.Params;
-                var pelvis = ik.Pelvis != Entity.Null && Transforms.HasComponent(ik.Pelvis);
+                var pelvis = ik.Pelvis != Entity.Null && ik.Pelvis.Index >= 0 && Bones.MatchesIgnoreFilter(ik.Pelvis);
                 if (!pelvis)
                     parameters.PelvisWeight = 0f;
                 var bodyScale = math.max(0.01f, ik.BodyScale) * rootScale;
@@ -109,17 +159,23 @@ namespace SA.Reactions
                 Span<LegState> states = stackalloc LegState[count];
                 Span<LegPose> poses = stackalloc LegPose[count];
                 Span<Entity> supports = stackalloc Entity[count];
+                var active = 0;
                 for (var i = 0; i < count; i++)
                 {
                     var foot = feet[i];
-                    if (!Transforms.HasComponent(foot.Upper) || !Transforms.HasComponent(foot.Lower) || !Transforms.HasComponent(foot.Foot))
+                    if (!Active(foot, Bones))
                     {
+                        foot.State = default;
+                        foot.Support = Entity.Null;
+                        foot.SupportAnchor = default;
+                        feet[i] = foot;
                         inputs[i] = default;
-                        shapes[i] = foot.Shape;
+                        shapes[i] = default;
                         states[i] = default;
                         supports[i] = Entity.Null;
                         continue;
                     }
+                    active++;
                     var upper = Matrix(foot.Upper);
                     var lower = Matrix(foot.Lower);
                     var ankle = Matrix(foot.Foot);
@@ -160,6 +216,11 @@ namespace SA.Reactions
                     };
                     shapes[i] = shape;
                     states[i] = foot.State;
+                }
+                if (active == 0)
+                {
+                    ik.State = default;
+                    return;
                 }
                 var shift = Conversions.ToUnity(LegRig.Step(parameters, bodyScale, weight, ref ik.State, states, inputs, shapes,
                     Conversions.ToMotion(root.c3.xyz), Conversions.ToMotion(up), Conversions.ToMotion(forward), DeltaTime, poses));
@@ -205,21 +266,7 @@ namespace SA.Reactions
                 Transforms[bone] = local;
             }
 
-            float4x4 Matrix(Entity entity)
-            {
-                var matrix = float4x4.identity;
-                for (var depth = 0; depth < 256 && entity != Entity.Null; depth++)
-                {
-                    if (!Transforms.HasComponent(entity))
-                        return Fixed.HasComponent(entity) ? math.mul(Fixed[entity].Value, matrix) : matrix;
-                    var local = Transforms[entity].ToMatrix();
-                    if (Post.HasComponent(entity))
-                        local = math.mul(local, Post[entity].Value);
-                    matrix = math.mul(local, matrix);
-                    entity = Parents.HasComponent(entity) ? Parents[entity].Value : Entity.Null;
-                }
-                return matrix;
-            }
+            float4x4 Matrix(Entity entity) => WorldMatrix(entity, Transforms, Parents, Post, Fixed);
 
             void SetRotation(Entity bone, quaternion rotation)
             {

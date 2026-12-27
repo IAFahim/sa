@@ -18,7 +18,7 @@ namespace SA.Inbetween.Timeline.PlayTests
 
         static Transform Rig(GameObject root)
         {
-            root.AddComponent<Animator>();
+            root.AddComponent<Animator>().cullingMode = AnimatorCullingMode.AlwaysAnimate;
             var hips = new GameObject("Hips").transform;
             hips.SetParent(root.transform, false);
             return hips;
@@ -78,10 +78,17 @@ namespace SA.Inbetween.Timeline.PlayTests
             director.timeUpdateMode = DirectorUpdateMode.GameTime;
             director.time = 0;
             director.Play();
-            var begun = Time.realtimeSinceStartup;
-            while (Time.realtimeSinceStartup - begun < 0.5f) yield return null;
+            var deadline = Time.realtimeSinceStartupAsDouble + 5;
+            var frames = 0;
+            while (director.time < 0.5 && Time.realtimeSinceStartupAsDouble < deadline)
+            {
+                yield return null;
+                frames++;
+            }
+
+            Assert.That(director.time, Is.GreaterThanOrEqualTo(0.5), $"Timeline stalled after {frames} frames with time scale {Time.timeScale:R}");
             Assert.That(director.state, Is.EqualTo(PlayState.Playing));
-            Assert.That(hips.localPosition.x, Is.GreaterThan(0.2f));
+            Assert.That(hips.localPosition.x, Is.GreaterThan(0.2f), $"Director at {director.time:R} s after {frames} frames with time scale {Time.timeScale:R}");
             Assert.That(still.localPosition, Is.EqualTo(Vector3.zero));
         }
     }

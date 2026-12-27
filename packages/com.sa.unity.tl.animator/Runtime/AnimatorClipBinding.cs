@@ -1,0 +1,181 @@
+using System;
+using System.Collections.Generic;
+#if UNITY_EDITOR
+using UnityEditor.SceneManagement;
+using UnityEngine.SceneManagement;
+#endif
+using Tl.Unity;
+using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
+
+namespace SA.Tl
+{
+    [Serializable]
+    internal struct AnimatorClipSource
+    {
+        public AnimationClipRef Key;
+        public AnimationClip Asset;
+    }
+
+    public abstract class AnimatorClipBinding<T> : TlBinding<T> where T : unmanaged
+    {
+        [SerializeField, HideInInspector] AnimatorClipSource[] sources = Array.Empty<AnimatorClipSource>();
+        Animator target;
+        PlayableGraph graph;
+        AnimationClipPlayable current;
+        AnimationPlayableOutput output;
+        AnimationClip active;
+        readonly List<Pose> original = new List<Pose>();
+        bool reported;
+
+        readonly struct Pose
+        {
+            readonly Transform bone;
+            readonly Vector3 position;
+            readonly Quaternion rotation;
+            readonly Vector3 scale;
+
+            public Pose(Transform item)
+            {
+                bone = item;
+                position = item.localPosition;
+                rotation = item.localRotation;
+                scale = item.localScale;
+            }
+
+            public void Restore()
+            {
+                if (bone == null)
+                    return;
+                bone.SetLocalPositionAndRotation(position, rotation);
+                bone.localScale = scale;
+            }
+        }
+
+        public void Register(AnimationClipRef key, AnimationClip asset)
+        {
+            if (!key.IsSet || asset == null)
+                return;
+            ResetState();
+            var index = 0;
+            while (index < sources.Length && !sources[index].Key.Is(key))
+                index++;
+            if (index == sources.Length)
+                Array.Resize(ref sources, index + 1);
+            sources[index] = new AnimatorClipSource { Key = key, Asset = asset };
+        }
+
+        protected abstract void ReleaseOtherBinding();
+
+        protected AnimationClip Resolve(in AnimationClipRef key)
+        {
+            foreach (var source in sources)
+                if (source.Key.Is(key) && source.Asset != null && !source.Asset.legacy)
+                    return source.Asset;
+            if (!reported)
+            {
+                Debug.LogWarning($"{name}: assign a non-legacy AnimationClip in Timeline and run Tools > SA > Bind Tl Animator Clips on the director.", this);
+                reported = true;
+            }
+            return null;
+        }
+
+        protected void SamplePose(AnimationClip asset, double seconds, float weight)
+        {
+            if (asset == null || !(weight > 0f) || !double.IsFinite(seconds))
+            {
+                Release();
+                return;
+            }
+            if (target == null)
+                target = GetComponent<Animator>();
+            if (target == null || !target.isActiveAndEnabled)
+            {
+                Release();
+                if (!reported)
+                {
+                    Debug.LogWarning($"{name}: add and enable an Animator on the Tl track target.", this);
+                    reported = true;
+                }
+                return;
+            }
+            if (active != asset || !graph.IsValid())
+            {
+                Release();
+                ReleaseOtherBinding();
+                Capture(target.transform);
+#if UNITY_EDITOR
+                if (!Application.IsPlaying(gameObject))
+                    EditorSceneManager.sceneSaving += BeforeSave;
+#endif
+                graph = PlayableGraph.Create(name);
+                graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                current = AnimationClipPlayable.Create(graph, asset);
+                current.SetSpeed(0);
+                output = AnimationPlayableOutput.Create(graph, name, target);
+                output.SetSourcePlayable(current);
+                graph.Play();
+                active = asset;
+            }
+            var time = Math.Clamp(seconds, 0d, asset.length);
+            if (asset.isLooping && time >= asset.length && asset.length > 0)
+                time = asset.length * (1d - 1e-7d);
+            current.SetTime(time);
+            output.SetWeight(weight);
+            graph.Evaluate(0);
+        }
+
+        protected void UnsupportedLayer()
+        {
+            Release();
+            if (reported)
+                return;
+            Debug.LogWarning($"{name}: set Scrub Clip to layer 0 and Override for scene Animator playback.", this);
+            reported = true;
+        }
+
+        public override void ResetState()
+        {
+            reported = false;
+            Release();
+        }
+
+        void Capture(Transform bone)
+        {
+            original.Add(new Pose(bone));
+            for (var i = 0; i < bone.childCount; i++)
+            {
+                var child = bone.GetChild(i);
+                if (!child.TryGetComponent<Animator>(out _))
+                    Capture(child);
+            }
+        }
+
+#if UNITY_EDITOR
+        void BeforeSave(Scene scene, string path)
+        {
+            if (gameObject.scene == scene)
+                ResetState();
+        }
+#endif
+
+        void Release()
+        {
+            if (graph.IsValid())
+                graph.Destroy();
+            if (original.Count == 0)
+                return;
+#if UNITY_EDITOR
+            EditorSceneManager.sceneSaving -= BeforeSave;
+#endif
+            foreach (var pose in original)
+                pose.Restore();
+            original.Clear();
+            active = null;
+        }
+
+        protected void OnDisable() => ResetState();
+        protected void OnDestroy() => ResetState();
+    }
+}

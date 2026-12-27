@@ -15,6 +15,7 @@ namespace SA.Editor
     {
         public Entity Value;
         public bool NeedsPostTransform;
+        public bool KeepHierarchy;
     }
 
     [TemporaryBakingType]
@@ -101,12 +102,10 @@ namespace SA.Editor
                 errors.Add($"Autoplay clip '{authoring.Autoplay.name}' is not in Clips.");
             if (clips.Count >= ushort.MaxValue || masks.Count >= ushort.MaxValue)
                 errors.Add("a rig supports fewer than 65535 clips and masks.");
+            var clipHashes = RigBuilder.ClipHashes(authoring, clips, errors);
             var names = new HashSet<string>();
-            foreach (var clip in clips)
-                if (!names.Add("clip:" + AnimationDiscovery.Name(authoring, clip, clips)))
-                    errors.Add($"two clips resolve to the same name '{clip.name}'. Change an animation's name in the resolved animations list.");
             foreach (var mask in masks)
-                if (!names.Add("mask:" + mask.name))
+                if (!names.Add(mask.name))
                     errors.Add($"two masks are named '{mask.name}'. Mask names must be unique per rig.");
             foreach (var meshRenderer in GetComponentsInChildren<SkinnedMeshRenderer>())
                 if (RigBuilder.InRig(root, meshRenderer.transform))
@@ -117,6 +116,23 @@ namespace SA.Editor
 
             var skeleton = RigBuilder.Skeleton(root, clips, skins, errors, authoring.ExtraBones);
             var skeletonSet = new HashSet<Transform>(skeleton);
+            foreach (var group in GetComponentsInChildren<LinkedEntityGroupAuthoring>())
+                DependsOn(group);
+            var switches = RigBuilder.SwitchableObjects(root, skeleton, skins);
+            var reported = new HashSet<Transform>();
+            foreach (var skin in skins)
+            {
+                if (skin.Bones == null || skin.Bones.Length != 1 || skin.Bones[0] != skin.transform)
+                    continue;
+                for (var t = skin.transform; t != null && t != root; t = t.parent)
+                {
+                    if (t.gameObject.activeSelf && !t.TryGetComponent<LinkedEntityGroupAuthoring>(out _))
+                        continue;
+                    if (reported.Add(t))
+                        Debug.LogWarning($"SA: {authoring.name}: '{AnimationUtility.CalculateTransformPath(t, root)}' includes a rigid skin on '{skin.name}'. To switch this group, remove Skin Authoring from its effect meshes, restore their original materials and add Linked Entity Group Authoring to '{t.name}'.", authoring);
+                    break;
+                }
+            }
             if (authoring.MotionBone != null)
             {
                 DependsOn(authoring.MotionBone);
@@ -124,7 +140,10 @@ namespace SA.Editor
                     errors.Add("MotionBone must be part of this rig's skeleton.");
             }
             foreach (var bone in skeleton)
+            {
                 DependsOn(bone);
+                IsActive(bone);
+            }
             for (var i = 0; i < skins.Count; i++)
                 RigBuilder.ValidateSkin(skins[i], meshes[i], skeletonSet, errors);
             var cpu = authoring.Engine == Engine.Cpu || authoring.FootIK || features.Length > 0;
@@ -132,7 +151,7 @@ namespace SA.Editor
                 foreach (var renderer in GetComponentsInChildren<Renderer>())
                     if (RigBuilder.InRig(root, renderer.transform) && !renderer.TryGetComponent<SkinAuthoring>(out _) && Draws(renderer))
                         for (var t = renderer.transform; t != null && t != root; t = t.parent)
-                            if (skeletonSet.Contains(t))
+                            if (skeletonSet.Contains(t) && !switches.Contains(renderer.transform))
                             {
                                 errors.Add($"renderer '{renderer.name}' sits under bone '{t.name}'. GPU rigs cannot carry rigid attachments; use Engine.Cpu or skin it.");
                                 break;
@@ -148,7 +167,7 @@ namespace SA.Editor
                     if (RigBuilder.InRig(root, renderer.transform) && Draws(renderer)
                         && (!renderer.TryGetComponent<SkinAuthoring>(out var binding) || binding.Rig != authoring))
                         for (var t = renderer.transform; t != null && t != root; t = t.parent)
-                            if (skeletonSet.Contains(t))
+                            if (skeletonSet.Contains(t) && !switches.Contains(renderer.transform))
                             {
                                 errors.Add($"Bones is PoseOnly, but renderer '{renderer.name}' sits under bone '{t.name}' and needs that bone entity to carry it." + fix + ", or skin the renderer.");
                                 break;
@@ -204,7 +223,7 @@ namespace SA.Editor
                 }
                 if (cpu)
                     RecordScaleChannels(ref asset.Value, nonuniform);
-                resolvedClips.Add(new ClipAsset { Value = asset, NameHash = RigBuilder.Hash(AnimationDiscovery.Name(authoring, clip, clips)), FootIK = authoring.UsesFootIK(clip) ? 1f : 0f, Mirror = authoring.IsMirrored(clip) });
+                resolvedClips.Add(new ClipAsset { Value = asset, NameHash = clipHashes[resolvedClips.Count], FootIK = authoring.UsesFootIK(clip) ? 1f : 0f, Mirror = authoring.IsMirrored(clip) });
             }
             var entity = GetEntity(TransformUsageFlags.Dynamic);
             AddComponent(entity, new Rig { Value = rig });
@@ -250,12 +269,18 @@ namespace SA.Editor
                     Fade = 1f
                 });
 
-            var keptForSkins = new HashSet<Transform>();
+            var retained = new HashSet<Transform>();
+            foreach (var item in switches)
+            {
+                var parent = item;
+                while (parent != null && parent != root && retained.Add(parent))
+                    parent = parent.parent;
+            }
             foreach (var skinAuth in skins)
-                keptForSkins.Add(skinAuth.transform);
+                retained.Add(skinAuth.transform);
             var boneEntities = new NativeArray<Entity>(skeleton.Count, Allocator.Temp);
             for (var b = 0; b < skeleton.Count; b++)
-                boneEntities[b] = GetEntity(skeleton[b], (cpu && !poseOnly) || keptForSkins.Contains(skeleton[b]) ? TransformUsageFlags.Dynamic : TransformUsageFlags.None);
+                boneEntities[b] = GetEntity(skeleton[b], (cpu && !poseOnly) || retained.Contains(skeleton[b]) ? TransformUsageFlags.Dynamic : TransformUsageFlags.None);
             if (cpu)
                 AddComponent<CpuEngine>(entity);
             if (cpu && !poseOnly)
@@ -276,7 +301,7 @@ namespace SA.Editor
                 AddBuffer<TransitionIntent>(entity);
             var baked = AddBuffer<BakedBone>(entity);
             for (var b = 0; b < boneEntities.Length; b++)
-                baked.Add(new BakedBone { Value = boneEntities[b], NeedsPostTransform = NeedsPostTransform(ref rig.Value, nonuniform, b) });
+                baked.Add(new BakedBone { Value = boneEntities[b], KeepHierarchy = retained.Contains(skeleton[b]), NeedsPostTransform = NeedsPostTransform(ref rig.Value, nonuniform, b) });
 
             var bakedClips = new List<BlobAssetReference<Clip>>(clipAssets.Length);
             for (var i = 0; i < clipAssets.Length; i++)
@@ -342,12 +367,34 @@ namespace SA.Editor
     [UpdateInGroup(typeof(BakingSystemGroup), OrderFirst = true)]
     internal partial class BoneBakingSystem : SystemBase
     {
+        void KeepPath(Entity current, Entity rig, HashSet<Entity> path, bool skin)
+        {
+            while (current != Entity.Null && current != rig && EntityManager.HasComponent<TransformAuthoring>(current) && path.Add(current))
+            {
+                var transform = EntityManager.GetComponentData<TransformAuthoring>(current);
+                current = skin && transform.AuthoringParent != Entity.Null ? transform.AuthoringParent : transform.RuntimeParent;
+            }
+        }
+
         protected override void OnUpdate()
         {
             var commands = new EntityCommandBuffer(Allocator.Temp);
-            foreach (var (bones, bakedSkins, entity) in SystemAPI.Query<DynamicBuffer<BakedBone>, DynamicBuffer<BakedSkin>>().WithEntityAccess().WithOptions(EntityQueryOptions.IncludePrefab | EntityQueryOptions.IncludeDisabledEntities))
+            var skinPaths = new HashSet<Entity>();
+            var requested = new HashSet<Entity>();
+            foreach (var (bones, skins, entity) in SystemAPI.Query<DynamicBuffer<BakedBone>, DynamicBuffer<BakedSkin>>().WithEntityAccess().WithOptions(EntityQueryOptions.IncludePrefab | EntityQueryOptions.IncludeDisabledEntities))
             {
                 var kept = EntityManager.HasComponent<CpuEngine>(entity) && EntityManager.HasBuffer<BoneEntity>(entity);
+                if (!kept)
+                {
+                    skinPaths.Clear();
+                    requested.Clear();
+                    foreach (var skin in skins)
+                        KeepPath(skin.Renderer, entity, skinPaths, true);
+                    foreach (var bone in bones)
+                        if (!skinPaths.Contains(bone.Value) && EntityManager.HasComponent<TransformAuthoring>(bone.Value)
+                            && EntityManager.GetComponentData<TransformAuthoring>(bone.Value).RuntimeParent != Entity.Null)
+                            KeepPath(bone.Value, entity, requested, false);
+                }
                 foreach (var bone in bones)
                 {
                     if (!EntityManager.Exists(bone.Value))
@@ -357,14 +404,7 @@ namespace SA.Editor
                         commands.AddComponent<PoseDriven>(bone.Value);
                         continue;
                     }
-                    var isSkinRenderer = false;
-                    for (var i = 0; i < bakedSkins.Length; i++)
-                        if (bakedSkins[i].Renderer == bone.Value)
-                        {
-                            isSkinRenderer = true;
-                            break;
-                        }
-                    if (!isSkinRenderer)
+                    if (!bone.KeepHierarchy && !requested.Contains(bone.Value))
                         commands.AddComponent<BakingOnlyEntity>(bone.Value);
                 }
             }

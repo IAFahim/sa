@@ -26,6 +26,10 @@ The `com.sa.motion.unity` 0.1.4 bridge supplies the shared SA.Motion, SA.Animati
 3. Choose **Start animation**, **In place by default**, **Smooth transitions**, and optionally **Plant feet on ground**. Smooth transitions and foot IK enable CPU bones automatically. Foot IK needs the Reactions package and Unity Physics ground colliders.
 4. Put the resulting prefab in a subscene and press Play.
 
+To switch a flame or shield on one spawned character, add Unity’s **Linked Entity Group Authoring** to the effect parent before setup, even when it starts on. Put the plain meshes underneath. Keep the effect under a stationary model transform or beside the skeleton. Bake the effect parent with `GetEntity(effect, TransformUsageFlags.Dynamic)`. Call `EntityManager.SetEnabled` on the copy’s effect entity to switch its children together. For a moving hand or head attachment use CPU with bone entities. GPU and PoseOnly preserve the authored attachment transform relative to the character.
+
+For an effect converted by an older setup, remove **Skin Authoring** from the effect’s rigid meshes and reassign their original materials. Keep **Skin Authoring** on the character’s skinned body. Rebake the SubScene.
+
 Open **Resolved animations** to rename a clip or toggle **In place** for it. Packs may contain clips with the same name: later entries get a source-qualified name; changing that name does not duplicate their sampled data. Imported source clips are preserved. Humanoid animation packs use the character's Humanoid Avatar; generic clips require a compatible hierarchy.
 
 Bone overrides, masks, sample rate and engine selection live under **Advanced**. The setup action keeps textures, colors and every material slot. A material on a URP Shader Graph keeps its graph: setup writes a skinned copy to `Assets/SA/Shaders/<graph guid>/` that passes the graph's vertex position, normal and tangent through `Skin_float` from `Runtime/Shaders/Skinning.hlsl` and adds the `_SaSkin` per-instance property, leaving every other node as it was. Other materials use the bundled URP skinning shader.

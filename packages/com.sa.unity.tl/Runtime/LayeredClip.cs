@@ -1,3 +1,4 @@
+#if SA_TL_ECS && SA_TL_MOTION
 using System;
 using SA.Animation;
 using Tl;
@@ -7,16 +8,28 @@ namespace SA.Tl
     [TlClip("SA/Play Layer")]
     public struct LayeredClip
     {
+        [System.ComponentModel.Description("Choose an animation from this character's Rig Authoring > Animation packs.")]
         public AnimationClipRef Clip;
+        [System.ComponentModel.Description("Animation layer from 0 to 7. Layer 0 is the base.")]
         public byte Layer;
+        [System.ComponentModel.Description("Choose how this layer combines with the pose below it.")]
         public global::SA.ClipMode BlendMode;
+        [System.ComponentModel.Description("Choose which bones this layer affects. The mask must be available on the rig.")]
         public LayerMaskMode MaskMode;
+        [System.ComponentModel.Description("Influence from 0 to 1. Set 1 for full effect or 0 to hide this animation.")]
+        [System.ComponentModel.DefaultValue(1f)]
         public float Weight;
+        [System.ComponentModel.Description("Transition time in seconds. 0 switches immediately.")]
         public float BlendSeconds;
+        [System.ComponentModel.Description("Playback multiplier. Both 0 and 1 play at normal speed.")]
         public float Speed;
+        [System.ComponentModel.Description("Use the animation's Loop Time, loop continuously or hold the final pose.")]
         public ClipEnd End;
+        [System.ComponentModel.Description("Fade out this layer when the Timeline clip ends.")]
         public bool StopOnExit;
+        [System.ComponentModel.Description("Keep the current cycle phase when switching looping animations.")]
         public bool Synced;
+        [System.ComponentModel.Description("Swap left and right on a rig set up for mirroring.")]
         public bool Mirror;
     }
 
@@ -193,3 +206,4 @@ namespace SA.Tl
         }
     }
 }
+#endif

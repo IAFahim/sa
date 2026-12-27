@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.Entities.Hybrid.Baking;
 using Unity.Mathematics;
 using UnityEditor;
 using UnityEngine;
@@ -27,6 +28,23 @@ namespace SA.Editor
             var text = new FixedString64Bytes();
             text.CopyFromTruncated(name);
             return Names.Hash(text);
+        }
+
+        internal static uint[] ClipHashes(RigAuthoring rig, IReadOnlyList<AnimationClip> clips, List<string> errors)
+        {
+            var hashes = new uint[clips.Count];
+            var owners = new Dictionary<uint, string>();
+            for (var i = 0; i < clips.Count; i++)
+            {
+                var key = AnimationDiscovery.Name(rig, clips[i], clips);
+                var hash = Hash(key);
+                if (owners.TryGetValue(hash, out var first))
+                    errors.Add($"Clips '{first}' and '{key}' share the same SA lookup key. Rename one in Clip Options so their first 61 UTF-8 bytes differ.");
+                else
+                    owners.Add(hash, key);
+                hashes[i] = hash;
+            }
+            return hashes;
         }
 
         public static float ResolveSampleRate(AnimationClip clip, float sampleRate) =>
@@ -153,6 +171,24 @@ namespace SA.Editor
             var ordered = new List<Transform>(closure.Count);
             Collect(root, closure, ordered);
             return ordered;
+        }
+
+        internal static HashSet<Transform> SwitchableObjects(Transform root, IReadOnlyList<Transform> skeleton, IReadOnlyList<SkinAuthoring> skins)
+        {
+            var groups = new HashSet<Transform>();
+            foreach (var bone in skeleton)
+                if (bone.TryGetComponent<LinkedEntityGroupAuthoring>(out _) || !bone.gameObject.activeSelf)
+                    groups.Add(bone);
+            if (groups.Count == 0)
+                return groups;
+            foreach (var skin in skins)
+                for (var t = skin.transform; t != null && t != root; t = t.parent)
+                    groups.Remove(t);
+            var objects = new HashSet<Transform>();
+            foreach (var bone in skeleton)
+                if (groups.Contains(bone) || objects.Contains(bone.parent))
+                    objects.Add(bone);
+            return objects;
         }
 
         internal static bool InRig(Transform root, Transform bone)
