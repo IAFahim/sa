@@ -41,8 +41,8 @@ to do about it.
 - **4 Play in SA runtime** (First Bridge window) needs a Humanoid character and a demo scene with no other SubScene; it adds
   one SubScene with the SA character and leaves the Animator character as it is.
 - **Generated track on a Timeline**: each in-between is fitted to its gap (the generator works in steps of 4 frames, so it
-  plays up to 12 % faster or slower than generated); a **Model Picks** take keeps its own length, so the block after it starts
-  that much later into its clip. Hips matching needs the timeline's director in an open scene; without it the report says the
+  plays up to 12 % faster or slower than generated); a **Model Picks** take keeps its own length. On the Generated row, the landing and
+  later generated clips move together by the difference. Hips matching needs the timeline's director in an open scene; without it the report says the
   hips were not matched.
 - The very first preview frame after the Editor starts can render dark for an instant while shaders load; the next frame is
   lit.

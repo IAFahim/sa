@@ -209,6 +209,9 @@ the timeline so you can scrub and play it.
 Time is the wiring between clips. Nothing points at anything else; where a clip sits says what it is for.
 
 - A **Generate** clip makes the motion that fills its own time. Its length is the length of the motion (0.6 to 1.93 s per move).
+  **Model Picks** keeps the generated length. When a take plays longer or shorter than its window, the landing and all later
+  clips on the Generated row move together. A 0.97 s take in a 0.80 s window moves the landing 0.17 s later, starting at the
+  selected landing frame. The original Source and Generate clips keep their timing. Rebake to update the Generated row.
 - It **starts** from the pose at its first frame: the Source clip under that time (its pose at that moment), else the Source clip that
   ended last before it (its last frame). So leaving a jump at its top is: let the Generate clip start where the jump is at its top.
 - It **lands** on the pose at its end: the Source clip under that time, else the next Source clip (its first frame).

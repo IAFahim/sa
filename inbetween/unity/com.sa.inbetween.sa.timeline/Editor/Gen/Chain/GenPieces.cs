@@ -148,14 +148,55 @@ namespace SA.Inbetween.Timeline.Editor
             return source.Frame.Track is ChainTrack chain ? chain.Chain.Rig : GenRig.Auto;
         }
 
+        internal static List<(double Start, double End, double Shift)> Schedule(GenBakeRun run, AnimationTrack track)
+        {
+            var windows = new List<(double Start, double End, double Shift)>();
+            var clips = track.GetClips().Where(c => !GenOutputs.IsSourceCopy(c)).ToList();
+            var shift = 0.0;
+            foreach (var item in run.Jobs.OrderBy(j => j.Job.StartSeconds))
+            {
+                var job = item.Job;
+                if (!job.Export.PlaceOnTimeline) continue;
+                var clip = clips.FirstOrDefault(c => c.displayName == job.Name);
+                if (clip == null) continue;
+                clip.start = job.StartSeconds + shift;
+                shift = clip.end - job.EndSeconds;
+                windows.Add((job.StartSeconds, job.EndSeconds, shift));
+            }
+
+            return windows;
+        }
+
+        internal static IEnumerable<(double From, double To, double Start)> SourceRanges(double from, double to, List<(double Start, double End, double Shift)> windows)
+        {
+            var shift = 0.0;
+            foreach (var window in windows)
+            {
+                if (window.Start >= to) break;
+                if (window.Start - from >= ShortestPiece) yield return (from, window.Start, from + shift);
+                from = Math.Max(from, window.End);
+                shift = window.Shift;
+            }
+
+            if (to - from >= ShortestPiece) yield return (from, to, from + shift);
+        }
+
         public static string Place(GenBakeRun run, List<GenPiece> pieces)
         {
             var timeline = run.Timeline;
             var sources = SourcesToPlace(run);
             var track = GenOutputs.Track(timeline, sources.Count > 0);
-            if (track == null || sources.Count == 0) return "";
+            if (track == null) return "";
             Undo.RegisterCompleteObjectUndo(track, GenBake.UndoName);
-            var generated = track.GetClips().Where(c => !GenOutputs.IsSourceCopy(c)).OrderBy(c => c.start).ToList();
+            var windows = Schedule(run, track);
+            if (sources.Count == 0)
+            {
+                GenOutputs.RecalculateHolds(track);
+                EditorUtility.SetDirty(track);
+                EditorUtility.SetDirty(timeline);
+                AssetDatabase.SaveAssetIfDirty(timeline);
+                return "";
+            }
             var unused = track.GetClips().Where(GenOutputs.IsSourceCopy).ToList();
             var folder = Folder(timeline);
             if (!AssetDatabase.IsValidFolder(folder)) AssetDatabase.CreateFolder(GenRecipes.Folder(timeline), FolderName);
@@ -163,16 +204,10 @@ namespace SA.Inbetween.Timeline.Editor
             var problems = new List<string>();
             var written = new HashSet<string>();
             foreach (var source in sources)
+            foreach (var range in SourceRanges(source.Start, source.Start + source.Duration, windows))
             {
-                var start = source.Start;
-                var end = source.Start + source.Duration;
-                foreach (var clip in generated)
-                {
-                    if (clip.start <= start + Seam && clip.end > start) start = clip.end;
-                    else if (clip.start > start + Seam && clip.start < end) end = clip.start;
-                }
-
-                if (end - start < ShortestPiece) continue;
+                var start = range.Start;
+                var end = start + (range.To - range.From);
                 var character = CharacterFor(run, source);
                 if (character == null)
                 {
@@ -180,7 +215,7 @@ namespace SA.Inbetween.Timeline.Editor
                     continue;
                 }
 
-                if (!TryFrames(source, start, end, character, work, out var frames, out var error))
+                if (!TryFrames(source, range.From, range.To, character, work, out var frames, out var error))
                 {
                     problems.Add("'" + source.Frame.Clip.displayName + "': " + error);
                     continue;
@@ -195,7 +230,7 @@ namespace SA.Inbetween.Timeline.Editor
                     frames.Poses = SeamFix.Blend(frames.Poses, frames.Count, Rate, new SeamSide(last, beyond), null, piece.Chain.Chain.Seams);
                 }
 
-                piece.Name = TimelineBridge.SafeName(source.Frame.Clip.displayName) + "_" + Tick(start) + "-" + Tick(end);
+                piece.Name = TimelineBridge.SafeName(source.Frame.Clip.displayName) + "_" + Tick(range.From) + "-" + Tick(range.To);
                 if (!Write(piece, folder, work, character, GenOutputs.PlacesHumanoid(RigFor(run, source), character), out error))
                 {
                     problems.Add("'" + source.Frame.Clip.displayName + "': " + error);
