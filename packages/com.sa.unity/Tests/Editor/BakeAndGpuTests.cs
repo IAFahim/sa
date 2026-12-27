@@ -211,6 +211,40 @@ namespace SA.Tests
             StringAssert.Contains("cannot represent the frame count", unrepresentable.Rejection(clip));
         }
 
+        [TestCase(84.6f, 70, 10153)]
+        [TestCase(51.4f, 114, 6169)]
+        public void BuildClipReportsLongClipRejectionsToToolsAndTheConsole(float seconds, int bones, int frames)
+        {
+            var root = Node("Long rig", null, Vector3.zero, Quaternion.identity);
+            var skeleton = new List<Transform>();
+            for (var i = 0; i < bones; i++)
+                skeleton.Add(Node("Bone" + i, root, Vector3.zero, Quaternion.identity));
+            var clip = new AnimationClip { name = "Long take", frameRate = 30f };
+            created.Add(clip);
+            clip.SetCurve("Bone0", typeof(Transform), "m_LocalPosition.x", AnimationCurve.Linear(0f, 0f, seconds, 1f));
+            var rigId = RigBuilder.RigId(root, skeleton);
+            var key = RigBuilder.ClipKey(root, clip, 120f, rigId);
+            var notes = new List<string>();
+            var fromTool = RigBuilder.BuildClip(root, skeleton, clip, 120f, rigId, key, notes: notes);
+            if (fromTool.IsCreated)
+            {
+                fromTool.Dispose();
+                Assert.Fail("The tool baked an over-budget clip.");
+            }
+            Assert.AreEqual(1, notes.Count);
+            StringAssert.Contains("clip 'Long take'", notes[0]);
+            StringAssert.Contains($"120 Hz: {bones} bones, {frames} frames", notes[0]);
+            StringAssert.Contains("268435456 bytes allowed", notes[0]);
+            StringAssert.Contains("Lower Sample Rate on Rig Authoring or split the clip.", notes[0]);
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Error, "SA: Long rig: " + notes[0]);
+            var direct = RigBuilder.BuildClip(root, skeleton, clip, 120f, rigId, key);
+            if (direct.IsCreated)
+            {
+                direct.Dispose();
+                Assert.Fail("The direct call baked an over-budget clip.");
+            }
+        }
+
         [Test]
         public void LongClipBudgetDiagnosticDistinguishesAnAdaptiveRetryFromTheFirstAttempt()
         {
