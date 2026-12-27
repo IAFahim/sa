@@ -83,13 +83,19 @@ namespace SA.Inbetween.Clips
 
         internal void Tick(float deltaTime)
         {
+            if (PrepareTick(deltaTime))
+                StartWhenReady();
+        }
+
+        internal bool PrepareTick(float deltaTime)
+        {
             if (clip.IsValid)
             {
                 if (!IsPlaying)
                 {
                     Stop();
                     Status = SaClipRuntime.PlaybackUnavailable;
-                    return;
+                    return false;
                 }
                 if (SourceChanged())
                 {
@@ -99,11 +105,11 @@ namespace SA.Inbetween.Clips
                 else
                 {
                     Advance(deltaTime);
-                    return;
+                    return false;
                 }
             }
 
-            StartWhenReady();
+            return wanted;
         }
 
         void Advance(float deltaTime)
@@ -154,7 +160,7 @@ namespace SA.Inbetween.Clips
             Status = "Piece duration must be positive and finite; bake the chain again";
         }
 
-        void StartWhenReady()
+        internal void StartWhenReady()
         {
             if (!wanted) return;
             if (Chain == null || (Playback == ChainPlayback.Whole ? Chain.Whole == null : Chain.Pieces == null || Chain.Pieces.Count == 0))
