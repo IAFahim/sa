@@ -289,8 +289,11 @@ namespace SA.Tests
             {
                 Close(host);
             }
+            mesh = AssetDatabase.LoadAssetAtPath<Mesh>(MeshPath);
+            Assert.IsTrue(mesh != null, MeshPath);
             using var clean = Load(path, out var sceneEntity);
             yield return AwaitShape(clean, 22u, definitions);
+            GC.KeepAlive(mesh);
             Assert.AreNotEqual(definitions[0], definitions[1]);
             Assert.AreEqual(definitions[1], definitions[2]);
             Assert.IsTrue(SceneSystem.IsSceneLoaded(clean.Unmanaged, sceneEntity));
