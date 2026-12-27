@@ -44,6 +44,7 @@ namespace SA.Tl.Tests
         Scene saveScene;
         bool single;
         int previewCount;
+        int sceneCount;
 
         [SetUp]
         public void SetUp()
@@ -53,9 +54,12 @@ namespace SA.Tl.Tests
             saveScene = default;
             single = false;
             previewCount = EditorSceneManager.previewSceneCount;
+            sceneCount = SceneManager.sceneCount;
             var savesScene = TestContext.CurrentContext.Test.MethodName == nameof(SavingPreviewWritesRestAndPreservesControllerSkinAndMaterial);
             if (savesScene)
             {
+                Assert.That(previous.IsValid(), Is.True, "The starting scene must be valid.");
+                Assert.That(previous.isLoaded, Is.True, "The starting scene must be loaded.");
                 single = string.IsNullOrEmpty(previous.path);
                 if (single)
                     Assert.That(Application.isBatchMode && SceneManager.sceneCount == 1 && !dirty && previous.rootCount == 0,
@@ -84,15 +88,30 @@ namespace SA.Tl.Tests
                 Assert.That(previous.rootCount, Is.Zero);
             }
             else if (saveScene.IsValid() && saveScene.isLoaded)
-            {
-                Assert.That(SceneManager.SetActiveScene(previous), Is.True);
-                Assert.That(EditorSceneManager.CloseScene(saveScene, true), Is.True);
-            }
+                CloseAdditiveScene();
             if (!string.IsNullOrEmpty(folder) && AssetDatabase.IsValidFolder(folder))
-                Assert.That(AssetDatabase.DeleteAsset(folder), Is.True);
-            Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(previous));
+                Assert.That(AssetDatabase.DeleteAsset(folder), Is.True, $"Could not remove test folder {folder}.");
+            Assert.That(SceneManager.sceneCount, Is.EqualTo(sceneCount), "Teardown must restore the original scene count.");
+            Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(previous), "Teardown must restore the active scene.");
             Assert.That(previous.isDirty, Is.EqualTo(dirty));
-            Assert.That(EditorSceneManager.previewSceneCount, Is.EqualTo(previewCount));
+            Assert.That(EditorSceneManager.previewSceneCount, Is.EqualTo(previewCount), "Teardown must restore the original preview scene count.");
+        }
+
+        static void EnsureActive(Scene target)
+        {
+            Assert.That(target.IsValid(), Is.True, "Cannot activate an invalid scene.");
+            Assert.That(target.isLoaded, Is.True, $"Scene {target.handle} must be loaded before activation.");
+            if (SceneManager.GetActiveScene() != target)
+                Assert.That(SceneManager.SetActiveScene(target), Is.True,
+                    $"Could not switch to scene {target.handle} ({target.path}). Active handle is {SceneManager.GetActiveScene().handle}.");
+            Assert.That(SceneManager.GetActiveScene().handle, Is.EqualTo(target.handle), "Unexpected active scene after activation.");
+        }
+
+        void CloseAdditiveScene()
+        {
+            Assert.That(saveScene, Is.Not.EqualTo(previous), "Refusing to close the original scene.");
+            EnsureActive(previous);
+            Assert.That(EditorSceneManager.CloseScene(saveScene, true), Is.True, $"Could not close test scene {saveScene.handle}.");
         }
 
         void ImportInPreview(System.Action body)
@@ -239,7 +258,8 @@ namespace SA.Tl.Tests
         public void SavingPreviewWritesRestAndPreservesControllerSkinAndMaterial()
         {
             saveScene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, single ? NewSceneMode.Single : NewSceneMode.Additive);
-            Assert.That(SceneManager.SetActiveScene(saveScene), Is.True);
+            Assert.That(saveScene, Is.Not.EqualTo(previous), "NewScene must create a separate test scene.");
+            EnsureActive(saveScene);
             actors = new GameObject("Actors");
             Assert.That(actors.scene, Is.EqualTo(saveScene));
             var motion = Motion(8);
@@ -251,6 +271,7 @@ namespace SA.Tl.Tests
             var material = new Material(Shader.Find("Hidden/InternalErrorShader"));
             AssetDatabase.CreateAsset(material, folder + "/Skin.mat");
             var path = folder + "/Preview.unity";
+            Assert.That(controller, Is.Not.Null, "Failed to create Robot.controller.");
             actor.GetComponent<Animator>().runtimeAnimatorController = controller;
             var skin = actor.AddComponent<SkinnedMeshRenderer>();
             skin.bones = new[] { actor.transform.GetChild(0) };
@@ -268,22 +289,25 @@ namespace SA.Tl.Tests
             actor.transform.GetChild(0).localPosition = Vector3.left * 4;
             host.Seek(0.5);
             Expect(actor, 4);
-            Assert.That(EditorSceneManager.SaveScene(saveScene, path), Is.True);
+            Assert.That(EditorSceneManager.SaveScene(saveScene, path), Is.True, $"Could not save {path} during sampling.");
+            Assert.That(saveScene.path, Is.EqualTo(path));
+            Assert.That(saveScene.isDirty, Is.False, $"Scene {path} is still dirty immediately after saving.");
             Expect(actor, -4);
             host.Seek(0.25);
             Expect(actor, 2);
             host.Stop();
             Expect(actor, -4);
             if (!single)
-            {
-                Assert.That(SceneManager.SetActiveScene(previous), Is.True);
-                Assert.That(EditorSceneManager.CloseScene(saveScene, true), Is.True);
-            }
+                CloseAdditiveScene();
             saveScene = EditorSceneManager.OpenScene(path, single ? OpenSceneMode.Single : OpenSceneMode.Additive);
+            EnsureActive(saveScene);
             Assert.That(saveScene.path, Is.EqualTo(path));
+            Assert.That(actors == null, Is.True, "Reopening must unload the original Actors hierarchy.");
             actors = saveScene.GetRootGameObjects().Single();
             actor = actors.transform.Find("Robot").gameObject;
             Expect(actor, -4);
+            Assert.That(controller != null, Is.True, "Robot.controller must survive scene reload.");
+            Assert.That(material != null, Is.True, "Skin.mat must survive scene reload.");
             Assert.That(actor.GetComponent<Animator>().runtimeAnimatorController, Is.EqualTo(controller));
             skin = actor.GetComponent<SkinnedMeshRenderer>();
             Assert.That(skin.bones.Single(), Is.EqualTo(actor.transform.GetChild(0)));
