@@ -31,6 +31,7 @@ namespace SA.Tl
         Hold,
     }
 
+    [TlPresentation]
     [TlClip("SA/Play Clip")]
     public struct PlayClip
     {

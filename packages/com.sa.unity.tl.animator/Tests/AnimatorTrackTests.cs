@@ -1,6 +1,7 @@
 using System.Linq;
 using NUnit.Framework;
 using SA.Tl.Editor;
+using Tl;
 using Tl.Generated;
 using Tl.Unity;
 using Tl.Unity.Editor;
@@ -11,6 +12,7 @@ using UnityEngine;
 using UnityEngine.Playables;
 using UnityEngine.SceneManagement;
 using UnityEngine.Timeline;
+using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
 
 namespace SA.Tl.Tests
@@ -32,6 +34,23 @@ namespace SA.Tl.Tests
             var entries = TlMenuStubFiles.Wanted();
             Assert.That(entries.Values.Count(text => text.Contains("\"" + menu + "\"")), Is.EqualTo(1));
             Assert.That(entries[stub + ".cs"], Is.EqualTo(TlMenuStubFiles.Text(stub, menu, mirror)));
+        }
+    }
+
+    public sealed class AnimatorClockTests
+    {
+        [UnityTest]
+        public System.Collections.IEnumerator NativeDirectorSamplesLogicalAndFractionalPoses()
+        {
+            yield return new EnterPlayMode();
+            new AnimatorTrackTests().CheckClocks();
+        }
+
+        [UnityTearDown]
+        public System.Collections.IEnumerator LeaveClockTest()
+        {
+            if (Application.isPlaying)
+                yield return new ExitPlayMode();
         }
     }
 
@@ -205,6 +224,82 @@ namespace SA.Tl.Tests
             host.enabled = false;
             Expect(right, -5);
             Assert.That(right.GetComponent<Animator>().runtimeAnimatorController, Is.Null);
+        }
+
+        internal void CheckClocks()
+        {
+            folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "Clock" + System.Guid.NewGuid().ToString("N")));
+            Assert.That(folder, Is.Not.Empty);
+            try
+            {
+                foreach (var rate in new[] { 50, 60, 120 })
+                    CheckClock(rate);
+            }
+            finally
+            {
+                if (actors != null)
+                    Object.DestroyImmediate(actors);
+                Assert.That(AssetDatabase.DeleteAsset(folder), Is.True);
+            }
+        }
+
+        void CheckClock(int rate)
+        {
+            actors = new GameObject("Actors");
+            var motion = Motion(4);
+            AssetDatabase.CreateAsset(motion, folder + "/Move" + rate + ".anim");
+            var key = AnimationClipRefs.Of(motion);
+            var fixedActor = Actor("Logical", -1);
+            var visual = Actor("Visual", -2);
+            var reverse = Actor("Reverse", -3);
+            var player = actors.AddComponent<PlayableDirector>();
+            player.playOnAwake = false;
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            AssetDatabase.CreateAsset(timeline, folder + "/Clock" + rate + ".playable");
+            player.playableAsset = timeline;
+            AddTrack(player, timeline, fixedActor, key, false);
+            AddTrack(player, timeline, visual, key, false);
+            AddTrack(player, timeline, reverse, key, true);
+            var tracks = timeline.GetRootTracks().Cast<TlTrack>().ToArray();
+            foreach (var track in tracks)
+            {
+                using var serialized = new SerializedObject(track);
+                serialized.FindProperty("bakedRate").intValue = rate;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+                var window = track.GetClips().Single();
+                window.duration = track == tracks[2] ? (rate + 1d) / rate : 2;
+                var clip = (TlClip)window.asset;
+                if (track != tracks[0])
+                    clip.Clock = PresentationClock.Interpolated;
+                if (track == tracks[1])
+                    clip.Data = new SA_Tl_PlayClip_TlData { Clip = key, End = ClipEnd.Loop };
+            }
+            fixedActor.AddComponent<AnimatorPlayClip>().Register(key, motion);
+            visual.AddComponent<AnimatorPlayClip>().Register(key, motion);
+            reverse.AddComponent<AnimatorScrubClip>().Register(key, motion);
+            var host = actors.AddComponent<TlDirector>();
+            foreach (var fps in new[] { 30, 60, 144 })
+            for (var frame = 0; frame <= fps; frame++)
+            {
+                host.Seek(frame / (double)fps);
+                Assert.That(host.BindingError, Is.Null);
+                Expect(fixedActor, (float)(4d * System.Math.Round(frame / (double)fps * rate) / rate));
+                Expect(visual, 4f * (frame % fps) / fps);
+                Expect(reverse, 4f * (fps - frame) / fps);
+            }
+            host.Seek(1.25);
+            Expect(fixedActor, 4);
+            Expect(visual, 1);
+            host.Seek(0.255);
+            Expect(visual, 1.02f);
+            Expect(reverse, 2.98f);
+            Object.DestroyImmediate(visual);
+            host.Seek(0.375);
+            Expect(reverse, 2.5f);
+            host.Stop();
+            Expect(fixedActor, -1);
+            Expect(reverse, -3);
+            Object.DestroyImmediate(actors);
         }
 
         [TestCase(false)]

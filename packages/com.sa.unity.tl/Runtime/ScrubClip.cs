@@ -13,6 +13,7 @@ namespace SA.Tl
     public enum AnimatorBlendMode : byte { Override, Additive }
 #endif
 
+    [TlPresentation]
     [TlClip("SA/Scrub Clip")]
     public struct ScrubClip
     {

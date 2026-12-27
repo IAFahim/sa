@@ -1,9 +1,13 @@
+using System;
+using System.Runtime.InteropServices;
+using Tl;
+using Tl.Unity;
 using UnityEngine;
 
 namespace SA.Tl
 {
     [ExecuteAlways, DisallowMultipleComponent, AddComponentMenu("Tl/SA/Play Clip")]
-    public sealed class AnimatorPlayClip : AnimatorClipBinding<PlayClip>
+    public sealed class AnimatorPlayClip : AnimatorClipBinding<PlayClip>, ITlPresentationSampler
     {
         protected override void ReleaseOtherBinding()
         {
@@ -11,11 +15,19 @@ namespace SA.Tl
                 other.ResetState();
         }
 
-        protected override void Apply(in PlayClip value, int tick, int within, int length)
+        protected override void Apply(in PlayClip value, int tick, int within, int length) =>
+            Show(value, within / (double)TickRate);
+
+        void ITlPresentationSampler.SamplePresentation(in PresentationSample sample, ReadOnlySpan<byte> payload)
+        {
+            var value = MemoryMarshal.Read<PlayClip>(payload);
+            Show(value, sample.Seconds);
+        }
+
+        void Show(in PlayClip value, double seconds)
         {
             var request = PlayClipTrack.RequestOf(value, true);
             var asset = Resolve(request.Clip);
-            var seconds = within / 60d;
             if (asset != null && request.Loop && asset.length > 0)
                 seconds %= asset.length;
             SamplePose(asset, seconds, 1f);
