@@ -166,7 +166,7 @@ namespace SA.Inbetween.Clips.Tests
 
             var played = Model(rigParents, locals);
             var canonical = new Pose[SharedFamilyBake.CanonicalBones];
-            shared.Sample(Math.Min(sample, shared.Duration), SharedFamilyBake.CanonicalReferencePoses(), canonical);
+            Assert.AreEqual(AnimationError.None, shared.Sample(Math.Min(sample, shared.Duration), SharedFamilyBake.CanonicalReferencePoses(), canonical), when);
             Assert.IsTrue(FamilyClips.TryApply(plan, canonical, new[] { SaClipExport.RootAt(shared, Math.Min(sample, shared.Duration)) }, out var expectedLocals, out error), error);
             expectedLocals[0] = Pose.Identity;
             var expected = Model(parents, expectedLocals);
@@ -197,20 +197,39 @@ namespace SA.Inbetween.Clips.Tests
             AssetDatabase.ImportAsset(copyPath, ImportAssetOptions.ForceSynchronousImport);
             clip = AssetDatabase.LoadAssetAtPath<SaClipAsset>(copyPath);
             Assert.IsNotNull(clip, "the copied clip imports");
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            Assert.IsTrue(EditorSceneManager.SaveScene(scene, folder + "/Runtime Start.unity"));
+            model = AssetDatabase.LoadAssetAtPath<GameObject>(SyntyCharacter);
+            clip = AssetDatabase.LoadAssetAtPath<SaClipAsset>(copyPath);
+            Assert.IsTrue(SaCharacterSetup.TryCreate(model, clip, scene, Vector3.zero, out _, out var error), error);
+
+            yield return new EnterPlayMode();
+            SaClipPlayer player = null;
+            var begun = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - begun < 90f)
+            {
+                player = UnityEngine.Object.FindAnyObjectByType<SaClipPlayer>();
+                if (player != null && player.IsPlaying) break;
+                yield return null;
+            }
+
+            Assert.IsNotNull(player);
+            Assert.IsTrue(player.IsPlaying, player.Status);
+            Assert.IsNotNull(player.Clip, "the scene player retained its baked clip after entering Play mode");
+            var source = Clips.Select(AssetDatabase.LoadAssetAtPath<SaClipAsset>).First(c => c != null);
+            Assert.AreEqual(folder + "/" + source.name + ".saclip", AssetDatabase.GetAssetPath(player.Clip));
+            Assert.IsTrue(SaClipPose.TryLoad(player.Clip.Bytes, out _, out error), error);
+            var shared = RealJumpTests.Load(player.Clip.Bytes);
             var report = new List<string>();
+            model = AssetDatabase.LoadAssetAtPath<GameObject>(SyntyCharacter);
+            Assert.IsNotNull(model, SyntyCharacter);
             var instance = UnityEngine.Object.Instantiate(model);
-            instance.hideFlags = HideFlags.HideAndDontSave;
-            instance.name = model.name;
             try
             {
-                var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
-                Assert.IsTrue(EditorSceneManager.SaveScene(scene, folder + "/Runtime Start.unity"));
-                model = AssetDatabase.LoadAssetAtPath<GameObject>(SyntyCharacter);
-                clip = AssetDatabase.LoadAssetAtPath<SaClipAsset>(copyPath);
-                Assert.IsTrue(SaCharacterSetup.TryCreate(model, clip, scene, Vector3.zero, out _, out var error), error);
-                Assert.IsTrue(FamilyClips.TryPlan(instance, out var plan, out error), error);
-                Assert.IsTrue(SaClipPose.TryLoad(clip.Bytes, out _, out error), error);
-                var shared = RealJumpTests.Load(clip.Bytes);
+                instance.hideFlags = HideFlags.HideAndDontSave;
+                instance.name = model.name;
+                Assert.IsTrue(FamilyClips.TryPlan(instance, out var createdPlan, out error), error);
+                using var plan = createdPlan;
                 var animator = instance.GetComponentInChildren<Animator>(true);
                 var parents = new int[plan.BoneCount];
                 for (var b = 0; b < plan.BoneCount; b++) parents[b] = plan.Parents[b];
@@ -227,18 +246,6 @@ namespace SA.Inbetween.Clips.Tests
                 var hipsHash = Hash(plan.Bones[hipsPlan].name);
                 Assert.Greater(checkedBones.Count, 8, "the Synty character maps head, hands, feet and fingers");
 
-                yield return new EnterPlayMode();
-                SaClipPlayer player = null;
-                var begun = Time.realtimeSinceStartup;
-                while (Time.realtimeSinceStartup - begun < 90f)
-                {
-                    player = UnityEngine.Object.FindAnyObjectByType<SaClipPlayer>();
-                    if (player != null && player.IsPlaying) break;
-                    yield return null;
-                }
-
-                Assert.IsNotNull(player);
-                Assert.IsTrue(player.IsPlaying, player.Status);
                 var trace = new List<string>();
                 var traced = 0.0;
                 for (var frame = 0; frame < 12; frame++)
@@ -266,13 +273,13 @@ namespace SA.Inbetween.Clips.Tests
                 }
 
                 TestContext.WriteLine("head, neck, hands, feet, toes and finger tips vs the clip, relative to the hips: first 12 frames " + (traced * 100.0).ToString("0.000", CultureInfo.InvariantCulture) + " cm, then " + (worst[0] * 100.0).ToString("0.000", CultureInfo.InvariantCulture) + " cm, 0.5 s later " + (worst[1] * 100.0).ToString("0.000", CultureInfo.InvariantCulture) + " cm");
-                yield return new ExitPlayMode();
                 Assert.That(report, Is.Empty, string.Join("\n", report));
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(instance);
             }
+            yield return new ExitPlayMode();
         }
 
         [UnityTest, Category("RealAssets")]
@@ -316,10 +323,12 @@ namespace SA.Inbetween.Clips.Tests
             player.Loop = false;
             EditorSceneManager.MarkSceneDirty(scene);
             Assert.IsTrue(EditorSceneManager.SaveScene(scene));
-            var firstDuration = chain.Pieces[0].Duration;
             yield return new EnterPlayMode();
             player = UnityEngine.Object.FindAnyObjectByType<SaChainPlayer>();
             Assert.IsNotNull(player);
+            chain = player.Chain;
+            Assert.IsNotNull(chain, "the scene player retained the authored chain after entering Play mode");
+            var firstDuration = chain.Pieces[0].Duration;
             var begun = Time.realtimeSinceStartup;
             while (Time.realtimeSinceStartup - begun < 90f && !player.IsPlaying) yield return null;
             Assert.IsTrue(player.IsPlaying, player.Status);
