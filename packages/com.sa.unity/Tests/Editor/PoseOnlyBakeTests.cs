@@ -390,6 +390,35 @@ namespace SA.Tests
             }
         }
 
+        [Test]
+        public void GameTransformRequestsKeepThePathThatSkinDrawsAloneWouldLose()
+        {
+            using var world = new World("SA.GameTransform");
+            var manager = world.EntityManager;
+            var actor = manager.CreateEntity();
+            var model = manager.CreateEntity();
+            var joint = manager.CreateEntity();
+            var mesh = manager.CreateEntity();
+            var effect = manager.CreateEntity();
+            var unused = manager.CreateEntity();
+            manager.AddComponentData(model, new TransformAuthoring { RuntimeParent = actor });
+            manager.AddComponentData(joint, new TransformAuthoring { RuntimeParent = model });
+            manager.AddComponentData(mesh, new TransformAuthoring { AuthoringParent = joint });
+            manager.AddComponentData(effect, new TransformAuthoring { RuntimeParent = model });
+            manager.AddComponentData(unused, new TransformAuthoring { AuthoringParent = model });
+            manager.AddBuffer<BakedSkin>(actor).Add(new BakedSkin { Renderer = mesh });
+            var bones = manager.AddBuffer<BakedBone>(actor);
+            foreach (var item in new[] { model, joint, effect, unused })
+                bones.Add(new BakedBone { Value = item });
+
+            world.GetOrCreateSystemManaged<BoneBakingSystem>().Update();
+
+            Assert.IsFalse(manager.HasComponent<BakingOnlyEntity>(effect));
+            Assert.IsFalse(manager.HasComponent<BakingOnlyEntity>(model));
+            Assert.IsTrue(manager.HasComponent<BakingOnlyEntity>(joint));
+            Assert.IsTrue(manager.HasComponent<BakingOnlyEntity>(unused));
+        }
+
         [TestCase(false, true)]
         [TestCase(true, true)]
         [TestCase(false, false)]
