@@ -85,7 +85,12 @@ namespace SA.Tl.Editor
             var actor = TlTrack.TargetOf(player, track);
             if (actor == null || !actor.TryGetComponent<Animator>(out _))
             {
-                Debug.LogWarning($"{player.name}: drag a GameObject with an Animator onto {track.name}.", player);
+#if SA_TL_ECS && SA_TL_MOTION
+                if (actor != null && actor.TryGetComponent<RigAuthoring>(out _))
+                    Debug.LogWarning($"{player.name}: {track.name} targets a baked rig. To preview it on a scene Animator, bind a separate GameObject with an Animator.", player);
+                else
+#endif
+                    Debug.LogWarning($"{player.name}: drag a GameObject with an Animator onto {track.name}.", player);
                 return 0;
             }
             var asset = AnimationClipRefs.ClipOf(key);
