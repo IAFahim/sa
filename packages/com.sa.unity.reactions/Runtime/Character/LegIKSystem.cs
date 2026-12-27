@@ -18,6 +18,17 @@ namespace SA.Reactions
     {
         public const int MaxLegs = 8;
         uint frame;
+        EntityQueryMask activeBones;
+
+        public void OnCreate(ref SystemState state)
+        {
+            activeBones = ActiveBones(ref state);
+        }
+
+        internal static EntityQueryMask ActiveBones(ref SystemState state) =>
+            new EntityQueryBuilder(Allocator.Temp).WithAll<LocalTransform>().WithNone<Disabled>()
+                .WithOptions(EntityQueryOptions.IncludePrefab | EntityQueryOptions.IncludeSystems | EntityQueryOptions.IncludeMetaChunks)
+                .Build(ref state).GetEntityQueryMask();
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
@@ -34,7 +45,7 @@ namespace SA.Reactions
                 Parents = SystemAPI.GetComponentLookup<Parent>(true),
                 Post = SystemAPI.GetComponentLookup<PostTransformMatrix>(true),
                 Fixed = SystemAPI.GetComponentLookup<LocalToWorld>(true),
-                DisabledBones = SystemAPI.GetComponentLookup<Disabled>(true),
+                Bones = activeBones,
                 Ragdolls = SystemAPI.GetComponentLookup<Ragdoll>(true),
                 Clips = SystemAPI.GetBufferLookup<ClipAsset>(true),
                 States = SystemAPI.GetBufferLookup<ClipState>(true)
@@ -56,27 +67,39 @@ namespace SA.Reactions
             return total > 0f ? weighted / total : 1f;
         }
 
-        internal static bool Active(in LegIKFoot leg, in ComponentLookup<LocalTransform> transforms, in ComponentLookup<Disabled> disabled) =>
+        internal static bool Active(in LegIKFoot leg, in EntityQueryMask bones) =>
             leg.Upper.Index >= 0 && leg.Lower.Index >= 0 && leg.Foot.Index >= 0
             && leg.Upper != leg.Lower && leg.Upper != leg.Foot && leg.Lower != leg.Foot
-            && transforms.HasComponent(leg.Upper) && transforms.HasComponent(leg.Lower) && transforms.HasComponent(leg.Foot)
-            && !disabled.HasComponent(leg.Upper) && !disabled.HasComponent(leg.Lower) && !disabled.HasComponent(leg.Foot);
+            && bones.MatchesIgnoreFilter(leg.Upper) && bones.MatchesIgnoreFilter(leg.Lower) && bones.MatchesIgnoreFilter(leg.Foot);
 
         internal static float4x4 WorldMatrix(Entity entity, in ComponentLookup<LocalTransform> transforms,
             in ComponentLookup<Parent> parents, in ComponentLookup<PostTransformMatrix> post, in ComponentLookup<LocalToWorld> worlds)
         {
-            var matrix = float4x4.identity;
+            TryWorldMatrix(entity, transforms, parents, post, worlds, out var matrix);
+            return matrix;
+        }
+
+        static bool TryWorldMatrix(Entity entity, in ComponentLookup<LocalTransform> transforms,
+            in ComponentLookup<Parent> parents, in ComponentLookup<PostTransformMatrix> post, in ComponentLookup<LocalToWorld> worlds,
+            out float4x4 matrix)
+        {
+            matrix = float4x4.identity;
             for (var depth = 0; depth < 256 && entity != Entity.Null; depth++)
             {
-                if (!transforms.HasComponent(entity))
-                    return worlds.HasComponent(entity) ? math.mul(worlds[entity].Value, matrix) : matrix;
-                var local = transforms[entity].ToMatrix();
-                if (post.HasComponent(entity))
-                    local = math.mul(local, post[entity].Value);
+                if (!transforms.TryGetComponent(entity, out var transform))
+                {
+                    if (!worlds.TryGetComponent(entity, out var world))
+                        return depth > 0;
+                    matrix = math.mul(world.Value, matrix);
+                    return true;
+                }
+                var local = transform.ToMatrix();
+                if (post.TryGetComponent(entity, out var adjustment))
+                    local = math.mul(local, adjustment.Value);
                 matrix = math.mul(local, matrix);
-                entity = parents.HasComponent(entity) ? parents[entity].Value : Entity.Null;
+                entity = parents.TryGetComponent(entity, out var parent) ? parent.Value : Entity.Null;
             }
-            return matrix;
+            return true;
         }
 
         [BurstCompile]
@@ -90,7 +113,7 @@ namespace SA.Reactions
             [ReadOnly] public ComponentLookup<Parent> Parents;
             [ReadOnly] public ComponentLookup<PostTransformMatrix> Post;
             [ReadOnly] public ComponentLookup<LocalToWorld> Fixed;
-            [ReadOnly] public ComponentLookup<Disabled> DisabledBones;
+            public EntityQueryMask Bones;
             [ReadOnly] public ComponentLookup<Ragdoll> Ragdolls;
             [ReadOnly] public BufferLookup<ClipAsset> Clips;
             [ReadOnly] public BufferLookup<ClipState> States;
@@ -100,7 +123,8 @@ namespace SA.Reactions
                 var resumed = ik.LastFrame + 1u != Frame;
                 ik.LastFrame = Frame;
                 var physical = Ragdolls.HasComponent(entity) && Ragdolls[entity].Spawned == 1 && Ragdolls[entity].BlendLeft <= 0f;
-                var unavailable = physical || (!Transforms.HasComponent(entity) && !Fixed.HasComponent(entity));
+                var root = float4x4.identity;
+                var unavailable = physical || !TryWorldMatrix(entity, Transforms, Parents, Post, Fixed, out root);
                 if (resumed || unavailable)
                 {
                     ik.State = default;
@@ -118,12 +142,11 @@ namespace SA.Reactions
                 var count = math.min(feet.Length, MaxLegs);
                 if (count == 0)
                     return;
-                var root = Matrix(entity);
                 var rootScale = math.max(0.01f, math.length(root.c1.xyz));
                 var up = math.normalizesafe(root.c1.xyz, math.up());
                 var forward = math.normalizesafe(root.c2.xyz, new float3(0f, 0f, 1f));
                 var parameters = ik.Params;
-                var pelvis = ik.Pelvis != Entity.Null && Transforms.HasComponent(ik.Pelvis) && !DisabledBones.HasComponent(ik.Pelvis);
+                var pelvis = ik.Pelvis != Entity.Null && ik.Pelvis.Index >= 0 && Bones.MatchesIgnoreFilter(ik.Pelvis);
                 if (!pelvis)
                     parameters.PelvisWeight = 0f;
                 var bodyScale = math.max(0.01f, ik.BodyScale) * rootScale;
@@ -140,7 +163,7 @@ namespace SA.Reactions
                 for (var i = 0; i < count; i++)
                 {
                     var foot = feet[i];
-                    if (!Active(foot, Transforms, DisabledBones))
+                    if (!Active(foot, Bones))
                     {
                         foot.State = default;
                         foot.Support = Entity.Null;
