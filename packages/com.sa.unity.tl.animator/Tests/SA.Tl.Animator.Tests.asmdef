@@ -1,6 +1,10 @@
 {
   "name": "SA.Tl.Animator.Tests",
-  "references": ["SA.Tl", "SA.Tl.Editor", "SA.Tl.Animator", "SA.Tl.Animator.Editor", "Tl.Core", "Tl.Unity", "Tl.Unity.Tracks", "Tl.Unity.Tracks.Editor", "Unity.Timeline", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+  "versionDefines": [
+    { "name": "com.sa.unity", "expression": "", "define": "SA_TL_ECS" },
+    { "name": "com.sa.motion.unity", "expression": "", "define": "SA_TL_MOTION" }
+  ],
+  "references": ["SA.Tl", "SA.Runtime", "SA.Tl.Editor", "SA.Tl.Animator", "SA.Tl.Animator.Editor", "Tl.Core", "Tl.Unity", "Tl.Unity.Tracks", "Tl.Unity.Tracks.Editor", "Unity.Timeline", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
   "includePlatforms": ["Editor"],
   "overrideReferences": true,
   "precompiledReferences": ["nunit.framework.dll"],

@@ -78,9 +78,6 @@ namespace SA.Tl
         [Feeds(typeof(ScrubClipKind))]
         public static ScrubSample Evaluate(in TlFrame<ScrubClip> frame) => SampleOf(frame.Clip, frame.Progress);
 
-        public static bool CanSampleOnAnimator(in ScrubClip clip) =>
-            clip.Layer == 0 && clip.BlendMode == BlendModeType.Override;
-
         public static ScrubSample SampleOf(in ScrubClip clip, float progress)
         {
             if (!clip.Clip.IsSet)

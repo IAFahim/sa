@@ -23,7 +23,15 @@ namespace SA.Tl.Tests
         public void PlayUsesTheSharedClip() => CheckMenu<PlayClip, AnimatorPlayClip>("PlayClip", "SA/Play Clip");
 
         [Test]
-        public void ScrubUsesTheSharedClip() => CheckMenu<ScrubClip, AnimatorScrubClip>("ScrubClip", "SA/Scrub Clip");
+        public void ScrubUsesTheSharedClip()
+        {
+            CheckMenu<ScrubClip, AnimatorScrubClip>("ScrubClip", "SA/Scrub Clip");
+#if SA_TL_ECS && SA_TL_MOTION
+            Assert.That(default(ScrubClip).BlendMode, Is.EqualTo(SA.ClipMode.Override));
+#else
+            Assert.That(default(ScrubClip).BlendMode, Is.EqualTo(AnimatorBlendMode.Override));
+#endif
+        }
 
         static void CheckMenu<T, TReceiver>(string clip, string menu)
             where T : unmanaged
