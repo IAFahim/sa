@@ -1,0 +1,452 @@
+using System.Linq;
+using NUnit.Framework;
+using SA.Tl.Editor;
+using Tl.Generated;
+using Tl.Unity;
+using Tl.Unity.Editor;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEditor.Animations;
+using UnityEngine;
+using UnityEngine.Playables;
+using UnityEngine.SceneManagement;
+using UnityEngine.Timeline;
+using Object = UnityEngine.Object;
+
+namespace SA.Tl.Tests
+{
+    public sealed class AnimatorClipContractTests
+    {
+        [Test]
+        public void PlayUsesTheSharedClip() => CheckMenu<PlayClip, AnimatorPlayClip>("PlayClip", "SA/Play Clip");
+
+        [Test]
+        public void ScrubUsesTheSharedClip() => CheckMenu<ScrubClip, AnimatorScrubClip>("ScrubClip", "SA/Scrub Clip");
+
+        static void CheckMenu<T, TReceiver>(string clip, string menu)
+            where T : unmanaged
+            where TReceiver : AnimatorClipBinding<T>
+        {
+            var stub = "SA_Tl_" + clip + "_TlMenu";
+            var mirror = "Tl.Generated.SA_Tl_" + clip + "_TlData, SA.Tl";
+            var entries = TlMenuStubFiles.Wanted();
+            Assert.That(entries.Values.Count(text => text.Contains("\"" + menu + "\"")), Is.EqualTo(1));
+            Assert.That(entries[stub + ".cs"], Is.EqualTo(TlMenuStubFiles.Text(stub, menu, mirror)));
+        }
+    }
+
+    public sealed class AnimatorTrackTests
+    {
+        string folder;
+        Scene previous;
+        bool dirty;
+        GameObject actors;
+        Scene saveScene;
+        bool single;
+        int previewCount;
+        int sceneCount;
+
+        [SetUp]
+        public void SetUp()
+        {
+            previous = SceneManager.GetActiveScene();
+            dirty = previous.isDirty;
+            saveScene = default;
+            single = false;
+            previewCount = EditorSceneManager.previewSceneCount;
+            sceneCount = SceneManager.sceneCount;
+            var savesScene = TestContext.CurrentContext.Test.MethodName == nameof(SavingPreviewWritesRestAndPreservesControllerSkinAndMaterial);
+            if (savesScene)
+            {
+                Assert.That(previous.IsValid(), Is.True, "The starting scene must be valid.");
+                Assert.That(previous.isLoaded, Is.True, "The starting scene must be loaded.");
+                single = string.IsNullOrEmpty(previous.path);
+                if (single)
+                    Assert.That(Application.isBatchMode && SceneManager.sceneCount == 1 && !dirty && previous.rootCount == 0,
+                        "Open a saved scene or run in a disposable batch project with one clean empty scene.");
+                else
+                {
+                    for (var i = 0; i < SceneManager.sceneCount; i++)
+                        Assert.That(SceneManager.GetSceneAt(i).path, Is.Not.Null.And.Not.Empty,
+                            "Save each untitled scene yourself before running the Animator save test.");
+                }
+            }
+            folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "AnimatorTrack" + System.Guid.NewGuid().ToString("N")));
+            Assert.That(folder, Is.Not.Empty);
+            if (!savesScene)
+                actors = new GameObject("Actors");
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            if (actors != null)
+                Object.DestroyImmediate(actors);
+            if (single && !previous.IsValid())
+            {
+                previous = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                Assert.That(previous.rootCount, Is.Zero);
+            }
+            else if (saveScene.IsValid() && saveScene.isLoaded)
+                CloseAdditiveScene();
+            if (!string.IsNullOrEmpty(folder) && AssetDatabase.IsValidFolder(folder))
+                Assert.That(AssetDatabase.DeleteAsset(folder), Is.True, $"Could not remove test folder {folder}.");
+            Assert.That(SceneManager.sceneCount, Is.EqualTo(sceneCount), "Teardown must restore the original scene count.");
+            Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(previous), "Teardown must restore the active scene.");
+            Assert.That(previous.isDirty, Is.EqualTo(dirty));
+            Assert.That(EditorSceneManager.previewSceneCount, Is.EqualTo(previewCount), "Teardown must restore the original preview scene count.");
+        }
+
+        static void EnsureActive(Scene target)
+        {
+            Assert.That(target.IsValid(), Is.True, "Cannot activate an invalid scene.");
+            Assert.That(target.isLoaded, Is.True, $"Scene {target.handle} must be loaded before activation.");
+            if (SceneManager.GetActiveScene() != target)
+                Assert.That(SceneManager.SetActiveScene(target), Is.True,
+                    $"Could not switch to scene {target.handle} ({target.path}). Active handle is {SceneManager.GetActiveScene().handle}.");
+            Assert.That(SceneManager.GetActiveScene().handle, Is.EqualTo(target.handle), "Unexpected active scene after activation.");
+        }
+
+        void CloseAdditiveScene()
+        {
+            Assert.That(saveScene, Is.Not.EqualTo(previous), "Refusing to close the original scene.");
+            EnsureActive(previous);
+            Assert.That(EditorSceneManager.CloseScene(saveScene, true), Is.True, $"Could not close test scene {saveScene.handle}.");
+        }
+
+        void ImportInPreview(System.Action body)
+        {
+            var preview = EditorSceneManager.NewPreviewScene();
+            try
+            {
+                SceneManager.MoveGameObjectToScene(actors, preview);
+                body();
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(preview);
+            }
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public void SameTypeTracksResolveDistinctSubclipsAfterReloadSeekPlayAndRelease(bool scrub, bool explicitLocal)
+        {
+            var first = Motion(4);
+            var second = Motion(12);
+            var path = folder + "/Moves.asset";
+            AssetDatabase.CreateAsset(first, path);
+            AssetDatabase.AddObjectToAsset(second, path);
+            AssetDatabase.SaveAssetIfDirty(first);
+            AssetDatabase.ImportAsset(path);
+            var motions = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().ToArray();
+            Assert.That(motions.Length, Is.EqualTo(2));
+            first = (AnimationClip)AssetDatabase.LoadMainAssetAtPath(path);
+            second = motions.Single(item => item != first);
+            var leftKey = AnimationClipRefs.Of(first);
+            var rightKey = AnimationClipRefs.Of(second);
+            Assert.That(leftKey.LocalId, Is.Not.EqualTo(rightKey.LocalId));
+            Assert.That(AnimationClipRefs.ClipOf(rightKey), Is.EqualTo(second));
+
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            AssetDatabase.CreateAsset(timeline, folder + "/Moves.playable");
+            var player = Actor("Left", -2).AddComponent<PlayableDirector>();
+            player.playOnAwake = false;
+            player.playableAsset = timeline;
+            AddTrack(player, timeline, player.gameObject, leftKey, scrub, explicitLocal);
+            AddTrack(player, timeline, Actor("Right", -5), rightKey, scrub);
+            var actorsPath = folder + "/Actors.prefab";
+            ImportInPreview(() =>
+            {
+                Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(2));
+                Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(2));
+                EditorUtility.SetDirty(timeline);
+                AssetDatabase.SaveAssetIfDirty(timeline);
+                Assert.That(PrefabUtility.SaveAsPrefabAsset(actors, actorsPath), Is.Not.Null);
+            });
+            AssetDatabase.ImportAsset(actorsPath, ImportAssetOptions.ForceUpdate);
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(actorsPath);
+            Assert.That(prefab, Is.Not.Null);
+            actors = Object.Instantiate(prefab);
+            var left = actors.transform.Find("Left").gameObject;
+            var right = actors.transform.Find("Right").gameObject;
+            var host = left.GetComponent<TlDirector>();
+            Assert.That(left.GetComponents<TlBinding>().Length, Is.EqualTo(1));
+            Assert.That(right.GetComponents<TlBinding>().Length, Is.EqualTo(1));
+            using (var serialized = new SerializedObject(host))
+                Assert.That(serialized.FindProperty("bindings").arraySize, Is.EqualTo(explicitLocal ? 0 : 1));
+
+            host.Seek(0.75);
+            Assert.That(host.BindingError, Is.Null);
+            Expect(left, scrub ? 1 : 3);
+            Expect(right, scrub ? 3 : 9);
+            host.Seek(0.25);
+            Expect(left, scrub ? 3 : 1);
+            Expect(right, scrub ? 9 : 3);
+            host.Stop();
+            Expect(left, -2);
+            Expect(right, -5);
+
+            host.Play();
+            host.Pause();
+            host.Seek(0.5);
+            Expect(left, 2);
+            Expect(right, 6);
+            left.GetComponent<TlBinding>().enabled = false;
+            Expect(left, -2);
+            host.Seek(0.75);
+            Expect(left, -2);
+            Expect(right, scrub ? 3 : 9);
+            Object.DestroyImmediate(left.GetComponent<TlBinding>());
+            host.Seek(0.9);
+            Expect(right, scrub ? 1.2f : 10.8f);
+            host.enabled = false;
+            Expect(right, -5);
+            Assert.That(right.GetComponent<Animator>().runtimeAnimatorController, Is.Null);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void NestedAnimatorKeepsItsOwnRestAcrossBackwardSeekAndStop(bool scrub)
+        {
+            var motion = Motion(8);
+            AssetDatabase.CreateAsset(motion, folder + "/Motion.anim");
+            var key = AnimationClipRefs.Of(motion);
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            AssetDatabase.CreateAsset(timeline, folder + "/Nested.playable");
+            var parent = Actor("Car", -2);
+            var child = Actor("Driver", -5);
+            child.transform.SetParent(parent.transform, false);
+            var player = actors.AddComponent<PlayableDirector>();
+            player.playOnAwake = false;
+            player.playableAsset = timeline;
+            AddTrack(player, timeline, child, key, scrub);
+            AddTrack(player, timeline, parent, key, false);
+            timeline.GetRootTracks().Last().GetClips().Single().start = 0.5;
+            ImportInPreview(() =>
+            {
+                Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(2));
+                EditorUtility.SetDirty(timeline);
+                AssetDatabase.SaveAssetIfDirty(timeline);
+                Assert.That(PrefabUtility.SaveAsPrefabAsset(actors, folder + "/Nested.prefab"), Is.Not.Null);
+            });
+
+            actors = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(folder + "/Nested.prefab"));
+            parent = actors.transform.Find("Car").gameObject;
+            child = parent.transform.Find("Driver").gameObject;
+            var host = actors.GetComponent<TlDirector>();
+            host.Seek(0.75);
+            Expect(parent, 2);
+            Expect(child, scrub ? 2 : 6);
+            host.Seek(0.25);
+            Expect(parent, -2);
+            Expect(child, scrub ? 6 : 2);
+            host.Stop();
+            Expect(parent, -2);
+            Expect(child, -5);
+            host.Seek(0.75);
+            Expect(parent, 2);
+            Expect(child, scrub ? 2 : 6);
+            host.enabled = false;
+            Expect(parent, -2);
+            Expect(child, -5);
+        }
+
+        [Test]
+        public void SavingPreviewWritesRestAndPreservesControllerSkinAndMaterial()
+        {
+            saveScene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, single ? NewSceneMode.Single : NewSceneMode.Additive);
+            Assert.That(saveScene, Is.Not.EqualTo(previous), "NewScene must create a separate test scene.");
+            EnsureActive(saveScene);
+            actors = new GameObject("Actors");
+            Assert.That(actors.scene, Is.EqualTo(saveScene));
+            var motion = Motion(8);
+            AssetDatabase.CreateAsset(motion, folder + "/Preview.anim");
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            AssetDatabase.CreateAsset(timeline, folder + "/Preview.playable");
+            var actor = Actor("Robot", -3);
+            var controller = AnimatorController.CreateAnimatorControllerAtPath(folder + "/Robot.controller");
+            var material = new Material(Shader.Find("Hidden/InternalErrorShader"));
+            AssetDatabase.CreateAsset(material, folder + "/Skin.mat");
+            var path = folder + "/Preview.unity";
+            Assert.That(controller, Is.Not.Null, "Failed to create Robot.controller.");
+            actor.GetComponent<Animator>().runtimeAnimatorController = controller;
+            var skin = actor.AddComponent<SkinnedMeshRenderer>();
+            skin.bones = new[] { actor.transform.GetChild(0) };
+            skin.sharedMaterial = material;
+            var player = actors.AddComponent<PlayableDirector>();
+            player.playOnAwake = false;
+            player.playableAsset = timeline;
+            AddTrack(player, timeline, actor, AnimationClipRefs.Of(motion), false);
+            Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(1));
+            var host = actors.GetComponent<TlDirector>();
+            host.Seek(0.75);
+            Expect(actor, 6);
+            actor.GetComponent<AnimatorPlayClip>().Register(AnimationClipRefs.Of(motion), motion);
+            Expect(actor, -3);
+            actor.transform.GetChild(0).localPosition = Vector3.left * 4;
+            host.Seek(0.5);
+            Expect(actor, 4);
+            Assert.That(EditorSceneManager.SaveScene(saveScene, path), Is.True, $"Could not save {path} during sampling.");
+            Assert.That(saveScene.path, Is.EqualTo(path));
+            Assert.That(saveScene.isDirty, Is.False, $"Scene {path} is still dirty immediately after saving.");
+            Expect(actor, -4);
+            host.Seek(0.25);
+            Expect(actor, 2);
+            host.Stop();
+            Expect(actor, -4);
+            if (!single)
+                CloseAdditiveScene();
+            saveScene = EditorSceneManager.OpenScene(path, single ? OpenSceneMode.Single : OpenSceneMode.Additive);
+            EnsureActive(saveScene);
+            Assert.That(saveScene.path, Is.EqualTo(path));
+            Assert.That(actors == null, Is.True, "Reopening must unload the original Actors hierarchy.");
+            actors = saveScene.GetRootGameObjects().Single();
+            actor = actors.transform.Find("Robot").gameObject;
+            Expect(actor, -4);
+            Assert.That(controller != null, Is.True, "Robot.controller must survive scene reload.");
+            Assert.That(material != null, Is.True, "Skin.mat must survive scene reload.");
+            Assert.That(actor.GetComponent<Animator>().runtimeAnimatorController, Is.EqualTo(controller));
+            skin = actor.GetComponent<SkinnedMeshRenderer>();
+            Assert.That(skin.bones.Single(), Is.EqualTo(actor.transform.GetChild(0)));
+            Assert.That(skin.sharedMaterial, Is.EqualTo(material));
+        }
+
+        [Test]
+        public void ExplicitLocalTargetImportsWhenBindingsAlreadyRouteToAnotherActor()
+        {
+            var clip = Motion(4);
+            AssetDatabase.CreateAsset(clip, folder + "/Move.anim");
+            var key = AnimationClipRefs.Of(clip);
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            AssetDatabase.CreateAsset(timeline, folder + "/Explicit.playable");
+            var left = Actor("Left", -2);
+            var player = left.AddComponent<PlayableDirector>();
+            player.playOnAwake = false;
+            var host = left.AddComponent<TlDirector>();
+            var right = Actor("Right", -5);
+            var otherReceiver = right.AddComponent<AnimatorPlayClip>();
+            host.Bind(otherReceiver);
+            player.playableAsset = timeline;
+            AddTrack(player, timeline, left, key, false, true);
+            ImportInPreview(() =>
+            {
+                Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(1));
+                using (var serialized = new SerializedObject(host))
+                {
+                    var bindings = serialized.FindProperty("bindings");
+                    Assert.That(bindings.arraySize, Is.EqualTo(1));
+                    Assert.That(bindings.GetArrayElementAtIndex(0).objectReferenceValue, Is.EqualTo(otherReceiver));
+                }
+            });
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AnimatorDrawerHintsPreserveZeroWeightAndSkipBlendSeconds(bool scrub)
+        {
+            var wave = Motion(4);
+            var legacy = new AnimationClip { name = "Legacy", legacy = true };
+            AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
+            AssetDatabase.CreateAsset(legacy, folder + "/Legacy.anim");
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            AssetDatabase.CreateAsset(timeline, folder + "/Drawer.playable");
+            var track = timeline.CreateTrack<TlTrack>(null, "Actor");
+            if (scrub)
+                track.Template = new SA_Tl_ScrubClip_TlData();
+            else
+                track.Template = new SA_Tl_PlayClip_TlData();
+            var asset = (TlClip)track.CreateClip<TlClip>().asset;
+            var player = Actor("Actor", 0).AddComponent<PlayableDirector>();
+            player.playOnAwake = false;
+            player.playableAsset = timeline;
+            using var serialized = new SerializedObject(asset);
+            var data = serialized.FindProperty(nameof(TlClip.Data));
+            var animation = data.FindPropertyRelative(nameof(ScrubClip.Clip));
+            var blend = data.FindPropertyRelative(nameof(PlayClip.BlendSeconds));
+            var weight = data.FindPropertyRelative(nameof(ScrubClip.Weight));
+            var parameter = data.FindPropertyRelative(nameof(ScrubClip.Weight) + "_Param");
+            var layer = data.FindPropertyRelative(nameof(ScrubClip.Layer));
+            var mode = data.FindPropertyRelative(nameof(ScrubClip.BlendMode));
+            Assert.That(AnimationClipRefDrawer.Hint(animation, null), Is.EqualTo(AnimationClipRefDrawer.MissingAnimatorClip));
+            if (weight != null)
+                weight.floatValue = 0f;
+            AnimationClipRefDrawer.Assign(animation, wave);
+            if (blend != null)
+                Assert.That(blend.floatValue, Is.EqualTo(0f));
+            if (weight != null)
+            {
+                Assert.That(weight.floatValue, Is.EqualTo(1f));
+                weight.floatValue = 0f;
+            }
+            AnimationClipRefDrawer.Assign(animation, legacy);
+            if (weight != null)
+                Assert.That(weight.floatValue, Is.EqualTo(0f));
+            Assert.That(AnimationClipRefDrawer.Hint(animation, legacy), Is.EqualTo(AnimationClipRefDrawer.MissingAnimatorClip));
+            AnimationClipRefDrawer.Assign(animation, wave);
+            if (weight != null)
+            {
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.ZeroWeight));
+                parameter.stringValue = "wave_weight";
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+                parameter.stringValue = string.Empty;
+                weight.floatValue = 1f;
+            }
+            if (layer != null)
+            {
+                layer.intValue = 1;
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.InvalidAnimatorScrub));
+                layer.intValue = 0;
+                mode.enumValueIndex = 1;
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.InvalidAnimatorScrub));
+                mode.enumValueIndex = 0;
+            }
+            Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+        }
+
+        GameObject Actor(string label, float home)
+        {
+            var actor = new GameObject(label, typeof(Animator));
+            actor.transform.SetParent(actors.transform, false);
+            var bone = new GameObject("Joint").transform;
+            bone.SetParent(actor.transform, false);
+            bone.localPosition = Vector3.right * home;
+            return actor;
+        }
+
+        static AnimationClip Motion(float distance)
+        {
+            var asset = new AnimationClip { name = "Move" };
+            asset.SetCurve("Joint", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0, 0, 1, distance));
+            return asset;
+        }
+
+        static void AddTrack(PlayableDirector player, TimelineAsset timeline, GameObject actor, AnimationClipRef key, bool scrub, bool explicitLocal = false)
+        {
+            var track = timeline.CreateTrack<TlTrack>(null, actor.name);
+            if (scrub)
+                track.Template = new SA_Tl_ScrubClip_TlData();
+            else
+                track.Template = new SA_Tl_PlayClip_TlData();
+            var window = track.CreateClip<TlClip>();
+            window.start = 0;
+            window.duration = scrub ? 61d / 60 : 1;
+            var clip = (TlClip)window.asset;
+            if (scrub)
+                clip.Data = new SA_Tl_ScrubClip_TlData { Clip = key, Weight = 1, StartPhase = 1, EndPhase = 0 };
+            else
+                clip.Data = new SA_Tl_PlayClip_TlData { Clip = key, End = ClipEnd.Hold };
+            EditorUtility.SetDirty(clip);
+            EditorUtility.SetDirty(track);
+            if (explicitLocal || actor != player.gameObject)
+                player.SetGenericBinding(track, actor);
+        }
+
+        static void Expect(GameObject actor, float position)
+        {
+            Assert.That(actor.transform.GetChild(0).localPosition.x, Is.EqualTo(position).Within(0.001f), actor.name);
+        }
+    }
+}

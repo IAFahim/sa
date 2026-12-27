@@ -1,5 +1,9 @@
 {
     "name": "SA.Tl",
+    "versionDefines": [
+        { "name": "com.sa.unity", "expression": "", "define": "SA_TL_ECS" },
+        { "name": "com.sa.unity.tl.animator", "expression": "", "define": "SA_TL_ANIMATOR" }
+    ],
     "rootNamespace": "SA.Tl",
     "references": [
         "SA.Runtime",

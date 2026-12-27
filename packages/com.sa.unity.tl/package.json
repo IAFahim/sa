@@ -6,14 +6,12 @@
   "unity": "7000.0",
   "license": "MIT",
   "dependencies": {
-    "com.sa.unity": "0.4.0",
-    "com.sa.motion.unity": "0.1.4",
-    "com.tl.unity": "0.3.0-preview.2"
+    "com.tl.unity": "0.4.0-preview.1"
   },
   "samples": [
     {
       "displayName": "Clip Switcher",
-      "description": "A mannequin that a Tl timeline drives through walk, sprint, roll, sword, dance and sit, and a panel that switches it to any of the 84 Humanoid Clips. Needs com.humanoid.clips. Build it with Tools > SA > Build Clip Switcher.",
+      "description": "A mannequin that a Tl timeline drives through walk, sprint, roll, sword, dance and sit, and a panel that switches it to any of the 84 Humanoid Clips. Install com.sa.motion.unity, com.sa.unity with Entities, and com.humanoid.clips before importing. Build it with Tools > SA > Build Clip Switcher.",
       "path": "Samples~/ClipSwitcher"
     }
   ]

@@ -6,10 +6,16 @@ namespace SA.Tl
     [TlClip("SA/Look At Weight")]
     public struct TimelineLookAtClip
     {
+        [System.ComponentModel.Description("Look target in metres relative to the character. Set a nonzero offset to aim away from the origin.")]
         public float3 TargetLocalOffset;
+        [System.ComponentModel.Description("Look influence from 0 to 1. Zero disables the look target.")]
+        [System.ComponentModel.DefaultValue(1f)]
         public float Weight;
+        [System.ComponentModel.Description("Maximum turn in radians. Zero uses a quarter turn (1.57 radians).")]
         public float MaxRadians;
+        [System.ComponentModel.Description("Look multiplier from 0 to 1 over this clip.")]
         public TlCurve BlendCurve;
+        [System.ComponentModel.Description("Multiply Weight by the Blend Curve. A flat zero curve disables the look.")]
         public bool UseBlendCurve;
     }
 
@@ -93,10 +99,15 @@ namespace SA.Tl
     [TlClip("SA/Reaction Drive")]
     public struct TimelineReactionClip
     {
+        [System.ComponentModel.Description("Physics influence from 0 to 1. Raise this to soften the character's control.")]
         public float PhysicsWeight;
+        [System.ComponentModel.Description("Hit strength from 0 to 1. Zero adds no impulse.")]
         public float HitImpulseWeight;
+        [System.ComponentModel.Description("Start a ragdoll reaction. With both weights at zero, enable this for a reaction.")]
         public bool TriggerRagdoll;
+        [System.ComponentModel.Description("Reaction multiplier from 0 to 1 over this clip.")]
         public TlCurve Envelope;
+        [System.ComponentModel.Description("Scale the reaction by the envelope. A flat zero curve suppresses it.")]
         public bool UseEnvelope;
     }
 
@@ -236,8 +247,11 @@ namespace SA.Tl
     [TlClip("SA/Event Marker")]
     public struct TimelineActionMarkerClip
     {
+        [System.ComponentModel.Description("Unsigned event number sent when playback crosses the start of this clip forward.")]
         public uint EventId;
+        [System.ComponentModel.Description("32-bit tag mask sent with this event.")]
         public uint TagMask;
+        [System.ComponentModel.Description("Number sent with the event. The receiving system determines its units.")]
         public float ScalarValue;
     }
 
@@ -310,11 +324,17 @@ namespace SA.Tl
     [TlClip("SA/Motion Control")]
     public struct TimelineMotionControlClip
     {
+        [System.ComponentModel.Description("32-bit mask of tags a matching pose must have. Zero requires none.")]
         public uint RequiredTags;
+        [System.ComponentModel.Description("32-bit mask of tags to exclude. Zero excludes none.")]
         public uint ForbiddenTags;
+        [System.ComponentModel.Description("Suspend automatic pose selection while this clip is active.")]
         public bool PauseMotionMatching;
+        [System.ComponentModel.Description("Full body action influence from 0 to 1. Zero removes the action's influence.")]
         public float FullBodyActionWeight;
+        [System.ComponentModel.Description("Action weight multiplier from 0 to 1 over this clip.")]
         public TlCurve ActionCurve;
+        [System.ComponentModel.Description("Multiply Full Body Action Weight by the Action Curve. A flat zero curve removes its influence.")]
         public bool UseActionCurve;
     }
 
@@ -401,14 +421,23 @@ namespace SA.Tl
     [TlClip("SA/Motion Warp")]
     public struct TimelineMotionWarpClip
     {
+        [System.ComponentModel.Description("Target position in metres relative to the character when the warp starts.")]
         public float3 TargetLocalOffset;
+        [System.ComponentModel.Description("Target rotation in degrees about the local X, Y and Z axes.")]
         public float3 TargetEulerDegrees;
+        [System.ComponentModel.Description("Animation layer from 0 to 7 whose phase drives the warp.")]
         public byte WatchLayer;
+        [System.ComponentModel.Description("Start warping at this animation phase from 0 to 1.")]
         public float StartPhase;
+        [System.ComponentModel.Description("Finish warping at this animation phase from 0 to 1. Zero means the end.")]
         public float EndPhase;
+        [System.ComponentModel.Description("Maximum movement in metres per simulation step. Zero removes the limit.")]
         public float MaxTranslationPerStep;
+        [System.ComponentModel.Description("Move towards the target. Enable translation or rotation for the warp to take effect.")]
         public bool WarpTranslation;
+        [System.ComponentModel.Description("Turn towards the target orientation during the warp window.")]
         public bool WarpRotation;
+        [System.ComponentModel.Description("Keep the vertical component of the original movement.")]
         public bool PreserveVerticalOffset;
     }
 

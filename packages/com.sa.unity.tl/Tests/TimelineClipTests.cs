@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using SA.Animation;
 using SA.Tl.Editor;
@@ -7,19 +8,582 @@ using Tl;
 using Tl.Gen.Tlb;
 using Tl.Generated;
 using Tl.Unity;
+using Tl.Unity.Editor;
 using TlUnityGenerated;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Entities;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Playables;
+using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using UnityEngine.Timeline;
 using Hash128 = Unity.Entities.Hash128;
 
 namespace SA.Tl.Tests
 {
-    public sealed class TimelineClipTests
+    public sealed class TimelineMenuTests
     {
+        static TlClip Add(TimelineAsset timeline, string clip) => Add(timeline, clip, out _);
+
+        static TlClip Add(TimelineAsset timeline, string clip, out TlTrack track)
+        {
+            var type = TypeCache.GetTypesDerivedFrom<TlMenuTrack>().Single(t => t.Name == "SA_Tl_" + clip + "_TlMenu");
+            var stub = timeline.CreateTrack(type, null, clip);
+            new TlMenuTrackEditor().OnCreate(stub, null);
+            track = (TlTrack)timeline.GetRootTracks().Last();
+            return (TlClip)track.CreateClip<TlClip>().asset;
+        }
+
+        static void Pick(TlClip asset, AnimationClip animation)
+        {
+            using var serialized = new SerializedObject(asset);
+            var clip = serialized.FindProperty(nameof(TlClip.Data)).FindPropertyRelative(nameof(PlayClip.Clip));
+            var reference = AnimationClipRefs.Of(animation);
+            Assert.That(reference.IsSet, Is.True);
+            clip.boxedValue = reference;
+            serialized.ApplyModifiedProperties();
+        }
+
+        [TestCase("LayeredClip")]
+        [TestCase("ScrubClip")]
+        public void WeightSurvivesSavingReopeningAndChangingAnimation(string clip)
+        {
+            var folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "SA.Tl.WeightTests"));
+            Assert.That(folder, Is.Not.Empty);
+            try
+            {
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/Original.playable");
+                var first = new AnimationClip();
+                var second = new AnimationClip();
+                AssetDatabase.CreateAsset(first, folder + "/First.anim");
+                AssetDatabase.CreateAsset(second, folder + "/Second.anim");
+                var expected = new[] { 1f, 0f, 0.375f };
+                foreach (var weight in expected)
+                {
+                    var asset = Add(timeline, clip);
+                    Pick(asset, first);
+                    using var serialized = new SerializedObject(asset);
+                    var field = serialized.FindProperty(nameof(TlClip.Data)).FindPropertyRelative(nameof(LayeredClip.Weight));
+                    Assert.That(field.floatValue, Is.EqualTo(1f));
+                    Assert.That(field.tooltip, Does.Contain("0 to 1"));
+                    field.floatValue = weight;
+                    serialized.ApplyModifiedProperties();
+                    EditorUtility.SetDirty(asset);
+                }
+                AssetDatabase.SaveAssetIfDirty(timeline);
+                Assert.That(AssetDatabase.CopyAsset(folder + "/Original.playable", folder + "/Reopened.playable"), Is.True);
+                var reopened = AssetDatabase.LoadAssetAtPath<TimelineAsset>(folder + "/Reopened.playable");
+                var tracks = reopened.GetRootTracks().ToArray();
+                Assert.That(tracks.Length, Is.EqualTo(3));
+                for (var i = 0; i < tracks.Length; i++)
+                {
+                    var asset = (TlClip)tracks[i].GetClips().Single().asset;
+                    Pick(asset, second);
+                    if (asset.Data is SA_Tl_LayeredClip_TlData layer)
+                    {
+                        Assert.That(layer.Clip.Is(AnimationClipRefs.Of(second)), Is.True);
+                        Assert.That(layer.Weight, Is.EqualTo(expected[i]));
+                        var actual = new byte[layer.ClipSize];
+                        layer.WriteClip(actual, 0);
+                        var original = new LayeredClip { Clip = AnimationClipRefs.Of(second), Weight = expected[i] };
+                        CollectionAssert.AreEqual(TimelineClipTests.SerializeClip(original), actual);
+                    }
+                    else
+                    {
+                        var scrub = ((SA_Tl_ScrubClip_TlData)asset.Data).ToClip();
+                        Assert.That(scrub.Clip.Is(AnimationClipRefs.Of(second)), Is.True);
+                        Assert.That(ScrubClipTrack.SampleOf(scrub, 0.5f).Weight, Is.EqualTo(expected[i]));
+                    }
+                }
+            }
+            finally
+            {
+                AssetDatabase.DeleteAsset(folder);
+            }
+        }
+
+        static bool ExplainsItself(SerializedProperty animation) =>
+            new AnimationClipRefDrawer().GetPropertyHeight(animation, GUIContent.none) > EditorGUIUtility.singleLineHeight;
+
+        [TestCase("LayeredClip")]
+        [TestCase("ScrubClip")]
+        public void AClipThatCannotShowExplainsItself(string clip)
+        {
+            var folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "SA.Tl.HintTests"));
+            Assert.That(folder, Is.Not.Empty);
+            try
+            {
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/Hints.playable");
+                var wave = new AnimationClip();
+                AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
+                using var serialized = new SerializedObject(Add(timeline, clip));
+                var data = serialized.FindProperty(nameof(TlClip.Data));
+                var animation = data.FindPropertyRelative(nameof(ScrubClip.Clip));
+                var weight = data.FindPropertyRelative(nameof(ScrubClip.Weight));
+                var parameter = data.FindPropertyRelative(nameof(ScrubClip.Weight) + "_Param");
+                var layer = data.FindPropertyRelative(nameof(ScrubClip.Layer));
+                Assert.That(ExplainsItself(animation), Is.True, "no animation is picked");
+                Assert.That(AnimationClipRefDrawer.Hint(animation, null), Is.EqualTo(AnimationClipRefDrawer.MissingRigClip));
+                AnimationClipRefDrawer.Assign(animation, wave);
+                Assert.That(ExplainsItself(animation), Is.False, "the animation shows");
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+                weight.floatValue = 0f;
+                Assert.That(ExplainsItself(animation), Is.True, "the weight is 0");
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.ZeroWeight));
+                parameter.stringValue = "wave_weight";
+                Assert.That(ExplainsItself(animation), Is.False, "the game sets the weight");
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+                parameter.stringValue = string.Empty;
+                weight.floatValue = 1f;
+                layer.intValue = LayerArbitration.LayerCount;
+                Assert.That(ExplainsItself(animation), Is.True, "the rig has no such layer");
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.InvalidRigLayer));
+            }
+            finally
+            {
+                AssetDatabase.DeleteAsset(folder);
+            }
+        }
+
+        readonly List<GameObject> actors = new List<GameObject>();
+
+        GameObject Actor(string label, params Type[] components)
+        {
+            var actor = new GameObject(label, components);
+            actors.Add(actor);
+            return actor;
+        }
+
+        void WithTimelineAssets(Action<string> body)
+        {
+            var previous = SceneManager.GetActiveScene();
+            var dirty = previous.isDirty;
+            var folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "SA.Tl.HintTests" + Guid.NewGuid().ToString("N")));
+            Assert.That(folder, Is.Not.Empty);
+            try
+            {
+                body(folder);
+            }
+            finally
+            {
+                foreach (var actor in actors)
+                    if (actor != null)
+                        UnityEngine.Object.DestroyImmediate(actor);
+                actors.Clear();
+                Assert.That(AssetDatabase.DeleteAsset(folder), Is.True);
+                Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(previous));
+                Assert.That(previous.isDirty, Is.EqualTo(dirty));
+            }
+        }
+
+        [TestCase("LayeredClip")]
+        [TestCase("PlayClip")]
+        public void AnAnimationThatOneOfTwoCharactersLacksExplainsItself(string clip)
+        {
+            WithTimelineAssets(folder =>
+            {
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/Shared.playable");
+                var wave = new AnimationClip();
+                AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
+                var asset = Add(timeline, clip);
+                var first = Character("First", timeline);
+                var second = Character("Second", timeline);
+                using var serialized = new SerializedObject(asset);
+                var animation = serialized.FindProperty(nameof(TlClip.Data)).FindPropertyRelative(nameof(PlayClip.Clip));
+                AnimationClipRefDrawer.Assign(animation, wave);
+                first.Clips.Add(wave);
+                Assert.That(ExplainsItself(animation), Is.True, "the second character lacks it");
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.MissingClip));
+                first.Clips.Clear();
+                second.Clips.Add(wave);
+                Assert.That(ExplainsItself(animation), Is.True, "the first character lacks it");
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.MissingClip));
+                first.Clips.Add(wave);
+                Assert.That(ExplainsItself(animation), Is.False, "both characters have it");
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+            });
+        }
+
+        [TestCase("LayeredClip")]
+        [TestCase("PlayClip")]
+        [TestCase("ScrubClip")]
+        public void UnrelatedWalkDirectorResolvesBoundRigAndOverLimitLayer(string clip)
+        {
+            WithTimelineAssets(folder =>
+            {
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/WalkBound.playable");
+                var otherTimeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(otherTimeline, folder + "/Other.playable");
+                var wave = new AnimationClip { name = "Wave" };
+                AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
+                var asset = Add(timeline, clip, out var track);
+                var walk = Actor("Walk", typeof(PlayableDirector)).GetComponent<PlayableDirector>();
+                walk.playableAsset = timeline;
+                var otherWalk = Actor("OtherWalk", typeof(PlayableDirector)).GetComponent<PlayableDirector>();
+                otherWalk.playableAsset = otherTimeline;
+                var runner = Actor("Runner", typeof(RigAuthoring)).GetComponent<RigAuthoring>();
+                walk.SetGenericBinding(track, runner.gameObject);
+                using var serialized = new SerializedObject(asset);
+                var data = serialized.FindProperty(nameof(TlClip.Data));
+                var animation = data.FindPropertyRelative(nameof(PlayClip.Clip));
+                var layer = data.FindPropertyRelative(nameof(ScrubClip.Layer));
+                AnimationClipRefDrawer.Assign(animation, wave);
+                serialized.ApplyModifiedProperties();
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.MissingClip));
+                LogAssert.Expect(LogType.Warning, $"SA: '{runner.name}', '{asset.name}': {AnimationClipRefDrawer.MissingClip}");
+                TimelineClipValidation.Validate(walk);
+                runner.Clips.Add(wave);
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+                TimelineClipValidation.Validate(walk);
+                LogAssert.NoUnexpectedReceived();
+                if (layer != null)
+                {
+                    layer.intValue = LayerArbitration.LayerCount - 1;
+                    Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+                    layer.intValue = LayerArbitration.LayerCount;
+                    Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.InvalidRigLayer));
+                }
+            });
+        }
+
+        [TestCase("PlayClip")]
+        [TestCase("ScrubClip")]
+        public void UnrelatedWalkDirectorWithAnimatorFollowsOptionalAnimatorPackage(string clip)
+        {
+            WithTimelineAssets(folder =>
+            {
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/WalkAnim.playable");
+                var wave = new AnimationClip { name = "Wave" };
+                AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
+                var asset = Add(timeline, clip);
+                var walk = Actor("Walk", typeof(PlayableDirector), typeof(Animator)).GetComponent<PlayableDirector>();
+                walk.playableAsset = timeline;
+                using var serialized = new SerializedObject(asset);
+                var data = serialized.FindProperty(nameof(TlClip.Data));
+                var animation = data.FindPropertyRelative(nameof(PlayClip.Clip));
+                var blend = data.FindPropertyRelative(nameof(PlayClip.BlendSeconds));
+                var layer = data.FindPropertyRelative(nameof(ScrubClip.Layer));
+#if SA_TL_ANIMATOR
+                Assert.That(AnimationClipRefDrawer.Hint(animation, null), Is.EqualTo(AnimationClipRefDrawer.MissingAnimatorClip));
+                AnimationClipRefDrawer.Assign(animation, wave);
+                if (blend != null)
+                    Assert.That(blend.floatValue, Is.EqualTo(0f));
+                if (layer != null)
+                {
+                    layer.intValue = 1;
+                    Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.InvalidAnimatorScrub));
+                }
+#else
+                var missingHint = AnimationClipRefDrawer.Hint(animation, null);
+                Assert.That(missingHint, Is.EqualTo(AnimationClipRefDrawer.MissingRigClip));
+                Assert.That(missingHint, Does.Not.Contain("Bind Tl Animator Clips"));
+                AnimationClipRefDrawer.Assign(animation, wave);
+                if (blend != null)
+                    Assert.That(blend.floatValue, Is.EqualTo(AnimationClipRefs.FirstBlendSeconds));
+                if (layer != null)
+                {
+                    layer.intValue = 1;
+                    Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+                    layer.intValue = LayerArbitration.LayerCount;
+                    Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.InvalidRigLayer));
+                }
+#endif
+            });
+        }
+
+        [TestCase("LayeredClip")]
+        [TestCase("ScrubClip")]
+        public void SiblingExplicitTargetControlsHintsAndOverLimitLayer(string clip)
+        {
+            WithTimelineAssets(folder =>
+            {
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/Sibling.playable");
+                var wave = new AnimationClip { name = "Wave" };
+                AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
+                var asset = Add(timeline, clip, out var track);
+                var first = Character("First", timeline);
+                var firstDirector = first.GetComponent<PlayableDirector>();
+                var second = Actor("Second", typeof(RigAuthoring)).GetComponent<RigAuthoring>();
+                firstDirector.SetGenericBinding(track, second.gameObject);
+                using var serialized = new SerializedObject(asset);
+                var data = serialized.FindProperty(nameof(TlClip.Data));
+                var animation = data.FindPropertyRelative(nameof(ScrubClip.Clip));
+                var layer = data.FindPropertyRelative(nameof(ScrubClip.Layer));
+                AnimationClipRefDrawer.Assign(animation, wave);
+                serialized.ApplyModifiedProperties();
+                first.Clips.Add(wave);
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.MissingClip));
+                LogAssert.Expect(LogType.Warning, $"SA: '{second.name}', '{asset.name}': {AnimationClipRefDrawer.MissingClip}");
+                TimelineClipValidation.Validate(firstDirector);
+                first.Clips.Clear();
+                second.Clips.Add(wave);
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+                TimelineClipValidation.Validate(firstDirector);
+                LogAssert.NoUnexpectedReceived();
+                second.Clips.Clear();
+                second.gameObject.SetActive(false);
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+                second.gameObject.SetActive(true);
+                track.muted = true;
+                TimelineClipValidation.Validate(firstDirector);
+                LogAssert.NoUnexpectedReceived();
+                track.muted = false;
+                second.Clips.Add(wave);
+                layer.intValue = LayerArbitration.LayerCount - 1;
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+                layer.intValue = LayerArbitration.LayerCount;
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.InvalidRigLayer));
+            });
+        }
+
+        [Test]
+        public void AnimatorDirectorExplicitlyTargetingSiblingRigValidatesRigLayer()
+        {
+            WithTimelineAssets(folder =>
+            {
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/AnimToRig.playable");
+                var wave = new AnimationClip { name = "Wave" };
+                AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
+                var asset = Add(timeline, "ScrubClip", out var track);
+                var walk = Actor("Walk", typeof(PlayableDirector), typeof(Animator)).GetComponent<PlayableDirector>();
+                walk.playableAsset = timeline;
+                var runner = Actor("Runner", typeof(RigAuthoring)).GetComponent<RigAuthoring>();
+                runner.Clips.Add(wave);
+                walk.SetGenericBinding(track, runner.gameObject);
+                using var serialized = new SerializedObject(asset);
+                var data = serialized.FindProperty(nameof(TlClip.Data));
+                var animation = data.FindPropertyRelative(nameof(ScrubClip.Clip));
+                var layer = data.FindPropertyRelative(nameof(ScrubClip.Layer));
+                AnimationClipRefDrawer.Assign(animation, wave);
+                layer.intValue = 1;
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+                layer.intValue = LayerArbitration.LayerCount;
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.InvalidRigLayer));
+            });
+        }
+
+        [TestCase("PlayClip")]
+        [TestCase("ScrubClip")]
+        public void SharedTimelineReportsBothRigAndAnimatorConstraints(string clip)
+        {
+            WithTimelineAssets(folder =>
+            {
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/Mixed.playable");
+                var wave = new AnimationClip { name = "Wave" };
+                var legacy = new AnimationClip { name = "Legacy", legacy = true };
+                AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
+                AssetDatabase.CreateAsset(legacy, folder + "/Legacy.anim");
+                var asset = Add(timeline, clip);
+                var rig = Character("Rig", timeline);
+                rig.Clips.Add(wave);
+                rig.Clips.Add(legacy);
+                var animator = Actor("SceneAnim", typeof(PlayableDirector), typeof(Animator));
+                animator.GetComponent<PlayableDirector>().playableAsset = timeline;
+                using var serialized = new SerializedObject(asset);
+                var data = serialized.FindProperty(nameof(TlClip.Data));
+                var animation = data.FindPropertyRelative(nameof(PlayClip.Clip));
+                var blend = data.FindPropertyRelative(nameof(PlayClip.BlendSeconds));
+                var layer = data.FindPropertyRelative(nameof(ScrubClip.Layer));
+                var mode = data.FindPropertyRelative(nameof(ScrubClip.BlendMode));
+                var weight = data.FindPropertyRelative(nameof(ScrubClip.Weight));
+#if SA_TL_ANIMATOR
+                Assert.That(AnimationClipRefDrawer.Hint(animation, null), Is.EqualTo(AnimationClipRefDrawer.MissingMixedClip));
+#else
+                Assert.That(AnimationClipRefDrawer.Hint(animation, null), Is.EqualTo(AnimationClipRefDrawer.MissingRigClip));
+#endif
+                AnimationClipRefDrawer.Assign(animation, wave);
+                if (blend != null)
+                    Assert.That(blend.floatValue, Is.EqualTo(AnimationClipRefs.FirstBlendSeconds));
+                rig.Clips.Clear();
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.MissingClip));
+                rig.Clips.Add(wave);
+                rig.Clips.Add(legacy);
+                AnimationClipRefDrawer.Assign(animation, legacy);
+#if SA_TL_ANIMATOR
+                Assert.That(AnimationClipRefDrawer.Hint(animation, legacy), Is.EqualTo(AnimationClipRefDrawer.MissingAnimatorClip));
+#else
+                Assert.That(AnimationClipRefDrawer.Hint(animation, legacy), Is.Null);
+#endif
+                AnimationClipRefDrawer.Assign(animation, wave);
+                if (layer != null)
+                {
+                    layer.intValue = 1;
+#if SA_TL_ANIMATOR
+                    Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.InvalidAnimatorScrub));
+#else
+                    Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+#endif
+                    layer.intValue = 0;
+                    mode.enumValueIndex = 1;
+#if SA_TL_ANIMATOR
+                    Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.InvalidAnimatorScrub));
+#else
+                    Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+#endif
+                    mode.enumValueIndex = 0;
+                    layer.intValue = LayerArbitration.LayerCount;
+#if SA_TL_ANIMATOR
+                    Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.InvalidAnimatorScrub));
+#else
+                    Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.InvalidRigLayer));
+#endif
+                    layer.intValue = 0;
+                }
+                if (weight != null)
+                {
+                    weight.floatValue = 0f;
+                    Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.ZeroWeight));
+                    AnimationClipRefDrawer.Assign(animation, legacy);
+                    Assert.That(weight.floatValue, Is.EqualTo(0f));
+                    AnimationClipRefDrawer.Assign(animation, wave);
+                    weight.floatValue = 1f;
+                }
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+            });
+        }
+
+        [Test]
+        public void SingleDirectorWithRigAndAnimatorTracksKeepsHintsSeparate()
+        {
+            WithTimelineAssets(folder =>
+            {
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/TwoHosts.playable");
+                var wave = new AnimationClip { name = "Wave" };
+                AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
+                var rigClip = Add(timeline, "PlayClip", out var rigTrack);
+                var animClip = Add(timeline, "PlayClip", out var animTrack);
+                var layeredClip = Add(timeline, "LayeredClip", out var layeredTrack);
+                var walk = Actor("Walk", typeof(PlayableDirector)).GetComponent<PlayableDirector>();
+                walk.playableAsset = timeline;
+                var rig = Actor("Rig", typeof(RigAuthoring)).GetComponent<RigAuthoring>();
+                var anim = Actor("Anim", typeof(Animator));
+                walk.SetGenericBinding(rigTrack, rig.gameObject);
+                walk.SetGenericBinding(animTrack, anim);
+                walk.SetGenericBinding(layeredTrack, anim);
+                using var rigSo = new SerializedObject(rigClip);
+                var rigAnim = rigSo.FindProperty(nameof(TlClip.Data)).FindPropertyRelative(nameof(PlayClip.Clip));
+                var rigBlend = rigSo.FindProperty(nameof(TlClip.Data)).FindPropertyRelative(nameof(PlayClip.BlendSeconds));
+                AnimationClipRefDrawer.Assign(rigAnim, wave);
+                rigSo.ApplyModifiedProperties();
+                Assert.That(rigBlend.floatValue, Is.EqualTo(AnimationClipRefs.FirstBlendSeconds));
+                Assert.That(AnimationClipRefDrawer.Hint(rigAnim, wave), Is.EqualTo(AnimationClipRefDrawer.MissingClip));
+                using var animSo = new SerializedObject(animClip);
+                var animRef = animSo.FindProperty(nameof(TlClip.Data)).FindPropertyRelative(nameof(PlayClip.Clip));
+                var animBlend = animSo.FindProperty(nameof(TlClip.Data)).FindPropertyRelative(nameof(PlayClip.BlendSeconds));
+                using var layeredSo = new SerializedObject(layeredClip);
+                var layeredRef = layeredSo.FindProperty(nameof(TlClip.Data)).FindPropertyRelative(nameof(LayeredClip.Clip));
+                AnimationClipRefDrawer.Assign(layeredRef, wave);
+                layeredSo.ApplyModifiedProperties();
+#if SA_TL_ANIMATOR
+                Assert.That(AnimationClipRefDrawer.Hint(animRef, null), Is.EqualTo(AnimationClipRefDrawer.MissingAnimatorClip));
+                AnimationClipRefDrawer.Assign(animRef, wave);
+                Assert.That(animBlend.floatValue, Is.EqualTo(0f));
+                Assert.That(AnimationClipRefDrawer.Hint(layeredRef, wave), Is.EqualTo(AnimationClipRefDrawer.UnsupportedAnimatorLayer));
+#else
+                Assert.That(AnimationClipRefDrawer.Hint(animRef, null), Is.EqualTo(AnimationClipRefDrawer.MissingRigClip));
+                AnimationClipRefDrawer.Assign(animRef, wave);
+                Assert.That(animBlend.floatValue, Is.EqualTo(AnimationClipRefs.FirstBlendSeconds));
+                Assert.That(AnimationClipRefDrawer.Hint(layeredRef, wave), Is.Null);
+#endif
+                animSo.ApplyModifiedProperties();
+                LogAssert.Expect(LogType.Warning, $"SA: '{rig.name}', '{rigClip.name}': {AnimationClipRefDrawer.MissingClip}");
+                TimelineClipValidation.Validate(walk);
+                LogAssert.NoUnexpectedReceived();
+#if SA_TL_ANIMATOR
+                anim.transform.SetParent(rig.transform, false);
+                walk.gameObject.AddComponent<TlDirector>();
+                Assert.That(AnimationClipRefDrawer.Hint(animRef, wave), Is.Null);
+                Assert.That(AnimationClipRefDrawer.Hint(layeredRef, wave), Is.EqualTo(AnimationClipRefDrawer.UnsupportedAnimatorLayer));
+#endif
+            });
+        }
+
+        [Test]
+        public void SharedTimelineLayeredClipChecksRigAndFlagsAnimator()
+        {
+            WithTimelineAssets(folder =>
+            {
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/MixedLayered.playable");
+                var wave = new AnimationClip { name = "Wave" };
+                AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
+                var asset = Add(timeline, "LayeredClip");
+                var rig = Character("Rig", timeline);
+                var animator = Actor("SceneAnim", typeof(PlayableDirector), typeof(Animator));
+                animator.GetComponent<PlayableDirector>().playableAsset = timeline;
+                using var serialized = new SerializedObject(asset);
+                var data = serialized.FindProperty(nameof(TlClip.Data));
+                var animation = data.FindPropertyRelative(nameof(LayeredClip.Clip));
+                var layer = data.FindPropertyRelative(nameof(LayeredClip.Layer));
+                AnimationClipRefDrawer.Assign(animation, wave);
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.MissingClip));
+                rig.Clips.Add(wave);
+                layer.intValue = LayerArbitration.LayerCount;
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.InvalidRigLayer));
+                layer.intValue = 0;
+#if SA_TL_ANIMATOR
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.UnsupportedAnimatorLayer));
+#else
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+#endif
+            });
+        }
+
+        RigAuthoring Character(string label, TimelineAsset timeline)
+        {
+            var actor = Actor(label, typeof(PlayableDirector), typeof(RigAuthoring));
+            actor.GetComponent<PlayableDirector>().playableAsset = timeline;
+            return actor.GetComponent<RigAuthoring>();
+        }
+
+        [UnityTest]
+        public System.Collections.IEnumerator PlayLayerWithOnlyAnAnimationReachesFullWeight()
+        {
+            yield return new EnterPlayMode();
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            using (var world = new World("SA Play Layer"))
+            {
+                var clip = TimelineClipTests.MakeClip(11u);
+                try
+                {
+                    var data = (SA_Tl_LayeredClip_TlData)Add(timeline, nameof(LayeredClip)).Data;
+                    data.Clip = new AnimationClipRef { AssetX = 1, LocalId = 101 };
+                    var state = new TimelineLayeredClip();
+                    LayeredPlayKind.Apply(LayeredClipTrack.PlayRequestOf(data.ToClip(), true), ref state);
+                    var system = world.CreateSystem<TimelineClipSystem>();
+                    var manager = world.EntityManager;
+                    var entity = manager.CreateEntity();
+                    manager.AddComponentData(entity, state);
+                    manager.AddBuffer<ClipState>(entity);
+                    manager.AddBuffer<ClipAsset>(entity).Add(new ClipAsset { Value = clip });
+                    manager.AddBuffer<ClipSource>(entity).Add(new ClipSource { AssetX = 1, LocalId = 101 });
+                    system.Update(world.Unmanaged);
+                    manager.CompleteAllTrackedJobs();
+                    var playing = manager.GetBuffer<ClipState>(entity);
+                    Assert.That(playing.Length, Is.EqualTo(1));
+                    Assert.That(playing[0].Weight, Is.EqualTo(1f));
+                }
+                finally
+                {
+                    world.EntityManager.CompleteAllTrackedJobs();
+                    clip.Dispose();
+                    UnityEngine.Object.DestroyImmediate(timeline);
+                }
+            }
+            yield return new ExitPlayMode();
+        }
+
         [TestCase("PlayClip", "SA/Play Clip")]
         [TestCase("ScrubClip", "SA/Scrub Clip")]
         [TestCase("LayeredClip", "SA/Play Layer")]
@@ -35,15 +599,54 @@ namespace SA.Tl.Tests
             var wanted = global::Tl.Unity.Editor.TlMenuStubFiles.Wanted();
             Assert.That(wanted[stub + ".cs"], Is.EqualTo(global::Tl.Unity.Editor.TlMenuStubFiles.Text(stub, menu, mirror)));
             Assert.That(global::Tl.Unity.Editor.TlMenuStubs.Template(mirror).MenuName, Is.EqualTo(menu));
+            WithTimelineAssets(folder =>
+            {
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/Template.playable");
+                var asset = Add(timeline, clip);
+                Assert.That(asset.Data.MenuName, Is.EqualTo(menu));
+                if (asset.Data is SA_Tl_TimelineMotionControlClip_TlData control)
+                {
+                    Assert.That(control.FullBodyActionWeight, Is.Zero);
+                    control.PauseMotionMatching = true;
+                    control.RequiredTags = 4;
+                    var sample = TimelineMotionControlTrack.SampleOf(control.ToClip(), 0.5f);
+                    var walk = new LayerRequest { Slot = AnimationLayerSlot.Locomotion, Weight = 1f, Active = 1 };
+                    var resolved = LayerArbitration.ResolveWeights(new[] { walk }, false, 0f, sample.FullBodyActionWeight);
+                    Assert.That(resolved.Get(AnimationLayerSlot.Locomotion), Is.EqualTo(1f));
+                    Assert.That(resolved.Get(AnimationLayerSlot.Action), Is.Zero);
+                    control.FullBodyActionWeight = 0.75f;
+                    var authored = control.ToClip();
+                    Assert.That(authored.PauseMotionMatching, Is.True);
+                    Assert.That(authored.RequiredTags, Is.EqualTo(4u));
+                    Assert.That(authored.FullBodyActionWeight, Is.EqualTo(0.75f));
+                }
+                using var serialized = new SerializedObject(asset);
+                var data = serialized.FindProperty(nameof(TlClip.Data));
+                var end = data.GetEndProperty();
+                var field = data.Copy();
+                var enter = true;
+                while (field.NextVisible(enter) && !SerializedProperty.EqualContents(field, end))
+                {
+                    enter = false;
+                    Assert.That(field.tooltip, Is.Not.Empty, menu + " / " + field.name);
+#if !SA_TL_ANIMATOR
+                    Assert.That(field.tooltip, Does.Not.Contain("Bind Tl Animator Clips"), menu + " / " + field.name);
+#endif
+                }
+            });
         }
+    }
 
-        const string Folder = "Assets/SA.Tl.Tests.Temp";
+    public sealed class TimelineClipTests
+    {
+        string folder;
 
         World world;
         BlobAssetReference<Clip> idle;
         BlobAssetReference<Clip> walk;
 
-        static BlobAssetReference<Clip> MakeClip(uint nameHash)
+        internal static BlobAssetReference<Clip> MakeClip(uint nameHash)
         {
             var builder = new BlobBuilder(Allocator.Temp);
             ref var clip = ref builder.ConstructRoot<Clip>();
@@ -102,8 +705,9 @@ namespace SA.Tl.Tests
             world.Dispose();
             idle.Dispose();
             walk.Dispose();
-            if (AssetDatabase.IsValidFolder(Folder))
-                AssetDatabase.DeleteAsset(Folder);
+            if (!string.IsNullOrEmpty(folder) && AssetDatabase.IsValidFolder(folder))
+                AssetDatabase.DeleteAsset(folder);
+            folder = null;
         }
 
         [Test]
@@ -181,12 +785,13 @@ namespace SA.Tl.Tests
         [Test]
         public void AClipFieldKeepsTheDraggedClipAndWhetherItLoops()
         {
-            AssetDatabase.CreateFolder("Assets", "SA.Tl.Tests.Temp");
+            folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "SA.Tl.Tests.Temp" + Guid.NewGuid().ToString("N")));
+            Assert.That(folder, Is.Not.Empty);
             var clip = new AnimationClip { name = "Wave_Loop" };
             var settings = AnimationUtility.GetAnimationClipSettings(clip);
             settings.loopTime = true;
             AnimationUtility.SetAnimationClipSettings(clip, settings);
-            AssetDatabase.CreateAsset(clip, Folder + "/Wave_Loop.anim");
+            AssetDatabase.CreateAsset(clip, folder + "/Wave_Loop.anim");
             var reference = AnimationClipRefs.Of(clip);
             Assert.That(reference.IsSet, Is.True);
             Assert.That(reference.Loops, Is.True);
@@ -200,28 +805,30 @@ namespace SA.Tl.Tests
         [TestCase("ScrubClip")]
         public void PickingTheFirstAnimationMakesANewClipVisible(string clip)
         {
-            AssetDatabase.CreateFolder("Assets", "SA.Tl.Tests.Temp");
+            folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "SA.Tl.Tests.Temp" + Guid.NewGuid().ToString("N")));
+            Assert.That(folder, Is.Not.Empty);
             var wave = new AnimationClip { name = "Wave" };
             var nod = new AnimationClip { name = "Nod" };
-            AssetDatabase.CreateAsset(wave, Folder + "/Wave.anim");
-            AssetDatabase.CreateAsset(nod, Folder + "/Nod.anim");
+            AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
+            AssetDatabase.CreateAsset(nod, folder + "/Nod.anim");
             var added = ScriptableObject.CreateInstance<TlClip>();
             added.Data = global::Tl.Unity.Editor.TlMenuStubs.Template("Tl.Generated.SA_Tl_" + clip + "_TlData, SA.Tl").CreateDefault();
-            AssetDatabase.CreateAsset(added, Folder + "/Added.asset");
-            var serialized = new SerializedObject(added);
+            AssetDatabase.CreateAsset(added, folder + "/Added.asset");
+            using var serialized = new SerializedObject(added);
             var animation = serialized.FindProperty("Data.Clip");
             var weight = serialized.FindProperty("Data.Weight");
-            Assert.That(weight.floatValue, Is.EqualTo(0f));
+            Assert.That(weight.floatValue, Is.EqualTo(AnimationClipRefs.FirstWeight));
 
+            weight.floatValue = 0f;
             AnimationClipRefDrawer.Assign(animation, wave);
             Assert.That(weight.floatValue, Is.EqualTo(1f));
 
             weight.floatValue = 0f;
             AnimationClipRefDrawer.Assign(animation, nod);
             serialized.ApplyModifiedProperties();
-            AssetDatabase.SaveAssets();
+            AssetDatabase.SaveAssetIfDirty(added);
             Resources.UnloadAsset(added);
-            var reopened = new SerializedObject(AssetDatabase.LoadAssetAtPath<TlClip>(Folder + "/Added.asset"));
+            using var reopened = new SerializedObject(AssetDatabase.LoadAssetAtPath<TlClip>(folder + "/Added.asset"));
             Assert.That(reopened.FindProperty("Data.Weight").floatValue, Is.EqualTo(0f), "a weight of 0 set on purpose has to stay");
         }
 
@@ -357,7 +964,7 @@ namespace SA.Tl.Tests
             return bytes;
         }
 
-        static unsafe byte[] SerializeClip(LayeredClip clip) => SerializeStruct(clip);
+        internal static unsafe byte[] SerializeClip(LayeredClip clip) => SerializeStruct(clip);
 
         [Test]
         public void LayeredMaskResolvesByNameAndWarnsWhenMissing()
@@ -626,8 +1233,9 @@ namespace SA.Tl.Tests
             }
         }
 
-        [Test]
-        public void ScrubClipHitsFinalFrameAndRestoresPriorLoopPlaybackOnExit()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ScrubClipHitsFinalFrameAndRestoresPriorLoopPlaybackOnExit(bool fadingOut)
         {
             var manager = world.EntityManager;
             var entity = manager.CreateEntity();
@@ -646,7 +1254,16 @@ namespace SA.Tl.Tests
             var initIdx = Playback.Find(playBuf, 1, clip1);
             var initState = playBuf[initIdx];
             initState.Weight = 0.9f;
+            if (!fadingOut)
+            {
+                initState.Fade = 0f;
+                initState.FadeRate = 1f;
+            }
             playBuf[initIdx] = initState;
+            if (fadingOut)
+                Playback.Stop(ref playBuf, 1, 1f);
+            var assets = manager.GetBuffer<ClipAsset>(entity).AsNativeArray().AsReadOnlySpan();
+            Playback.Step(ref playBuf, assets, 0.25f);
 
             var s0 = manager.GetComponentData<TimelineScrubState>(entity);
             ScrubClipKind.Apply(ScrubClipTrack.SampleOf(new ScrubClip
@@ -692,6 +1309,14 @@ namespace SA.Tl.Tests
             Assert.That(st.Wrap, Is.EqualTo(SA.Wrap.Loop));
             Assert.That(st.Speed, Is.EqualTo(1.5f).Within(1e-4f));
             Assert.That(st.Weight, Is.EqualTo(0.9f).Within(1e-4f));
+            Assert.That(st.Fade, Is.EqualTo(fadingOut ? 0.75f : 0.25f));
+            Assert.That(st.FadeRate, Is.EqualTo(fadingOut ? -1f : 1f));
+            playBuf = manager.GetBuffer<ClipState>(entity);
+            Playback.Step(ref playBuf, manager.GetBuffer<ClipAsset>(entity).AsNativeArray().AsReadOnlySpan(), 0.75f);
+            if (fadingOut)
+                Assert.That(playBuf.Length, Is.Zero);
+            else
+                Assert.That(playBuf[0].Fade, Is.EqualTo(1f));
         }
 
         [Test]

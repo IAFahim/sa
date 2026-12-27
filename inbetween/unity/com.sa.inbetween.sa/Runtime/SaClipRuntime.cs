@@ -29,7 +29,11 @@ namespace SA.Inbetween.Clips
         public static bool TryAttach(EntityManager manager, Entity entity, byte[] bytes, bool loop, out SaClipHandle handle, out string error) =>
             TryAttach(manager, entity, bytes, loop, false, out handle, out error);
 
-        public static bool TryAttach(EntityManager manager, Entity entity, byte[] bytes, bool loop, bool startExactly, out SaClipHandle handle, out string error)
+        public static bool TryAttach(EntityManager manager, Entity entity, byte[] bytes, bool loop, bool startExactly, out SaClipHandle handle, out string error) =>
+            TryAttach(manager, entity, bytes, loop, startExactly, 1f, 0.0, out handle, out error);
+
+        internal static bool TryAttach(EntityManager manager, Entity entity, byte[] bytes, bool loop, bool startExactly,
+            float speed, double sample, out SaClipHandle handle, out string error)
         {
             handle = default;
             error = string.Empty;
@@ -114,15 +118,15 @@ namespace SA.Inbetween.Clips
             var contribution = contributions.Length > 0 ? contributions[0] : new SharedContribution { Mask = ushort.MaxValue, Speed = 1f };
             contribution.Clip = slot;
             contribution.Weight = 1f;
-            contribution.Speed = 1f;
-            contribution.Offset = 0f;
-            contribution.Sample = 0.0;
+            contribution.Speed = speed;
+            contribution.Offset = (float)sample;
+            contribution.Sample = sample;
             if ((startExactly || generation != 0) && manager.HasComponent<SharedClock>(entity))
             {
                 var clock = manager.GetComponentData<SharedClock>(entity);
                 if (startExactly)
                 {
-                    contribution.Offset = (float)-clock.Seconds;
+                    contribution.Offset = (float)(sample - clock.Seconds);
                     clock.Seek = 1;
                 }
                 else

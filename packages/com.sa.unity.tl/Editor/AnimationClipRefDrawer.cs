@@ -1,6 +1,14 @@
 using UnityEditor;
 using UnityEngine;
+#if SA_TL_ECS
+using System.Collections.Generic;
+using Tl.Unity;
 using UnityEngine.Playables;
+using UnityEngine.Timeline;
+#endif
+
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SA.Tl.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SA.Tl.Animator.Tests")]
 
 namespace SA.Tl.Editor
 {
@@ -9,9 +17,22 @@ namespace SA.Tl.Editor
     {
         internal const string MissingClip = "This character cannot play this clip yet. Add it to Rig Authoring > Animation packs.";
         internal const string ZeroWeight = "Weight is 0, so this animation will not show. Set Weight above 0.";
+        internal const string MissingRigClip = "Pick an animation from Rig Authoring > Animation packs to play this clip.";
+        internal const string InvalidRigLayer = "Set Layer to a number from 0 to 7 so the character can play this animation.";
+#if SA_TL_ANIMATOR
+        internal const string MissingAnimatorClip = "Choose a non-legacy AnimationClip. Select the Playable Director and run Tools > SA > Bind Tl Animator Clips.";
+        internal const string InvalidAnimatorScrub = "For a scene Animator, set Layer to 0 and Blend Mode to Override.";
+#endif
+#if SA_TL_ECS && SA_TL_ANIMATOR
+        internal const string MissingMixedClip = "Pick a non-legacy animation from Rig Authoring > Animation packs, then run Tools > SA > Bind Tl Animator Clips for the scene Animator.";
+        internal const string UnsupportedAnimatorLayer = "Play Layer requires Rig Authoring and does not run on a scene Animator.";
+#endif
+#if !SA_TL_ECS && !SA_TL_ANIMATOR
+        internal const string MissingHost = "Install com.sa.unity for baked rigs or com.sa.unity.tl.animator for scene Animators to play this clip.";
+#endif
 
         public override float GetPropertyHeight(SerializedProperty property, GUIContent label) =>
-            EditorGUIUtility.singleLineHeight * (Warning(property, AnimationClipRefs.ClipOf(Read(property))) != null ? 4 : 1);
+            EditorGUIUtility.singleLineHeight * (Hint(property, AnimationClipRefs.ClipOf(Read(property))) != null ? 4 : 1);
 
         public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
         {
@@ -23,22 +44,32 @@ namespace SA.Tl.Editor
             if (EditorGUI.EndChangeCheck())
                 Assign(property, picked);
             EditorGUI.EndProperty();
-            var warning = Warning(property, picked);
-            if (position.height > field.height && warning != null)
+            if (position.height > field.height)
             {
-                var help = new Rect(position.x, field.yMax + 2f, position.width, position.height - field.height - 2f);
-                EditorGUI.HelpBox(help, warning, MessageType.Warning);
+                var hint = Hint(property, picked);
+                if (hint != null)
+                {
+                    var help = new Rect(position.x, field.yMax + 2f, position.width, position.height - field.height - 2f);
+                    EditorGUI.HelpBox(help, hint, MessageType.Warning);
+                }
             }
         }
 
         public static void Assign(SerializedProperty property, AnimationClip clip)
         {
-            if (clip != null && !Read(property).IsSet)
+            var reference = AnimationClipRefs.Of(clip);
+            if (reference.IsSet && !Read(property).IsSet)
             {
+#if SA_TL_ECS && SA_TL_ANIMATOR
+                var hosts = InspectTargets(property, null);
+                if (hosts.HasRig || !hosts.HasAnimator)
+                    SetIfZero(Sibling(property, nameof(PlayClip.BlendSeconds)), AnimationClipRefs.FirstBlendSeconds);
+#elif SA_TL_ECS
                 SetIfZero(Sibling(property, nameof(PlayClip.BlendSeconds)), AnimationClipRefs.FirstBlendSeconds);
-                SetIfZero(Sibling(property, nameof(LayeredClip.Weight)), AnimationClipRefs.FirstWeight);
+#endif
+                SetIfZero(Sibling(property, nameof(ScrubClip.Weight)), AnimationClipRefs.FirstWeight);
             }
-            Write(property, AnimationClipRefs.Of(clip));
+            Write(property, reference);
         }
 
         static void SetIfZero(SerializedProperty value, float first)
@@ -47,33 +78,150 @@ namespace SA.Tl.Editor
                 value.floatValue = first;
         }
 
-        static string Warning(SerializedProperty property, AnimationClip clip)
+        internal static string Hint(SerializedProperty property, AnimationClip clip)
         {
-            if (Unavailable(property, clip))
-                return MissingClip;
-            var weight = Sibling(property, nameof(LayeredClip.Weight));
-            var param = Sibling(property, nameof(LayeredClip.Weight) + "_Param");
-            var fixedWeight = param == null || string.IsNullOrEmpty(param.stringValue);
-            return Read(property).IsSet && weight != null && fixedWeight && weight.floatValue <= 0f ? ZeroWeight : null;
+#if !SA_TL_ECS && !SA_TL_ANIMATOR
+            return MissingHost;
+#else
+            var layer = Sibling(property, nameof(ScrubClip.Layer));
+#if SA_TL_ECS
+            var rigs = new List<RigAuthoring>();
+            var hosts = InspectTargets(property, rigs);
+#if SA_TL_ANIMATOR
+            var checkRig = hosts.HasRig || !hosts.HasAnimator;
+#endif
+            if (clip == null)
+            {
+#if SA_TL_ANIMATOR
+                if (hosts.HasRig && hosts.HasAnimator)
+                    return MissingMixedClip;
+                if (hosts.HasAnimator)
+                    return MissingAnimatorClip;
+#endif
+                return MissingRigClip;
+            }
+            if (hosts.HasRig)
+                foreach (var rig in rigs)
+                    if (!SA.Editor.AnimationDiscovery.Clips(rig).Contains(clip))
+                        return MissingClip;
+#if SA_TL_ANIMATOR
+            if (hosts.HasAnimator)
+            {
+                if (clip.legacy)
+                    return MissingAnimatorClip;
+                var mode = Sibling(property, nameof(ScrubClip.BlendMode));
+                if ((layer != null && layer.intValue != 0) || (mode != null && mode.enumValueIndex != 0))
+                    return InvalidAnimatorScrub;
+            }
+            if (checkRig && layer != null && layer.intValue >= SA.Animation.LayerArbitration.LayerCount)
+                return InvalidRigLayer;
+            if (hosts.HasUnsupportedAnimator)
+                return UnsupportedAnimatorLayer;
+#else
+            if (layer != null && layer.intValue >= SA.Animation.LayerArbitration.LayerCount)
+                return InvalidRigLayer;
+#endif
+#else
+            if (clip == null || clip.legacy)
+                return MissingAnimatorClip;
+            var mode = Sibling(property, nameof(ScrubClip.BlendMode));
+            if ((layer != null && layer.intValue != 0) || (mode != null && mode.enumValueIndex != 0))
+                return InvalidAnimatorScrub;
+#endif
+            var weight = Sibling(property, nameof(ScrubClip.Weight));
+            var parameter = Sibling(property, nameof(ScrubClip.Weight) + "_Param");
+            if (weight != null && weight.floatValue <= 0f && (parameter == null || string.IsNullOrEmpty(parameter.stringValue)))
+                return ZeroWeight;
+            return null;
+#endif
         }
 
-        static bool Unavailable(SerializedProperty property, AnimationClip clip)
+#if SA_TL_ECS
+        struct TargetHosts
         {
-            if (clip == null || !Read(property).IsSet)
-                return false;
-            var path = AssetDatabase.GetAssetPath(property.serializedObject.targetObject);
-            if (string.IsNullOrEmpty(path))
-                return false;
-            foreach (var director in Object.FindObjectsByType<PlayableDirector>(FindObjectsInactive.Include))
+            public bool HasRig;
+#if SA_TL_ANIMATOR
+            public bool HasAnimator;
+            public bool HasUnsupportedAnimator;
+#endif
+        }
+
+        static bool TryTimeline(PlayableDirector director, string path, out TimelineAsset timeline)
+        {
+            if (director.playableAsset is TimelineAsset primary && AssetDatabase.GetAssetPath(primary) == path)
             {
-                if (director.playableAsset == null || AssetDatabase.GetAssetPath(director.playableAsset) != path)
-                    continue;
-                var rig = director.GetComponentInParent<RigAuthoring>();
-                if (rig != null && !SA.Editor.AnimationDiscovery.Clips(rig).Contains(clip))
-                    return true;
+                timeline = primary;
+                return true;
             }
+            if (director.TryGetComponent<TlAlsoPlays>(out var also))
+            {
+                foreach (var other in also.Timelines)
+                    if (other != null && AssetDatabase.GetAssetPath(other) == path)
+                    {
+                        timeline = other;
+                        return true;
+                    }
+                foreach (var other in also.PlayOnAwake)
+                    if (other != null && AssetDatabase.GetAssetPath(other) == path)
+                    {
+                        timeline = other;
+                        return true;
+                    }
+            }
+            timeline = null;
             return false;
         }
+
+        static TargetHosts InspectTargets(SerializedProperty property, List<RigAuthoring> rigs)
+        {
+            var hosts = default(TargetHosts);
+            if (!(property.serializedObject.targetObject is TlClip clip) || clip.Data == null)
+                return hosts;
+            var path = AssetDatabase.GetAssetPath(clip);
+            if (string.IsNullOrEmpty(path))
+                return hosts;
+#if SA_TL_ANIMATOR
+            var layered = clip.Data.ClipType == typeof(LayeredClip);
+#endif
+            foreach (var director in Object.FindObjectsByType<PlayableDirector>(FindObjectsInactive.Include))
+            {
+                if (!TryTimeline(director, path, out var timeline))
+                    continue;
+                foreach (var output in timeline.GetOutputTracks())
+                {
+                    if (!(output is TlTrack track))
+                        continue;
+                    foreach (var window in track.GetClips())
+                    {
+                        if (window.asset != clip)
+                            continue;
+                        var actor = TlTrack.TargetOf(director, track);
+                        if (actor == null)
+                            continue;
+                        var rig = actor.GetComponentInParent<RigAuthoring>();
+#if SA_TL_ANIMATOR
+                        if (actor.TryGetComponent<Animator>(out _) &&
+                            (rig == null || (rig.gameObject != actor && director.TryGetComponent<TlDirector>(out _))))
+                        {
+                            if (layered)
+                                hosts.HasUnsupportedAnimator = true;
+                            else
+                                hosts.HasAnimator = true;
+                            continue;
+                        }
+#endif
+                        if (rig != null)
+                        {
+                            hosts.HasRig = true;
+                            if (rigs != null && !rigs.Contains(rig))
+                                rigs.Add(rig);
+                        }
+                    }
+                }
+            }
+            return hosts;
+        }
+#endif
 
         static SerializedProperty Sibling(SerializedProperty property, string name)
         {

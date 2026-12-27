@@ -26,6 +26,8 @@ You need Unity 7 (7000.0) and a project that uses the Universal Render Pipeline.
 
 To play animations from a timeline, choose **Assets > Create > Tl > Timeline**. Add a **Playable Director** to the object with **Rig Authoring** and assign the timeline to it. In the Timeline window choose **+ > SA > Play Clip**, add a clip to the new track, pick its animation, and press Play.
 
+See [SA Timeline Clips](packages/com.sa.unity.tl/README.md) for blending, layers, the optional Clip Switcher sample, and optional host combinations (baked ECS rigs, scene Animators with [SA Tl Animator](packages/com.sa.unity.tl.animator/README.md) without Entities, or both together).
+
 No character at hand? Add `"com.humanoid.clips": "https://github.com/IAFahim/humanoid-clips.git?path=/com.humanoid.clips#main"` and use `Mannequin_F` from its `Models` folder, with `UAL1_Standard` as the animation pack.
 
 ## What is in here

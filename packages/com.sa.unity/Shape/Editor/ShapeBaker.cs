@@ -35,12 +35,16 @@ namespace SA.Shape.Unity.Editor
                 Debug.LogError("SA: shape '" + authoring.name + "': no RigAuthoring found. Fix: add RigAuthoring to the same GameObject, then rebake.", authoring);
                 return;
             }
-            if (authoring.Definition == null || authoring.Definition.Source == null)
+            var definition = authoring.Definition;
+            if (definition != null)
+                DependsOn(definition);
+            var source = definition != null ? definition.Source : null;
+            if (source == null)
             {
                 Debug.LogError("SA: shape '" + authoring.name + "': no shape definition assigned. Fix: assign a .sashape TextAsset on a ShapeDefinitionAsset, then rebake.", authoring);
                 return;
             }
-            DependsOn(authoring.Definition.Source);
+            DependsOn(source);
             foreach (var animator in rig.GetComponentsInChildren<Animator>(true))
             {
                 DependsOn(animator);
@@ -54,7 +58,7 @@ namespace SA.Shape.Unity.Editor
             var baseOffsets = new Float3[calibration.Length];
             for (var b = 0; b < calibration.Length; b++)
                 baseOffsets[b] = calibration[b].Position;
-            if (!ShapeInspectorModel.Describe(authoring.Definition.Source, boneNames, MeshMorphNames(rig), target, baseOffsets,
+            if (!ShapeInspectorModel.Describe(source, boneNames, MeshMorphNames(rig), target, baseOffsets,
                 authoring.Requests != null ? authoring.Requests.ToArray() : System.Array.Empty<ShapeRequest>(),
                 out var asset, out _, out var warning, out var error))
             {
