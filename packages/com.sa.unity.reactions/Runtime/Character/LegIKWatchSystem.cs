@@ -38,12 +38,14 @@ namespace SA.Reactions
         NativeList<Entity> tracked;
         ComponentLookup<Parent> parents;
         ComponentLookup<PostTransformMatrix> post;
+        EntityQueryMask activeBones;
         uint update;
 
         internal int WatchCount => watches.Count;
 
         public void OnCreate(ref SystemState state)
         {
+            activeBones = LegIKSystem.ActiveBones(ref state);
             parents = state.GetComponentLookup<Parent>(true);
             post = state.GetComponentLookup<PostTransformMatrix>(true);
             watches = new NativeHashMap<Entity, Watch>(16, Allocator.Persistent);
@@ -76,7 +78,6 @@ namespace SA.Reactions
             manager.CompleteDependencyBeforeRO<LocalToWorld>();
             var transforms = SystemAPI.GetComponentLookup<LocalTransform>(true);
             var worlds = SystemAPI.GetComponentLookup<LocalToWorld>(true);
-            var disabled = SystemAPI.GetComponentLookup<Disabled>(true);
             var hierarchyReady = false;
             foreach (var (ik, feet, entity) in SystemAPI.Query<RefRO<LegIK>, DynamicBuffer<LegIKFoot>>().WithEntityAccess())
             {
@@ -87,7 +88,7 @@ namespace SA.Reactions
                 var planted = false;
                 for (var i = 0; i < count; i++)
                 {
-                    if (!LegIKSystem.Active(feet[i], transforms, disabled))
+                    if (!LegIKSystem.Active(feet[i], activeBones))
                         continue;
                     active |= 1 << i;
                     if (feet[i].State.Planted == 0)

@@ -98,6 +98,11 @@ namespace SA.Reactions.Tests
         void Animate(float3 rigPosition, float lift)
         {
             manager.SetComponentData(rig, LocalTransform.FromPosition(rigPosition));
+            SolvePose(lift);
+        }
+
+        void SolvePose(float lift)
+        {
             manager.SetComponentData(upper, LocalTransform.FromPosition(UpperRest + new float3(0, lift, 0)));
             manager.SetComponentData(lower, LocalTransform.FromPosition(LowerRest));
             manager.SetComponentData(foot, LocalTransform.FromPosition(FootRest));
@@ -211,6 +216,34 @@ namespace SA.Reactions.Tests
             manager.SetComponentData(lower, LocalTransform.FromPosition(LowerRest));
             manager.AddComponentData(foot, new LocalToWorld { Value = float4x4.Scale(3f) });
             ExpectDiagnostic(3.75, LegIKCause.BadFootShape);
+        }
+
+        [Test]
+        public void SolverRechecksTheRootAndReplacementFootAfterStructuralChanges()
+        {
+            manager.AddComponent<Disabled>(step);
+            for (var i = 0; i < 8; i++)
+                Animate(float3.zero, 0f);
+            Assert.AreEqual(floor, Leg.Support);
+            manager.RemoveComponent<LocalTransform>(rig);
+            SolvePose(0f);
+            Assert.AreEqual(Entity.Null, Leg.Support);
+            Assert.AreEqual(0, Leg.State.Planted);
+            manager.AddComponentData(rig, new LocalToWorld { Value = float4x4.identity });
+            for (var i = 0; i < 8; i++)
+                SolvePose(0f);
+            Assert.AreEqual(floor, Leg.Support);
+            manager.DestroyEntity(foot);
+            foot = Node(lower, FootRest);
+            SolvePose(0f);
+            Assert.AreEqual(Entity.Null, Leg.Support);
+            var replacement = Leg;
+            replacement.Foot = foot;
+            Leg = replacement;
+            manager.AddComponentData(rig, LocalTransform.FromPosition(float3.zero));
+            for (var i = 0; i < 8; i++)
+                Animate(float3.zero, 0f);
+            Assert.AreEqual(floor, Leg.Support);
         }
 
         [Test]
