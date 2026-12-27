@@ -605,6 +605,17 @@ namespace SA.Tl.Tests
                 AssetDatabase.CreateAsset(timeline, folder + "/Template.playable");
                 var asset = Add(timeline, clip);
                 Assert.That(asset.Data.MenuName, Is.EqualTo(menu));
+                if (asset.Data is SA_Tl_TimelineMotionControlClip_TlData control)
+                {
+                    Assert.That(control.FullBodyActionWeight, Is.Zero);
+                    control.PauseMotionMatching = true;
+                    control.RequiredTags = 4;
+                    control.FullBodyActionWeight = 0.75f;
+                    var authored = control.ToClip();
+                    Assert.That(authored.PauseMotionMatching, Is.True);
+                    Assert.That(authored.RequiredTags, Is.EqualTo(4u));
+                    Assert.That(authored.FullBodyActionWeight, Is.EqualTo(0.75f));
+                }
                 using var serialized = new SerializedObject(asset);
                 var data = serialized.FindProperty(nameof(TlClip.Data));
                 var end = data.GetEndProperty();

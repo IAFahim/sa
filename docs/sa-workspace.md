@@ -41,9 +41,9 @@ The first seven directories are under `packages/`. The last four are under `inbe
 
 ## Install from Git
 
-For a Unity project without a source checkout, use the [pinned Git URLs and first animation walkthrough](../README.md#install). Add the motion bridge before the ECS host. For Timeline, install Tl first and SA Timeline Clips last. Keep both Timeline packages in the project manifest when loading Tl from Git. Each Git dependency needs its own entry.
+For a Unity project without a source checkout, use the [Git URLs and first animation walkthrough](../README.md#install-in-unity). Add the motion bridge before the ECS host. For Timeline, install Tl first and SA Timeline Clips last. Keep both Timeline packages in the project manifest when loading Tl from Git. Each Git dependency needs its own entry.
 
-For a reproducible import, check `Packages/packages-lock.json` against the full hashes in the URLs and keep it with `Packages/manifest.json`. The [Timeline package guide](../packages/com.sa.unity.tl/README.md) describes the Tl version used by the example.
+For a reproducible import, replace each `#main` with a full commit hash, check `Packages/packages-lock.json` against those hashes and keep it with `Packages/manifest.json`. The [Timeline package guide](../packages/com.sa.unity.tl/README.md) describes the Tl version used by the example.
 
 ## Install local Unity packages
 

@@ -3,7 +3,7 @@ SA Timeline Clips
 
 ## Install
 
-Use **Window > Package Manager > + > Install package from disk** and choose each package's `package.json` in order. Keep all SA packages on the same revision. Install `com.tl.unity` from `unity/com.tl.unity` in the Tl checkout first. Both SA Timeline packages require Tl `0.4.0-preview.1`. Several revisions share this version. Choose a checkout with per-track GameObject targets (`TlTrack.TargetOf`) and the field defaults and tooltips from Tl #817. The earlier Tl pin in the root installation example predates these changes.
+Use **Window > Package Manager > + > Install package from disk** and choose each package's `package.json` in order. Keep all SA packages on the same revision. Install `com.tl.unity` from `unity/com.tl.unity` in the Tl checkout first. Both SA Timeline packages require Tl `0.4.0-preview.1`. Several revisions share this version. Choose a checkout with per-track GameObject targets (`TlTrack.TargetOf`) and the field defaults and tooltips from Tl #817. For the root installation example, verify that Tl main includes these changes before importing.
 
 - **Scene Animator** — add `packages/com.sa.unity.tl` and `packages/com.sa.unity.tl.animator`. Follow [SA Tl Animator](../com.sa.unity.tl.animator/README.md) to bind **SA/Play Clip** and **SA/Scrub Clip**. This path works without Entities.
 - **Baked ECS rig** — add `packages/com.sa.motion.unity`, `packages/com.sa.unity` and `packages/com.sa.unity.tl`. Installing `com.sa.unity` enables the systems, baker and **SA/Play Layer**. The [first animation walkthrough](../../README.md#install) explains the rig setup.

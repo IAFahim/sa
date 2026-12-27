@@ -331,7 +331,6 @@ namespace SA.Tl
         [System.ComponentModel.Description("Suspend automatic pose selection while this clip is active.")]
         public bool PauseMotionMatching;
         [System.ComponentModel.Description("Full body action influence from 0 to 1. Zero removes the action's influence.")]
-        [System.ComponentModel.DefaultValue(1f)]
         public float FullBodyActionWeight;
         [System.ComponentModel.Description("Action weight multiplier from 0 to 1 over this clip.")]
         public TlCurve ActionCurve;
