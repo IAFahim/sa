@@ -275,6 +275,8 @@ namespace SA.Reactions.Samples.Tests
             var idleInterruptions = 0;
             var maxPhase = 0f;
             var maxStepDuringGetUp = 0f;
+            var peaks = new float[LandmarkRoles.Length];
+            var peakFrames = new int[LandmarkRoles.Length];
             var blendFramesLogged = 0;
             var rootBefore = manager.GetComponentData<LocalTransform>(rig);
             var prevLandmarks = SampleLandmarks(manager, rig);
@@ -321,6 +323,13 @@ namespace SA.Reactions.Samples.Tests
                 {
                     getUpFrames++;
                     maxStepDuringGetUp = math.max(maxStepDuringGetUp, maxStep);
+                    for (var i = 0; i < deltas.Length; i++)
+                    {
+                        if (deltas[i] <= peaks[i])
+                            continue;
+                        peaks[i] = deltas[i];
+                        peakFrames[i] = getUpFrames - 1;
+                    }
                     if (blendFramesLogged < 5)
                     {
                         blendFramesLogged++;
@@ -361,6 +370,8 @@ namespace SA.Reactions.Samples.Tests
                 prevLandmarks = landmarks;
             }
 
+            for (var i = 0; i < peaks.Length; i++)
+                Debug.Log(FormattableString.Invariant($"SA_GETUP_RECEIPT| PEAK role={LandmarkRoles[i]} frame={peakFrames[i]} step={peaks[i]:F6}m"));
             Assert.IsTrue(enteredGetUp, $"Back-down knockdown failed. Saw Limp={sawLimp}, decision={getUp.Decision}, up={getUp.UpAgreement}, min={getUp.MinUpAgreement}, root={getUp.RootMove}, pelvisError={getUp.PelvisHeightError}.");
             Assert.AreEqual(5, blendFramesLogged);
             Assert.IsTrue(finishedGetUp, "Character completed LayToIdle and returned to Tracking.");
