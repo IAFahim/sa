@@ -1,4 +1,9 @@
 using System;
+using System.Collections.Generic;
+#if UNITY_EDITOR
+using UnityEditor.SceneManagement;
+using UnityEngine.SceneManagement;
+#endif
 using Tl.Unity;
 using UnityEngine;
 using UnityEngine.Animations;
@@ -21,7 +26,7 @@ namespace SA.Tl
         AnimationClipPlayable current;
         AnimationPlayableOutput output;
         AnimationClip active;
-        Pose[] original;
+        readonly List<Pose> original = new List<Pose>();
         bool reported;
 
         readonly struct Pose
@@ -99,10 +104,11 @@ namespace SA.Tl
             {
                 Release();
                 ReleaseOtherBinding();
-                var bones = target.GetComponentsInChildren<Transform>(true);
-                original = new Pose[bones.Length];
-                for (var i = 0; i < bones.Length; i++)
-                    original[i] = new Pose(bones[i]);
+                Capture(target.transform);
+#if UNITY_EDITOR
+                if (!Application.IsPlaying(gameObject))
+                    EditorSceneManager.sceneSaving += BeforeSave;
+#endif
                 graph = PlayableGraph.Create(name);
                 graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
                 current = AnimationClipPlayable.Create(graph, asset);
@@ -135,14 +141,37 @@ namespace SA.Tl
             Release();
         }
 
+        void Capture(Transform bone)
+        {
+            original.Add(new Pose(bone));
+            for (var i = 0; i < bone.childCount; i++)
+            {
+                var child = bone.GetChild(i);
+                if (!child.TryGetComponent<Animator>(out _))
+                    Capture(child);
+            }
+        }
+
+#if UNITY_EDITOR
+        void BeforeSave(Scene scene, string path)
+        {
+            if (gameObject.scene == scene)
+                ResetState();
+        }
+#endif
+
         void Release()
         {
             if (graph.IsValid())
                 graph.Destroy();
-            if (original != null)
-                foreach (var pose in original)
-                    pose.Restore();
-            original = null;
+            if (original.Count == 0)
+                return;
+#if UNITY_EDITOR
+            EditorSceneManager.sceneSaving -= BeforeSave;
+#endif
+            foreach (var pose in original)
+                pose.Restore();
+            original.Clear();
             active = null;
         }
 

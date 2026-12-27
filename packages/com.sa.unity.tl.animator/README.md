@@ -15,6 +15,8 @@ These three packages and their Unity dependencies support a scene Animator witho
 3. Select the director GameObject and choose **Tools > SA > Bind Tl Animator Clips**. This adds Tl Director and the typed receivers, and saves direct asset references on each actor for the player. Repeat after changing clips or targets, including a switch to another animation in the same model. Save the scene and Timeline.
 4. Seek in Timeline or play the director. Play measures seconds from the start at 60 Tl ticks per second and respects End. Scrub maps the window to phase and applies the weight curve. Stopping or disabling the director restores the captured transform pose. Undo reverses setup.
 
+Each Animator owns its transform hierarchy up to the next Animator. Keep the parent clip free of curves targeting a nested character. Saving a scene during Edit Mode preview restores the captured pose before writing it. Move the playhead to resume preview.
+
 Use non-overlapping clips on a single track per Animator. A gap holds the last sampled pose. Clip changes cut immediately. Blend Seconds, the baked layer stack, additive blending and autonomous playback after a window are ECS operations. Scrub uses layer 0 and Override. Avoid a simultaneous native Animation Track on that target. Use skeletal transform clips. Material and component curves are outside the pose restore scope.
 
 Run **SA.Tl.Animator.Tests** in Edit Mode with `com.sa.unity.tl.animator` in the project manifest under `testables`. Repeat with the ECS packages and `com.sa.unity.tl` in `testables` to check the shared menu and rig path with **SA.Tl.Tests**.

@@ -6,6 +6,7 @@ using Tl.Unity;
 using Tl.Unity.Editor;
 using UnityEditor;
 using UnityEditor.SceneManagement;
+using UnityEditor.Animations;
 using UnityEngine;
 using UnityEngine.Playables;
 using UnityEngine.SceneManagement;
@@ -153,6 +154,109 @@ namespace SA.Tl.Tests
             host.enabled = false;
             Expect(right, -5);
             Assert.That(right.GetComponent<Animator>().runtimeAnimatorController, Is.Null);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void NestedAnimatorKeepsItsOwnRestAcrossBackwardSeekAndStop(bool scrub)
+        {
+            var motion = Motion(8);
+            AssetDatabase.CreateAsset(motion, folder + "/Motion.anim");
+            var key = AnimationClipRefs.Of(motion);
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            AssetDatabase.CreateAsset(timeline, folder + "/Nested.playable");
+            var parent = Actor("Car", -2);
+            var child = Actor("Driver", -5);
+            child.transform.SetParent(parent.transform, false);
+            var player = actors.AddComponent<PlayableDirector>();
+            player.playOnAwake = false;
+            player.playableAsset = timeline;
+            AddTrack(player, timeline, child, key, scrub);
+            AddTrack(player, timeline, parent, key, false);
+            timeline.GetRootTracks().Last().GetClips().Single().start = 0.5;
+            ImportInPreview(() =>
+            {
+                Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(2));
+                EditorUtility.SetDirty(timeline);
+                AssetDatabase.SaveAssetIfDirty(timeline);
+                Assert.That(PrefabUtility.SaveAsPrefabAsset(actors, folder + "/Nested.prefab"), Is.Not.Null);
+            });
+
+            actors = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(folder + "/Nested.prefab"));
+            parent = actors.transform.Find("Car").gameObject;
+            child = parent.transform.Find("Driver").gameObject;
+            var host = actors.GetComponent<TlDirector>();
+            host.Seek(0.75);
+            Expect(parent, 2);
+            Expect(child, scrub ? 2 : 6);
+            host.Seek(0.25);
+            Expect(parent, -2);
+            Expect(child, scrub ? 6 : 2);
+            host.Stop();
+            Expect(parent, -2);
+            Expect(child, -5);
+            host.Seek(0.75);
+            Expect(parent, 2);
+            Expect(child, scrub ? 2 : 6);
+            host.enabled = false;
+            Expect(parent, -2);
+            Expect(child, -5);
+        }
+
+        [Test]
+        public void SavingPreviewWritesRestAndPreservesControllerSkinAndMaterial()
+        {
+            var motion = Motion(8);
+            AssetDatabase.CreateAsset(motion, folder + "/Preview.anim");
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            AssetDatabase.CreateAsset(timeline, folder + "/Preview.playable");
+            var actor = Actor("Robot", -3);
+            var controller = AnimatorController.CreateAnimatorControllerAtPath(folder + "/Robot.controller");
+            actor.GetComponent<Animator>().runtimeAnimatorController = controller;
+            var skin = actor.AddComponent<SkinnedMeshRenderer>();
+            skin.bones = new[] { actor.transform.GetChild(0) };
+            var material = new Material(Shader.Find("Hidden/InternalErrorShader"));
+            AssetDatabase.CreateAsset(material, folder + "/Skin.mat");
+            skin.sharedMaterial = material;
+            var player = actors.AddComponent<PlayableDirector>();
+            player.playOnAwake = false;
+            player.playableAsset = timeline;
+            AddTrack(player, timeline, actor, AnimationClipRefs.Of(motion), false);
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            var path = folder + "/Preview.unity";
+            try
+            {
+                SceneManager.MoveGameObjectToScene(actors, scene);
+                Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(1));
+                var host = actors.GetComponent<TlDirector>();
+                host.Seek(0.75);
+                Expect(actor, 6);
+                actor.GetComponent<AnimatorPlayClip>().Register(AnimationClipRefs.Of(motion), motion);
+                Expect(actor, -3);
+                actor.transform.GetChild(0).localPosition = Vector3.left * 4;
+                host.Seek(0.5);
+                Expect(actor, 4);
+                Assert.That(EditorSceneManager.SaveScene(scene, path), Is.True);
+                Expect(actor, -4);
+                host.Seek(0.25);
+                Expect(actor, 2);
+                host.Stop();
+                Expect(actor, -4);
+                EditorSceneManager.CloseScene(scene, true);
+                scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+                actors = scene.GetRootGameObjects().Single();
+                actor = actors.transform.Find("Robot").gameObject;
+                Expect(actor, -4);
+                Assert.That(actor.GetComponent<Animator>().runtimeAnimatorController, Is.EqualTo(controller));
+                skin = actor.GetComponent<SkinnedMeshRenderer>();
+                Assert.That(skin.bones.Single(), Is.EqualTo(actor.transform.GetChild(0)));
+                Assert.That(skin.sharedMaterial, Is.EqualTo(material));
+            }
+            finally
+            {
+                if (scene.isLoaded)
+                    EditorSceneManager.CloseScene(scene, true);
+            }
         }
 
         [Test]
