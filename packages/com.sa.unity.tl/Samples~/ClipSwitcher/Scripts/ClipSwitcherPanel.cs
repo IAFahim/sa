@@ -38,6 +38,7 @@ namespace SA.Tl.ClipSwitcher
         Vector2 layout;
         AnimationClipRef current;
         AnimationClipRef held;
+        readonly Dictionary<Entity, uint> scrubVersions = new Dictionary<Entity, uint>();
         EntityQuery characters;
         World world;
         bool manual;
@@ -183,6 +184,7 @@ namespace SA.Tl.ClipSwitcher
 
         void OnDisable()
         {
+            EndScrub();
             if (world != null && world.IsCreated) characters.Dispose();
             world = null;
             if (FrameCharacter && view != null)
@@ -222,6 +224,7 @@ namespace SA.Tl.ClipSwitcher
                         Clip = held, NormalizedPhase = position.value, Weight = 1, Freeze = true, Active = true
                     }, ref state);
                     manager.SetComponentData(target, state);
+                    scrubVersions[target] = state.Version;
                 }
                 return;
             }
@@ -253,17 +256,37 @@ namespace SA.Tl.ClipSwitcher
             resume.text = "Resume";
         }
 
+        void EndScrub()
+        {
+            if (world != null && world.IsCreated && held.IsSet)
+            {
+                var manager = world.EntityManager;
+                foreach (var pair in scrubVersions)
+                {
+                    if (!manager.Exists(pair.Key) || !manager.HasComponent<TimelineScrubState>(pair.Key)) continue;
+                    var state = manager.GetComponentData<TimelineScrubState>(pair.Key);
+                    if (state.Version != pair.Value || !state.Clip.Is(held)) continue;
+                    state.Active = false;
+                    manager.SetComponentData(pair.Key, state);
+                }
+            }
+            scrubVersions.Clear();
+            held = default;
+        }
+
         void Release()
         {
-            held = default;
+            EndScrub();
             mode.text = manual ? "Manual playback" : "Timeline playback";
             resume.text = "Pause";
         }
 
         bool Ready()
         {
+            if (!isActiveAndEnabled) return false;
             if (world != null && world.IsCreated)
                 return true;
+            if (held.IsSet) Release();
             world = World.DefaultGameObjectInjectionWorld;
             if (world == null || !world.IsCreated)
                 return false;
