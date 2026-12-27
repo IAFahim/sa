@@ -1,0 +1,39 @@
+{
+    "name": "SA.Tl.FootIK.Tests",
+    "rootNamespace": "SA.Tl.Tests",
+    "references": [
+        "SA.Tl.FootIK",
+        "SA.Tl.FootIK.Editor",
+        "SA.Runtime",
+        "SA.Reactions.Character",
+        "SA.Motion",
+        "Tl.Core",
+        "Tl.Unity",
+        "Tl.Unity.Bake",
+        "Tl.Unity.Editor",
+        "Tl.Unity.Tracks",
+        "Tl.Unity.Tracks.Editor",
+        "Unity.Timeline",
+        "Unity.Timeline.Editor",
+        "Unity.Entities",
+        "Unity.Collections",
+        "Unity.Mathematics",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "allowUnsafeCode": true,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS", "SA_TL_REACTIONS"
+    ],
+    "versionDefines": [
+        { "name": "com.sa.unity.reactions", "expression": "0.2.2", "define": "SA_TL_REACTIONS" }
+    ]
+}
