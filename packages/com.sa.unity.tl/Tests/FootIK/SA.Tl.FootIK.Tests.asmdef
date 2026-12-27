@@ -3,6 +3,8 @@
     "rootNamespace": "SA.Tl.Tests",
     "references": [
         "SA.Tl.FootIK",
+        "SA.Tl.FootIK.Editor",
+        "SA.Runtime",
         "SA.Reactions.Character",
         "SA.Motion",
         "Tl.Core",

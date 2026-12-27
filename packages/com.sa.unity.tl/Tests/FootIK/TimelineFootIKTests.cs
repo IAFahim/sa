@@ -76,6 +76,60 @@ namespace SA.Tl.Tests
             }
         }
 
+        [Test]
+        public void TheInspectorOffersLegIKOnlyOnTheBoundRigThatStillNeedsIt()
+        {
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            var host = new GameObject("Director");
+            var actor = new GameObject("Receiver");
+            try
+            {
+                var director = host.AddComponent<PlayableDirector>();
+                director.playableAsset = timeline;
+                var rig = actor.AddComponent<RigAuthoring>();
+                var track = timeline.CreateTrack<TlTrack>(null, "Plant feet");
+                track.Template = new SA_Tl_TimelineFootIKClip_TlData();
+                track.CreateClip<TlClip>().duration = 1;
+                director.SetGenericBinding(track, actor);
+                var problem = TlTargetTrackEditor.Problem(director, track, out var missing);
+                Assert.That(problem, Does.Contain(actor.name).And.Contain(track.name));
+                Assert.AreEqual(typeof(LegIKAuthoring), missing);
+                Assert.IsNull(host.GetComponent<LegIKAuthoring>());
+                actor.SetActive(false);
+                Assert.IsNotNull(TlTargetTrackEditor.Problem(director, track, out var inactive));
+                Assert.IsNull(inactive);
+                actor.SetActive(true);
+                rig.FootIK = true;
+                Assert.IsNull(TlTargetTrackEditor.Problem(director, track, out _));
+                Assert.IsNull(actor.GetComponent<LegIKAuthoring>());
+                rig.FootIK = false;
+                Undo.IncrementCurrentGroup();
+                var group = Undo.GetCurrentGroup();
+                try
+                {
+                    var existing = (LegIKAuthoring)Undo.AddComponent(actor, missing);
+                    existing.StartEnabled = false;
+                    existing.Weight = 0.42f;
+                    Assert.IsNull(TlTargetTrackEditor.Problem(director, track, out _));
+                    Assert.IsFalse(existing.StartEnabled);
+                    Assert.AreEqual(0.42f, existing.Weight);
+                }
+                finally
+                {
+                    Undo.RevertAllDownToGroup(group);
+                }
+                Assert.IsNull(actor.GetComponent<LegIKAuthoring>());
+                Assert.AreSame(actor, TlTrack.TargetOf(director, track));
+                Assert.IsNull(host.GetComponent<LegIKAuthoring>());
+            }
+            finally
+            {
+                Object.DestroyImmediate(actor);
+                Object.DestroyImmediate(host);
+                Object.DestroyImmediate(timeline);
+            }
+        }
+
         [TestCase(24u)]
         [TestCase(120u)]
         public void BakedCurveSeeksAreIndependentAndClipExitRestoresEveryActor(uint rate)
@@ -168,6 +222,43 @@ namespace SA.Tl.Tests
                         blob.Dispose();
                 library.Dispose();
             }
+        }
+
+        [Test]
+        public void ActorDisableAndPlayerRemovalReleaseWithoutChangingTheNextOwner()
+        {
+            using var world = new World("Foot IK target lifetime");
+            var manager = world.EntityManager;
+            var apply = world.CreateSystem<TimelineFootIKSystem>();
+            var actor = manager.CreateEntity(typeof(TimelineFootIKState), typeof(LegIK), typeof(global::Tl.Unity.Playback));
+            manager.SetComponentData(actor, new LegIK { Weight = 0.82f });
+            var missing = manager.CreateEntity(typeof(TimelineFootIKState), typeof(global::Tl.Unity.Playback));
+            var sample = default(TimelineFootIKState);
+            TimelineFootIKKind.Apply(0.46f, ref sample);
+            manager.SetComponentData(actor, sample);
+            manager.SetComponentData(missing, sample);
+            apply.Update(world.Unmanaged);
+            Assert.AreEqual(0.46f, manager.GetComponentData<LegIK>(actor).Weight);
+            Assert.IsFalse(manager.HasComponent<LegIK>(missing));
+            manager.AddComponent<Disabled>(actor);
+            apply.Update(world.Unmanaged);
+            Assert.AreEqual(0.82f, manager.GetComponentData<LegIK>(actor).Weight);
+            manager.RemoveComponent<Disabled>(actor);
+            apply.Update(world.Unmanaged);
+            Assert.AreEqual(0.82f, manager.GetComponentData<LegIK>(actor).Weight);
+            sample = manager.GetComponentData<TimelineFootIKState>(actor);
+            TimelineFootIKKind.Apply(0.3f, ref sample);
+            manager.SetComponentData(actor, sample);
+            apply.Update(world.Unmanaged);
+            Assert.AreEqual(0.3f, manager.GetComponentData<LegIK>(actor).Weight);
+            manager.RemoveComponent<global::Tl.Unity.Playback>(actor);
+            apply.Update(world.Unmanaged);
+            Assert.AreEqual(0.82f, manager.GetComponentData<LegIK>(actor).Weight);
+            manager.DestroyEntity(actor);
+            var replacement = manager.CreateEntity(typeof(LegIK));
+            manager.SetComponentData(replacement, new LegIK { Weight = 0.56f });
+            apply.Update(world.Unmanaged);
+            Assert.AreEqual(0.56f, manager.GetComponentData<LegIK>(replacement).Weight);
         }
 
         [Test]

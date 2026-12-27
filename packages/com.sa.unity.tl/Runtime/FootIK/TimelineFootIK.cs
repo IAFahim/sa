@@ -16,7 +16,7 @@ namespace SA.Tl
         public float Weight;
         [System.ComponentModel.Description("Foot planting multiplier over this clip, from 0 to 1.")]
         public TlCurve WeightCurve;
-        [System.ComponentModel.Description("Multiply Weight by the Weight Curve. An empty curve releases the feet.")]
+        [System.ComponentModel.Description("Multiply Weight by the Weight Curve. Set all keys to zero to release the feet.")]
         public bool UseWeightCurve;
     }
 

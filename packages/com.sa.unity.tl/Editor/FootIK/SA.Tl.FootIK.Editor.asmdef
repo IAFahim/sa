@@ -1,0 +1,24 @@
+{
+    "name": "SA.Tl.FootIK.Editor",
+    "rootNamespace": "SA.Tl.Editor",
+    "references": [
+        "SA.Tl.FootIK",
+        "SA.Reactions.Character",
+        "SA.Runtime",
+        "Tl.Unity",
+        "Tl.Unity.Tracks",
+        "Tl.Unity.Tracks.Editor",
+        "Unity.Timeline",
+        "Unity.Timeline.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "SA_TL_REACTIONS"
+    ],
+    "versionDefines": [
+        { "name": "com.sa.unity.reactions", "expression": "0.2.2", "define": "SA_TL_REACTIONS" }
+    ]
+}
