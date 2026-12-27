@@ -242,6 +242,12 @@ namespace SA.Tl.Tests
                 Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
                 TimelineClipValidation.Validate(walk);
                 LogAssert.NoUnexpectedReceived();
+                asset.Clock = PresentationClock.Interpolated;
+                serialized.Update();
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.RigClock));
+                asset.Clock = PresentationClock.Logical;
+                serialized.Update();
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
                 if (layer != null)
                 {
                     layer.intValue = LayerArbitration.LayerCount - 1;

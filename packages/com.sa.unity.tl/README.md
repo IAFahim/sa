@@ -1,6 +1,9 @@
 SA Timeline Clips
 =================
 
+**Presentation Clock** on Play Clip and Scrub Clip controls the optional scene Animator receiver. Choose **Logical** for baked rigs. The Burst consumer processes Play requests and Scrub phases on simulation ticks. Rendering reads the rig’s existing pose. Use a separate [scene Animator](../com.sa.unity.tl.animator/README.md) for fractional visual playback.
+
+
 ## Install
 
 Use **Window > Package Manager > + > Install package from disk** and choose each package's `package.json` in order. Keep all SA packages on the same revision. Install `com.tl.unity` from `unity/com.tl.unity` in the Tl checkout first. Both SA Timeline packages require Tl `0.4.0-preview.1`. Several revisions share this version. Choose a checkout with per-track GameObject targets (`TlTrack.TargetOf`) and the field defaults and tooltips from Tl #817. For the root installation example, verify that Tl main includes these changes before importing.

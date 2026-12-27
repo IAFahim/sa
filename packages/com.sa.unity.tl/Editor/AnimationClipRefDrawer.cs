@@ -15,6 +15,7 @@ namespace SA.Tl.Editor
     [CustomPropertyDrawer(typeof(AnimationClipRef))]
     public sealed class AnimationClipRefDrawer : PropertyDrawer
     {
+        internal const string RigClock = "Baked rigs sample on logical ticks. Set Presentation Clock to Logical or bind a separate scene Animator for fractional poses.";
         internal const string MissingClip = "This character cannot play this clip yet. Add it to Rig Authoring > Animation packs.";
         internal const string ZeroWeight = "Weight is 0, so this animation will not show. Set Weight above 0.";
         internal const string MissingRigClip = "Pick an animation from Rig Authoring > Animation packs to play this clip.";
@@ -100,6 +101,8 @@ namespace SA.Tl.Editor
 #endif
                 return MissingRigClip;
             }
+            if (hosts.HasRig && property.serializedObject.targetObject is TlClip window && window.Clock != global::Tl.PresentationClock.Logical)
+                return RigClock;
             if (hosts.HasRig)
                 foreach (var rig in rigs)
                     if (!SA.Editor.AnimationDiscovery.Clips(rig).Contains(clip))
