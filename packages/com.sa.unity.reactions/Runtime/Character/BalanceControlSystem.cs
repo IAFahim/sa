@@ -124,8 +124,12 @@ namespace SA.Reactions
         static void ReleaseRunner(EntityManager manager, Entity rig, Runner runner)
         {
             Release(manager, runner.BodyLinks);
-            if (!manager.HasComponent<BalanceControl>(rig))
-                return;
+            if (manager.HasComponent<BalanceControl>(rig))
+                ResetBalance(manager, rig);
+        }
+
+        static void ResetBalance(EntityManager manager, Entity rig)
+        {
             var control = manager.GetComponentData<BalanceControl>(rig);
             if (control.Ready == 0 && control.FootContacts == 0)
                 return;
@@ -137,6 +141,17 @@ namespace SA.Reactions
         void Control(EntityManager manager, PhysicsWorld world, Entity rig, float dt)
         {
             var ragdoll = manager.GetComponentData<Ragdoll>(rig);
+            if (RagdollControlSystem.GetUpScaleIsUnsupported(manager, rig))
+            {
+                if (runners.TryGetValue(rig, out var suspended))
+                {
+                    suspended.Limp = true;
+                    suspended.Grounded = 0;
+                }
+                ResetBalance(manager, rig);
+                RagdollControlSystem.SuspendMotors(manager, rig);
+                return;
+            }
             if (!runners.TryGetValue(rig, out var runner))
             {
                 var bodyBuffer = manager.GetBuffer<RagdollBody>(rig, true);
@@ -157,7 +172,7 @@ namespace SA.Reactions
                 runners[rig] = runner;
             }
             var bodies = runner.BodyLinks;
-            if (ragdoll.Mode != RagdollMode.Tracking || RagdollControlSystem.GetUpScaleIsUnsupported(manager, rig))
+            if (ragdoll.Mode != RagdollMode.Tracking)
             {
                 runner.Limp = true;
                 runner.Grounded = 0;

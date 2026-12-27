@@ -125,8 +125,11 @@ namespace SA.Reactions.Samples.Tests
             var scene = SceneSystem.GetSceneEntity(world.Unmanaged, sub.SceneGUID);
             Assert.AreNotEqual(Entity.Null, scene);
             var owner = manager.GetSharedComponent<SceneTag>(rig).SceneEntity;
-            Assert.IsTrue(owner == scene || manager.GetBuffer<ResolvedSectionEntity>(scene, true).Any(section => section.SectionEntity == owner),
-                "The observed rig must belong to the generated demo subscene.");
+            var sections = manager.GetBuffer<ResolvedSectionEntity>(scene, true);
+            var observed = owner == scene;
+            for (var index = 0; index < sections.Length; index++)
+                observed |= sections[index].SectionEntity == owner;
+            Assert.IsTrue(observed, "The observed rig must belong to the generated demo subscene.");
             for (var i = 0; i < 30; i++)
                 yield return null;
             onReady(new Session { Scene = loadedScene, Demo = demo, Manager = manager, Rig = rig, Folder = folder });

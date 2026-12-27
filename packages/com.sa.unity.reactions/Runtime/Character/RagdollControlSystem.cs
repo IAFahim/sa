@@ -114,7 +114,7 @@ namespace SA.Reactions
                 hits.TrimExcess();
         }
 
-        static void SuspendMotors(EntityManager manager, Entity rig)
+        internal static void SuspendMotors(EntityManager manager, Entity rig)
         {
             if (!manager.HasBuffer<RagdollBody>(rig))
                 return;
