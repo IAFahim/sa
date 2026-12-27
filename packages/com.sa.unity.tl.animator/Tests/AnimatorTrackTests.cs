@@ -29,6 +29,8 @@ namespace SA.Tl.Tests
             where T : unmanaged
             where TReceiver : AnimatorClipBinding<T>
         {
+            Assert.That(typeof(T).IsDefined(typeof(TlPresentationAttribute), false), Is.True);
+            Assert.That(typeof(ITlPresentationSampler).IsAssignableFrom(typeof(TReceiver)), Is.True);
             var stub = "SA_Tl_" + clip + "_TlMenu";
             var mirror = "Tl.Generated.SA_Tl_" + clip + "_TlData, SA.Tl";
             var entries = TlMenuStubFiles.Wanted();
@@ -484,6 +486,13 @@ namespace SA.Tl.Tests
             else
                 track.Template = new SA_Tl_PlayClip_TlData();
             var asset = (TlClip)track.CreateClip<TlClip>().asset;
+            Assert.That(asset.SupportsPresentation, Is.True);
+            Assert.That(asset.Clock, Is.EqualTo(PresentationClock.Logical));
+            foreach (var clock in new[] { PresentationClock.Interpolated, PresentationClock.UnityScaled, PresentationClock.UnityUnscaled, PresentationClock.Logical })
+            {
+                asset.Clock = clock;
+                Assert.That(asset.Clock, Is.EqualTo(clock));
+            }
             var player = Actor("Actor", 0).AddComponent<PlayableDirector>();
             player.playOnAwake = false;
             player.playableAsset = timeline;

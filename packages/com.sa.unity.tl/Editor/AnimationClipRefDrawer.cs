@@ -89,6 +89,8 @@ namespace SA.Tl.Editor
             var rigs = new List<RigAuthoring>();
             var hosts = InspectTargets(property, rigs);
 #if SA_TL_ANIMATOR
+            if (hosts.HasUnsupportedAnimator && !hosts.HasRig)
+                return UnsupportedAnimatorLayer;
             var checkRig = hosts.HasRig || !hosts.HasAnimator;
 #endif
             if (clip == null)

@@ -242,9 +242,25 @@ namespace SA.Tl.Tests
                 Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
                 TimelineClipValidation.Validate(walk);
                 LogAssert.NoUnexpectedReceived();
-                asset.Clock = PresentationClock.Interpolated;
-                serialized.Update();
-                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.RigClock));
+                var supportsPresentation = clip == nameof(PlayClip) || clip == nameof(ScrubClip);
+                Assert.That(asset.SupportsPresentation, Is.EqualTo(supportsPresentation));
+                Assert.That(asset.Clock, Is.EqualTo(PresentationClock.Logical));
+                foreach (var clock in new[] { PresentationClock.Interpolated, PresentationClock.UnityScaled, PresentationClock.UnityUnscaled })
+                {
+                    if (supportsPresentation)
+                    {
+                        asset.Clock = clock;
+                        Assert.That(asset.Clock, Is.EqualTo(clock));
+                        serialized.Update();
+                        Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.RigClock));
+                    }
+                    else
+                    {
+                        Assert.Throws<ArgumentException>(() => asset.Clock = clock);
+                        Assert.That(asset.Clock, Is.EqualTo(PresentationClock.Logical));
+                        Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
+                    }
+                }
                 asset.Clock = PresentationClock.Logical;
                 serialized.Update();
                 Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
@@ -525,13 +541,16 @@ namespace SA.Tl.Tests
                 var wave = new AnimationClip { name = "Wave" };
                 AssetDatabase.CreateAsset(wave, folder + "/Wave.anim");
                 var asset = Add(timeline, "LayeredClip");
-                var rig = Character("Rig", timeline);
                 var animator = Actor("SceneAnim", typeof(PlayableDirector), typeof(Animator));
                 animator.GetComponent<PlayableDirector>().playableAsset = timeline;
                 using var serialized = new SerializedObject(asset);
                 var data = serialized.FindProperty(nameof(TlClip.Data));
                 var animation = data.FindPropertyRelative(nameof(LayeredClip.Clip));
                 var layer = data.FindPropertyRelative(nameof(LayeredClip.Layer));
+#if SA_TL_ANIMATOR
+                Assert.That(AnimationClipRefDrawer.Hint(animation, null), Is.EqualTo(AnimationClipRefDrawer.UnsupportedAnimatorLayer));
+#endif
+                var rig = Character("Rig", timeline);
                 AnimationClipRefDrawer.Assign(animation, wave);
                 Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.MissingClip));
                 rig.Clips.Add(wave);
@@ -611,6 +630,8 @@ namespace SA.Tl.Tests
                 AssetDatabase.CreateAsset(timeline, folder + "/Template.playable");
                 var asset = Add(timeline, clip);
                 Assert.That(asset.Data.MenuName, Is.EqualTo(menu));
+                Assert.That(asset.Clock, Is.EqualTo(PresentationClock.Logical));
+                Assert.That(asset.SupportsPresentation, Is.EqualTo(clip == nameof(PlayClip) || clip == nameof(ScrubClip)));
                 if (asset.Data is SA_Tl_TimelineMotionControlClip_TlData control)
                 {
                     Assert.That(control.FullBodyActionWeight, Is.Zero);
