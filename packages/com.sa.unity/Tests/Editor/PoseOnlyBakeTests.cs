@@ -24,6 +24,23 @@ using Hash128 = Unity.Entities.Hash128;
 
 namespace SA.Tests
 {
+    internal struct BurningReference : IComponentData
+    {
+        public Entity Group;
+    }
+
+    internal sealed class BurningReferenceBaker : Baker<LinkedEntityGroupAuthoring>
+    {
+        public override void Bake(LinkedEntityGroupAuthoring authoring)
+        {
+            if (GetComponent<RigAuthoring>() == null)
+                return;
+            foreach (var group in GetComponentsInChildren<LinkedEntityGroupAuthoring>())
+                if (group.name == "Burning")
+                    AddComponent(GetEntity(TransformUsageFlags.Dynamic), new BurningReference { Group = GetEntity(group.gameObject, TransformUsageFlags.Dynamic) });
+        }
+    }
+
     public class PoseOnlyBakeTests
     {
         const string ProbeKey = "SA.Tests.PoseOnlyBakeTests.Folder";
@@ -737,6 +754,120 @@ namespace SA.Tests
                 Assert.Less(timer.Elapsed.TotalSeconds, MoveSeconds, "waiting for the spawned character to reach " + spot);
                 yield return null;
             }
+        }
+
+        static Entity BurningOf(EntityManager manager, Entity actor)
+        {
+            Assert.IsTrue(manager.HasComponent<BurningReference>(actor), "the game baker must store a reference");
+            var burning = manager.GetComponentData<BurningReference>(actor).Group;
+            Assert.IsTrue(manager.Exists(burning), "Burning was stripped from " + actor);
+            Assert.AreEqual(burning, EffectOf(manager, actor));
+            var model = manager.GetComponentData<Parent>(burning).Value;
+            Assert.AreNotEqual(actor, model);
+            Assert.AreEqual(actor, manager.GetComponentData<Parent>(model).Value);
+            return burning;
+        }
+
+        static void CheckBurning(EntityManager manager, Entity actor, bool visible, Material material)
+        {
+            var group = BurningOf(manager, actor);
+            var shapes = 0;
+            foreach (var member in manager.GetBuffer<LinkedEntityGroup>(group))
+            {
+                Assert.AreEqual(visible, manager.IsEnabled(member.Value));
+                if (!manager.HasComponent<MaterialMeshInfo>(member.Value))
+                    continue;
+                Assert.IsFalse(manager.HasComponent<Skin>(member.Value));
+                Assert.AreEqual(4, DepthBelow(manager, member.Value, actor, group));
+                var array = manager.GetSharedComponent<RenderMeshArray>(member.Value);
+                CheckEffectMaterial(array.GetMaterial(manager.GetComponentData<MaterialMeshInfo>(member.Value)), material);
+                shapes++;
+            }
+            Assert.AreEqual(1, shapes);
+        }
+
+        [UnityTest]
+        [Timeout(900000)]
+        public IEnumerator BurningUnderTheModelKeepsItsBakedReferenceOnEachCharacter()
+        {
+            TestRigs.RequireGpu();
+            var scene = NewScene();
+            SceneManager.SetActiveScene(scene);
+            CreateFolder();
+            var skin = new Material(Shader.Find("SA/Skinned Lit"));
+            var plain = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            plain.SetColor("_BaseColor", EffectTint);
+            AssetDatabase.CreateAsset(skin, Folder + "/Body.mat");
+            AssetDatabase.CreateAsset(plain, Folder + "/Effect.mat");
+            Mesh mesh = null;
+            AnimationClip clip = null;
+            for (var index = 0; index < 4; index++)
+            {
+                var actor = Character("BurningActor" + index, index == 3 ? SharedBones.PoseOnly : SharedBones.Entities, ref mesh, skin, ref clip, false);
+                if (index < 2)
+                {
+                    UnityEngine.Object.DestroyImmediate(actor.GetComponent<SharedFamilyAuthoring>());
+                    actor.GetComponent<RigAuthoring>().Engine = index == 0 ? Engine.Gpu : Engine.Cpu;
+                }
+                actor.AddComponent<LinkedEntityGroupAuthoring>();
+                var burning = new GameObject("Burning");
+                burning.transform.SetParent(actor.transform.Find("Armature"), false);
+                burning.AddComponent<LinkedEntityGroupAuthoring>();
+                var part = new GameObject("Part").transform;
+                part.SetParent(burning.transform, false);
+                var flame = EffectShape("Flame", part, Vector3.up, plain);
+                burning.SetActive(false);
+                Assert.AreEqual(0, SkinnedMeshConversion.Convert(actor), "Burning is a switchable group");
+                Assert.IsFalse(flame.TryGetComponent<SkinAuthoring>(out _));
+                CheckEffectMaterial(flame.GetComponent<MeshRenderer>().sharedMaterial, plain);
+            }
+            SaveNestedScene(scene, mesh);
+            Close(scene);
+            SaveClosedHost(NewScene());
+            yield return new EnterPlayMode();
+            skin = AssetDatabase.LoadAssetAtPath<Material>(Folder + "/Body.mat");
+            plain = AssetDatabase.LoadAssetAtPath<Material>(Folder + "/Effect.mat");
+            mesh = PreloadMesh(out var characters);
+            var world = World.DefaultGameObjectInjectionWorld;
+            var manager = world.EntityManager;
+            var loaded = SceneSystem.LoadSceneAsync(world.Unmanaged, characters.SceneGUID,
+                new SceneSystem.LoadParameters { Flags = SceneLoadFlags.BlockOnImport | SceneLoadFlags.BlockOnStreamIn });
+            var timer = Stopwatch.StartNew();
+            while (!SceneSystem.IsSceneLoaded(world.Unmanaged, loaded))
+            {
+                Assert.Less(timer.Elapsed.TotalSeconds, LoadSeconds, "waiting for the closed Burning scene");
+                yield return null;
+            }
+            using var query = manager.CreateEntityQuery(typeof(BurningReference), typeof(Rig));
+            using var actors = query.ToEntityArray(Allocator.Persistent);
+            Assert.AreEqual(4, actors.Length);
+            foreach (var actor in actors)
+            {
+                CheckBurning(manager, actor, false, plain);
+                var first = manager.Instantiate(actor);
+                var second = manager.Instantiate(actor);
+                var group = BurningOf(manager, first);
+                Assert.AreNotEqual(group, BurningOf(manager, actor));
+                Assert.AreNotEqual(group, BurningOf(manager, second));
+                manager.SetEnabled(group, true);
+                yield return null;
+                CheckBurning(manager, first, true, plain);
+                CheckBurning(manager, second, false, plain);
+                CheckBurning(manager, actor, false, plain);
+                manager.SetEnabled(group, false);
+                manager.SetEnabled(BurningOf(manager, actor), true);
+                yield return null;
+                CheckBurning(manager, first, false, plain);
+                CheckBurning(manager, actor, true, plain);
+                CheckBurning(manager, second, false, plain);
+                manager.DestroyEntity(first);
+                manager.DestroyEntity(second);
+                Assert.IsFalse(manager.Exists(group));
+                manager.SetEnabled(BurningOf(manager, actor), false);
+            }
+            GC.KeepAlive(skin);
+            GC.KeepAlive(mesh);
+            LogAssert.NoUnexpectedReceived();
         }
 
         [UnityTest]
