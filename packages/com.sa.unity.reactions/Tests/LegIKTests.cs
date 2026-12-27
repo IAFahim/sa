@@ -420,5 +420,16 @@ namespace SA.Reactions.Tests
             Assert.AreEqual(0, Leg.State.Planted);
             Assert.AreEqual(quaternion.identity, manager.GetComponentData<LocalTransform>(upper).Rotation);
         }
+
+        [Test]
+        public void GetUpModeDoesNotBlockLegIK()
+        {
+            manager.AddComponentData(rig, new Ragdoll { Spawned = 1, Mode = RagdollMode.GetUp, BlendLeft = 0f });
+            for (var i = 0; i < 8; i++)
+                Animate(float3.zero, 0f);
+            Animate(new float3(0.08f, 0, 0), 0f);
+            Assert.AreEqual(1, Leg.State.Planted);
+            Assert.Greater(math.angle(quaternion.identity, manager.GetComponentData<LocalTransform>(upper).Rotation), 0.01f);
+        }
     }
 }
