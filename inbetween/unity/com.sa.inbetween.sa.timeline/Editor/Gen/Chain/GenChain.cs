@@ -96,7 +96,7 @@ namespace SA.Inbetween.Timeline.Editor
                 var placed = GenOutputs.Track(run.Timeline, false)?.GetClips().FirstOrDefault(c => c.displayName == job.Job.Name);
                 var duration = placed != null ? placed.duration : clip.Duration;
                 var speed = placed != null && placed.timeScale > 0 ? placed.timeScale : 1.0;
-                segments.Add(new ChainSegment { Name = job.Job.Name, Kind = ChainPieceKind.InBetween, Start = job.Job.StartSeconds, Duration = duration, Speed = speed, Asset = output, Clip = clip });
+                segments.Add(new ChainSegment { Name = job.Job.Name, Kind = ChainPieceKind.InBetween, Start = placed != null ? placed.start : job.Job.StartSeconds, Duration = duration, Speed = speed, Asset = output, Clip = clip });
             }
 
             foreach (var piece in run.Pieces.Where(p => p.Chain == track))
