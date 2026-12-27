@@ -212,21 +212,21 @@ namespace SA.Tl.Tests
             AssetDatabase.CreateAsset(timeline, folder + "/Preview.playable");
             var actor = Actor("Robot", -3);
             var controller = AnimatorController.CreateAnimatorControllerAtPath(folder + "/Robot.controller");
-            actor.GetComponent<Animator>().runtimeAnimatorController = controller;
-            var skin = actor.AddComponent<SkinnedMeshRenderer>();
-            skin.bones = new[] { actor.transform.GetChild(0) };
             var material = new Material(Shader.Find("Hidden/InternalErrorShader"));
             AssetDatabase.CreateAsset(material, folder + "/Skin.mat");
-            skin.sharedMaterial = material;
-            var player = actors.AddComponent<PlayableDirector>();
-            player.playOnAwake = false;
-            player.playableAsset = timeline;
-            AddTrack(player, timeline, actor, AnimationClipRefs.Of(motion), false);
-            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            var scene = EditorSceneManager.NewPreviewScene();
             var path = folder + "/Preview.unity";
             try
             {
                 SceneManager.MoveGameObjectToScene(actors, scene);
+                actor.GetComponent<Animator>().runtimeAnimatorController = controller;
+                var skin = actor.AddComponent<SkinnedMeshRenderer>();
+                skin.bones = new[] { actor.transform.GetChild(0) };
+                skin.sharedMaterial = material;
+                var player = actors.AddComponent<PlayableDirector>();
+                player.playOnAwake = false;
+                player.playableAsset = timeline;
+                AddTrack(player, timeline, actor, AnimationClipRefs.Of(motion), false);
                 Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.EqualTo(1));
                 var host = actors.GetComponent<TlDirector>();
                 host.Seek(0.75);
@@ -242,8 +242,8 @@ namespace SA.Tl.Tests
                 Expect(actor, 2);
                 host.Stop();
                 Expect(actor, -4);
-                EditorSceneManager.CloseScene(scene, true);
-                scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+                Assert.That(EditorSceneManager.ClosePreviewScene(scene), Is.True);
+                scene = EditorSceneManager.OpenPreviewScene(path);
                 actors = scene.GetRootGameObjects().Single();
                 actor = actors.transform.Find("Robot").gameObject;
                 Expect(actor, -4);
@@ -254,8 +254,8 @@ namespace SA.Tl.Tests
             }
             finally
             {
-                if (scene.isLoaded)
-                    EditorSceneManager.CloseScene(scene, true);
+                if (scene.IsValid())
+                    Assert.That(EditorSceneManager.ClosePreviewScene(scene), Is.True);
             }
         }
 
