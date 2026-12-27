@@ -891,6 +891,7 @@ namespace SA.Tests
                 CheckBurning(manager, second, false, plain);
                 manager.DestroyEntity(first);
                 manager.DestroyEntity(second);
+                yield return null;
                 Assert.IsFalse(manager.Exists(group));
                 manager.SetEnabled(BurningOf(manager, actor), false);
             }

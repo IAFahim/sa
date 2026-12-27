@@ -367,10 +367,13 @@ namespace SA.Editor
     [UpdateInGroup(typeof(BakingSystemGroup), OrderFirst = true)]
     internal partial class BoneBakingSystem : SystemBase
     {
-        void KeepPath(Entity current, Entity rig, HashSet<Entity> path)
+        void KeepPath(Entity current, Entity rig, HashSet<Entity> path, bool skin)
         {
             while (current != Entity.Null && current != rig && EntityManager.HasComponent<TransformAuthoring>(current) && path.Add(current))
-                current = EntityManager.GetComponentData<TransformAuthoring>(current).RuntimeParent;
+            {
+                var transform = EntityManager.GetComponentData<TransformAuthoring>(current);
+                current = skin && transform.AuthoringParent != Entity.Null ? transform.AuthoringParent : transform.RuntimeParent;
+            }
         }
 
         protected override void OnUpdate()
@@ -386,11 +389,11 @@ namespace SA.Editor
                     skinPaths.Clear();
                     requested.Clear();
                     foreach (var skin in skins)
-                        KeepPath(skin.Renderer, entity, skinPaths);
+                        KeepPath(skin.Renderer, entity, skinPaths, true);
                     foreach (var bone in bones)
                         if (!skinPaths.Contains(bone.Value) && EntityManager.HasComponent<TransformAuthoring>(bone.Value)
                             && EntityManager.GetComponentData<TransformAuthoring>(bone.Value).RuntimeParent != Entity.Null)
-                            KeepPath(bone.Value, entity, requested);
+                            KeepPath(bone.Value, entity, requested, false);
                 }
                 foreach (var bone in bones)
                 {
