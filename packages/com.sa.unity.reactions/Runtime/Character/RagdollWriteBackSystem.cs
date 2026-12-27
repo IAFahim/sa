@@ -18,7 +18,7 @@ namespace SA.Reactions
             using var recovering = new NativeList<Entity>(Allocator.Temp);
             foreach (var (ragdoll, entity) in SystemAPI.Query<RefRW<Ragdoll>>().WithEntityAccess())
             {
-                var active = ragdoll.ValueRO.Spawned == 1;
+                var active = ragdoll.ValueRO.Spawned == 1 && !RagdollControlSystem.GetUpScaleIsUnsupported(manager, entity);
                 var left = ragdoll.ValueRO.BlendLeft;
                 if (active && left > 0f)
                 {
@@ -26,17 +26,74 @@ namespace SA.Reactions
                     ragdoll.ValueRW.BlendLeft = left;
                 }
                 var blending = left > 0f;
+                var physical = active && !blending && ragdoll.ValueRO.Mode != RagdollMode.GetUp;
                 if (manager.HasComponent<ExternalPoseControl>(entity))
-                    manager.SetComponentEnabled<ExternalPoseControl>(entity, active && !blending);
-                if (active && !blending)
+                    manager.SetComponentEnabled<ExternalPoseControl>(entity, physical);
+                if (physical)
                     rigs.Add(entity);
-                if (active && blending)
+                if (active && (blending || ragdoll.ValueRO.Mode == RagdollMode.GetUp))
                     recovering.Add(entity);
             }
             foreach (var rig in rigs)
                 WriteBack(manager, rig, dt);
             foreach (var rig in recovering)
-                KeepAboveGround(manager, rig);
+            {
+                var ragdoll = manager.GetComponentData<Ragdoll>(rig);
+                if (ragdoll.Mode == RagdollMode.GetUp)
+                    BlendGetUpMotion(manager, rig, ragdoll.BlendSeconds);
+                else
+                    KeepAboveGround(manager, rig);
+            }
+        }
+
+        static void BlendGetUpMotion(EntityManager manager, Entity rig, float seconds)
+        {
+            if (!(seconds > 0f) || !manager.HasComponent<RagdollGetUp>(rig))
+                return;
+            var getUp = manager.GetComponentData<RagdollGetUp>(rig);
+            var clips = manager.GetBuffer<ClipAsset>(rig, true).AsNativeArray().AsReadOnlySpan();
+            var clip = Names.Clip(clips, getUp.Clip);
+            if (clip.IsNone)
+                return;
+            var states = manager.GetBuffer<ClipState>(rig, true);
+            var index = Playback.Find(states, 0, clip);
+            if (index < 0)
+                return;
+            var playing = states[index];
+            if (getUp.MotionStartPhase < 0f)
+            {
+                getUp.MotionStartPhase = playing.Phase;
+                manager.SetComponentData(rig, getUp);
+                return;
+            }
+            var duration = clips[clip.Index].Value.Value.Duration;
+            var elapsed = playing.Phase * duration;
+            var window = math.min(seconds, duration);
+            if (elapsed >= window || window <= 0f)
+                return;
+            var weight = math.smoothstep(0f, window, elapsed);
+            var first = playing;
+            first.Phase = getUp.MotionStartPhase;
+            var skeleton = manager.GetComponentData<Rig>(rig).Value;
+            ref var blob = ref skeleton.Value;
+            var bones = manager.GetBuffer<BoneEntity>(rig, true);
+            var transitions = manager.GetBuffer<BoneTransition>(rig);
+            var count = math.min(blob.Bones.Length, math.min(bones.Length, transitions.Length));
+            for (var b = 0; b < count; b++)
+            {
+                var bone = bones[b].Value;
+                var start = Evaluation.Sample(ref blob, clips, first, b);
+                var live = Evaluation.Sample(ref blob, clips, playing, b);
+                var local = manager.GetComponentData<LocalTransform>(bone);
+                local.Position += (start.Position - live.Position) * (1f - weight);
+                var residual = math.mul(local.Rotation, math.inverse(live.Rotation));
+                local.Rotation = math.normalizesafe(math.mul(residual, math.slerp(start.Rotation, live.Rotation, weight)));
+                manager.SetComponentData(bone, local);
+                transitions.ElementAt(b).History.Current = Inertial.ToMotion(new BonePose
+                {
+                    Position = local.Position, Rotation = local.Rotation, Scale = new float3(local.Scale)
+                });
+            }
         }
 
         static void KeepAboveGround(EntityManager manager, Entity rig)

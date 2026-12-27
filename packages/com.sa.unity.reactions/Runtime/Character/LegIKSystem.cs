@@ -122,7 +122,7 @@ namespace SA.Reactions
             {
                 var resumed = ik.LastFrame + 1u != Frame;
                 ik.LastFrame = Frame;
-                var physical = Ragdolls.HasComponent(entity) && Ragdolls[entity].Spawned == 1 && Ragdolls[entity].BlendLeft <= 0f;
+                var physical = Ragdolls.HasComponent(entity) && Ragdolls[entity].Spawned == 1 && Ragdolls[entity].BlendLeft <= 0f && Ragdolls[entity].Mode != RagdollMode.GetUp;
                 var root = float4x4.identity;
                 var unavailable = physical || !TryWorldMatrix(entity, Transforms, Parents, Post, Fixed, out root);
                 if (resumed || unavailable)
