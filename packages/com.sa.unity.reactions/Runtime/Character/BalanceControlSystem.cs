@@ -157,7 +157,7 @@ namespace SA.Reactions
                 runners[rig] = runner;
             }
             var bodies = runner.BodyLinks;
-            if (ragdoll.Mode != RagdollMode.Tracking)
+            if (ragdoll.Mode != RagdollMode.Tracking || RagdollControlSystem.GetUpScaleIsUnsupported(manager, rig))
             {
                 runner.Limp = true;
                 runner.Grounded = 0;

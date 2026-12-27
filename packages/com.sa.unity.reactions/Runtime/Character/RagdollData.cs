@@ -4,7 +4,7 @@ using Unity.Physics;
 
 namespace SA.Reactions
 {
-    public enum RagdollMode : byte { Tracking, Limp }
+    public enum RagdollMode : byte { Tracking, Limp, GetUp }
 
     public struct Ragdoll : IComponentData
     {
@@ -22,6 +22,24 @@ namespace SA.Reactions
         public float BlendLeft;
         public byte Spawned;
         public byte JointMode;
+    }
+
+    public enum GetUpDecision : byte { None, GettingUp, Finished, FaceDown, OnItsSide, NoFit, Unsupported, Interrupted, KnockedDown, NonUnitScale }
+
+    public struct RagdollGetUp : IComponentData
+    {
+        public uint Clip;
+        public uint Stand;
+        public Wrap StandWrap;
+        public float MaxRootMove;
+        public float MaxPelvisHeightError;
+        public float MinUpAgreement;
+        public GetUpDecision Decision;
+        public float UpAgreement;
+        public float RootMove;
+        public float Turn;
+        public float PelvisHeightError;
+        public byte Warned;
     }
 
     public struct BalanceControl : IComponentData
