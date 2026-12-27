@@ -22,9 +22,9 @@ using Quaternion = SA.Motion.Numerics.Quaternion;
 
 namespace SA.Inbetween.Clips.Tests
 {
+    [Serializable]
     public class RuntimeStartTests
     {
-        const string Folder = "Assets/zz_runtime_start";
         const string SyntyCharacter = "Assets/Synty/AnimationBaseLocomotion/Meshes/PolygonSyntyCharacter.fbx";
         static readonly string[] Clips = { "Assets/InbetweenDemo/Walk.saclip", "Assets/InbetweenDemo/MidAirJump.saclip" };
         static readonly HumanBodyBones[] Checked =
@@ -32,6 +32,28 @@ namespace SA.Inbetween.Clips.Tests
             HumanBodyBones.Head, HumanBodyBones.Neck, HumanBodyBones.LeftHand, HumanBodyBones.RightHand, HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot,
             HumanBodyBones.LeftToes, HumanBodyBones.RightToes, HumanBodyBones.LeftIndexDistal, HumanBodyBones.RightIndexDistal, HumanBodyBones.LeftThumbDistal, HumanBodyBones.RightThumbDistal,
         };
+
+        [SerializeField] string folder;
+
+        void CreateTestFolder()
+        {
+            folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "zz_runtime_start"));
+            Assert.IsFalse(string.IsNullOrEmpty(folder), "Could not create the runtime test folder");
+        }
+
+        [UnityTearDown]
+        public IEnumerator ReturnToEditMode()
+        {
+            if (EditorApplication.isPlaying)
+                yield return new ExitPlayMode();
+            if (string.IsNullOrEmpty(folder))
+                yield break;
+
+            var path = folder;
+            folder = null;
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            Assert.IsTrue(AssetDatabase.DeleteAsset(path), "Could not remove " + path);
+        }
 
         [UnityTest]
         public IEnumerator ClipPlayersRestoreBackgroundRunningAfterLastDisableOrUnload()
@@ -169,9 +191,8 @@ namespace SA.Inbetween.Clips.Tests
             var model = AssetDatabase.LoadAssetAtPath<GameObject>(SyntyCharacter);
             var clip = Clips.Select(AssetDatabase.LoadAssetAtPath<SaClipAsset>).FirstOrDefault(c => c != null);
             if (model == null || clip == null) Assert.Ignore("Synty character or a test .saclip missing");
-            if (AssetDatabase.IsValidFolder(Folder)) AssetDatabase.DeleteAsset(Folder);
-            AssetDatabase.CreateFolder("Assets", "zz_runtime_start");
-            var copyPath = Folder + "/" + clip.name + ".saclip";
+            CreateTestFolder();
+            var copyPath = folder + "/" + clip.name + ".saclip";
             System.IO.File.WriteAllBytes(copyPath, clip.Bytes);
             AssetDatabase.ImportAsset(copyPath, ImportAssetOptions.ForceSynchronousImport);
             clip = AssetDatabase.LoadAssetAtPath<SaClipAsset>(copyPath);
@@ -183,7 +204,7 @@ namespace SA.Inbetween.Clips.Tests
             try
             {
                 var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
-                Assert.IsTrue(EditorSceneManager.SaveScene(scene, Folder + "/Runtime Start.unity"));
+                Assert.IsTrue(EditorSceneManager.SaveScene(scene, folder + "/Runtime Start.unity"));
                 model = AssetDatabase.LoadAssetAtPath<GameObject>(SyntyCharacter);
                 clip = AssetDatabase.LoadAssetAtPath<SaClipAsset>(copyPath);
                 Assert.IsTrue(SaCharacterSetup.TryCreate(model, clip, scene, Vector3.zero, out _, out var error), error);
@@ -251,9 +272,6 @@ namespace SA.Inbetween.Clips.Tests
             finally
             {
                 UnityEngine.Object.DestroyImmediate(instance);
-                if (EditorApplication.isPlaying) EditorApplication.isPlaying = false;
-                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-                AssetDatabase.DeleteAsset(Folder);
             }
         }
 
@@ -264,82 +282,72 @@ namespace SA.Inbetween.Clips.Tests
             var model = AssetDatabase.LoadAssetAtPath<GameObject>(SyntyCharacter);
             var sources = Clips.Select(AssetDatabase.LoadAssetAtPath<SaClipAsset>).ToList();
             if (model == null || sources.Any(c => c == null)) Assert.Ignore("Synty character or the test .saclips missing");
-            if (AssetDatabase.IsValidFolder(Folder)) AssetDatabase.DeleteAsset(Folder);
-            AssetDatabase.CreateFolder("Assets", "zz_runtime_start");
+            CreateTestFolder();
             var paths = new List<string>();
             foreach (var source in sources)
             {
-                var path = Folder + "/" + source.name + ".saclip";
+                var path = folder + "/" + source.name + ".saclip";
                 System.IO.File.WriteAllBytes(path, source.Bytes);
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
                 paths.Add(path);
             }
 
-            try
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            Assert.IsTrue(EditorSceneManager.SaveScene(scene, folder + "/Chain Start.unity"));
+            model = AssetDatabase.LoadAssetAtPath<GameObject>(SyntyCharacter);
+            var clips = paths.Select(AssetDatabase.LoadAssetAtPath<SaClipAsset>).ToList();
+            Assert.IsTrue(SaCharacterSetup.TryCreate(model, clips[0], scene, Vector3.zero, out var single, out var error), error);
+            var holder = single.gameObject;
+            UnityEngine.Object.DestroyImmediate(single);
+            var chain = ScriptableObject.CreateInstance<SaChainAsset>();
+            var start = 0f;
+            foreach (var clip in clips)
             {
-                var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
-                Assert.IsTrue(EditorSceneManager.SaveScene(scene, Folder + "/Chain Start.unity"));
-                model = AssetDatabase.LoadAssetAtPath<GameObject>(SyntyCharacter);
-                var clips = paths.Select(AssetDatabase.LoadAssetAtPath<SaClipAsset>).ToList();
-                Assert.IsTrue(SaCharacterSetup.TryCreate(model, clips[0], scene, Vector3.zero, out var single, out var error), error);
-                var holder = single.gameObject;
-                UnityEngine.Object.DestroyImmediate(single);
-                var chain = ScriptableObject.CreateInstance<SaChainAsset>();
-                var start = 0f;
-                foreach (var clip in clips)
-                {
-                    Assert.IsTrue(SaClipPose.TryLoad(clip.Bytes, out var pose, out error), error);
-                    chain.Pieces.Add(new ChainPiece { Name = clip.name, Kind = ChainPieceKind.Block, Start = start, Duration = pose.Duration, Speed = 1f, Clip = clip, Digest = "" });
-                    start += pose.Duration;
-                }
+                Assert.IsTrue(SaClipPose.TryLoad(clip.Bytes, out var pose, out error), error);
+                chain.Pieces.Add(new ChainPiece { Name = clip.name, Kind = ChainPieceKind.Block, Start = start, Duration = pose.Duration, Speed = 1f, Clip = clip, Digest = "" });
+                start += pose.Duration;
+            }
 
-                chain.Whole = clips[0];
-                AssetDatabase.CreateAsset(chain, Folder + "/Chain.asset");
-                var player = holder.AddComponent<SaChainPlayer>();
-                player.Chain = chain;
-                player.Playback = ChainPlayback.PieceByPiece;
-                player.Loop = false;
-                EditorSceneManager.MarkSceneDirty(scene);
-                Assert.IsTrue(EditorSceneManager.SaveScene(scene));
-                var firstDuration = chain.Pieces[0].Duration;
-                yield return new EnterPlayMode();
-                player = UnityEngine.Object.FindAnyObjectByType<SaChainPlayer>();
-                Assert.IsNotNull(player);
-                var begun = Time.realtimeSinceStartup;
-                while (Time.realtimeSinceStartup - begun < 90f && !player.IsPlaying) yield return null;
-                Assert.IsTrue(player.IsPlaying, player.Status);
-                Assert.AreEqual(0, player.Piece);
-                var gameStart = Time.time;
-                begun = Time.realtimeSinceStartup;
-                while (Time.realtimeSinceStartup - begun < firstDuration + 30f && player.Piece == 0) yield return null;
-                var handedAt = Time.time - gameStart;
-                Assert.AreEqual(1, player.Piece, "the second piece takes over: " + player.Status);
-                Assert.IsTrue(player.IsPlaying, player.Status);
-                Assert.That(player.Status, Does.Contain(chain.Pieces[1].Name));
-                begun = Time.realtimeSinceStartup;
-                while (Time.realtimeSinceStartup - begun < chain.Pieces[1].Duration + 30f && player.Piece == 1) yield return null;
-                Assert.AreEqual(-1, player.Piece, "nothing follows the last piece without Loop");
-                Assert.That(player.Status, Does.StartWith("Finished"));
-                player.Play();
-                player.Tick(0f);
-                Assert.IsTrue(player.IsPlaying, player.Status);
-                player.Tick(player.Chain.Pieces[0].Duration + 0.04f);
-                Assert.AreEqual(1, player.Piece, player.Status);
-                var manager = World.DefaultGameObjectInjectionWorld.EntityManager;
-                Assert.IsTrue(SaCharacterPick.TryFind(manager, player.Character, out var character, out var waiting), waiting);
-                var contributions = manager.GetBuffer<SharedContribution>(character, true);
-                Assert.That(contributions[contributions.Length - 1].Sample, Is.EqualTo(0.04).Within(1e-5));
-                player.Stop();
-                Assert.IsFalse(player.IsPlaying);
-                TestContext.WriteLine("first piece " + firstDuration.ToString("0.000", CultureInfo.InvariantCulture) + " s handed over after " + handedAt.ToString("0.000", CultureInfo.InvariantCulture) + " s of game time");
-                yield return new ExitPlayMode();
-            }
-            finally
-            {
-                if (EditorApplication.isPlaying) EditorApplication.isPlaying = false;
-                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-                AssetDatabase.DeleteAsset(Folder);
-            }
+            chain.Whole = clips[0];
+            AssetDatabase.CreateAsset(chain, folder + "/Chain.asset");
+            var player = holder.AddComponent<SaChainPlayer>();
+            player.Chain = chain;
+            player.Playback = ChainPlayback.PieceByPiece;
+            player.Loop = false;
+            EditorSceneManager.MarkSceneDirty(scene);
+            Assert.IsTrue(EditorSceneManager.SaveScene(scene));
+            var firstDuration = chain.Pieces[0].Duration;
+            yield return new EnterPlayMode();
+            player = UnityEngine.Object.FindAnyObjectByType<SaChainPlayer>();
+            Assert.IsNotNull(player);
+            var begun = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - begun < 90f && !player.IsPlaying) yield return null;
+            Assert.IsTrue(player.IsPlaying, player.Status);
+            Assert.AreEqual(0, player.Piece);
+            var gameStart = Time.time;
+            begun = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - begun < firstDuration + 30f && player.Piece == 0) yield return null;
+            var handedAt = Time.time - gameStart;
+            Assert.AreEqual(1, player.Piece, "the second piece takes over: " + player.Status);
+            Assert.IsTrue(player.IsPlaying, player.Status);
+            Assert.That(player.Status, Does.Contain(chain.Pieces[1].Name));
+            begun = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - begun < chain.Pieces[1].Duration + 30f && player.Piece == 1) yield return null;
+            Assert.AreEqual(-1, player.Piece, "nothing follows the last piece without Loop");
+            Assert.That(player.Status, Does.StartWith("Finished"));
+            player.Play();
+            player.Tick(0f);
+            Assert.IsTrue(player.IsPlaying, player.Status);
+            player.Tick(player.Chain.Pieces[0].Duration + 0.04f);
+            Assert.AreEqual(1, player.Piece, player.Status);
+            var manager = World.DefaultGameObjectInjectionWorld.EntityManager;
+            Assert.IsTrue(SaCharacterPick.TryFind(manager, player.Character, out var character, out var waiting), waiting);
+            var contributions = manager.GetBuffer<SharedContribution>(character, true);
+            Assert.That(contributions[contributions.Length - 1].Sample, Is.EqualTo(0.04).Within(1e-5));
+            player.Stop();
+            Assert.IsFalse(player.IsPlaying);
+            TestContext.WriteLine("first piece " + firstDuration.ToString("0.000", CultureInfo.InvariantCulture) + " s handed over after " + handedAt.ToString("0.000", CultureInfo.InvariantCulture) + " s of game time");
+            yield return new ExitPlayMode();
         }
     }
 }
