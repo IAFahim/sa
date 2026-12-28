@@ -399,7 +399,8 @@ namespace SA.Tl.Tests
                 ((TlClip)tail.asset).Data = new SA_Tl_PlayClip_TlData { Clip = key, End = ClipEnd.Hold };
                 Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.Positive);
                 var receiver = actor.GetComponent<AnimatorPlayClip>();
-                var host = actors.AddComponent<TlDirector>();
+                var host = actors.GetComponent<TlDirector>();
+                Assert.That(host != null, Is.True);
                 host.Play();
                 host.Seek(0.125);
                 var first = host.Tick;
