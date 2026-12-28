@@ -7,18 +7,161 @@ using Tl.Unity;
 using Tl.Unity.Editor;
 using Unity.Mathematics;
 using UnityEditor;
+using UnityEditor.Animations;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Playables;
 using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
 using UnityEngine.Timeline;
 using Object = UnityEngine.Object;
 
 namespace SA.Tl.Tests
 {
+    public sealed class AnimatedAimTests
+    {
+        static AnimationClip Turn(string folder, string name, float yaw, float stride)
+        {
+            var clip = new AnimationClip { name = name };
+            clip.SetCurve("Chest", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0, 0, 1, stride));
+            var turn = Quaternion.Euler(0, yaw, 0);
+            for (var axis = 0; axis < 4; axis++)
+                clip.SetCurve("Chest/Head", typeof(Transform), "localRotation." + "xyzw"[axis], AnimationCurve.Constant(0, 1, turn[axis]));
+            AssetDatabase.CreateAsset(clip, folder + "/" + name + ".anim");
+            return clip;
+        }
+
+        [UnityTest]
+        public System.Collections.IEnumerator AimFollowsAnimatedBonesAndReleasesToTheController()
+        {
+            yield return new EnterPlayMode();
+            var folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "Aiming" + Guid.NewGuid().ToString("N")));
+            Assert.That(folder, Is.Not.Empty);
+            var root = new GameObject("Stage");
+            try
+            {
+                var idle = Turn(folder, "Idle", -30, 0);
+                var controller = AnimatorController.CreateAnimatorControllerAtPathWithClip(folder + "/Idle.controller", idle);
+                var move = Turn(folder, "Turn", 45, 4);
+                var key = new AnimationClipRef { AssetX = 1, LocalId = 1 };
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/Actors.playable");
+                var player = root.AddComponent<PlayableDirector>();
+                player.playOnAwake = false;
+                player.timeUpdateMode = DirectorUpdateMode.Manual;
+                player.playableAsset = timeline;
+
+                void Add(GameObject actor, TlClipData data, double duration)
+                {
+                    var track = timeline.CreateTrack<TlTrack>(null, actor.name + " " + data.MenuName);
+                    track.Template = data.CreateDefault();
+                    var item = track.CreateClip<TlClip>();
+                    item.duration = duration;
+                    ((TlClip)item.asset).Data = data;
+                    player.SetGenericBinding(track, actor);
+                }
+
+                Transform Character(string name, bool scrub)
+                {
+                    var actor = new GameObject(name, typeof(Animator));
+                    actor.transform.SetParent(root.transform, false);
+                    var chest = new GameObject("Chest").transform;
+                    chest.SetParent(actor.transform, false);
+                    var head = new GameObject("Head").transform;
+                    head.SetParent(chest, false);
+                    head.localPosition = Vector3.up * 1.6f;
+                    var animator = actor.GetComponent<Animator>();
+                    animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                    animator.runtimeAnimatorController = controller;
+                    animator.Rebind();
+                    if (scrub)
+                    {
+                        actor.AddComponent<AnimatorScrubClip>().Register(key, move);
+                        Add(actor, new SA_Tl_ScrubClip_TlData { Clip = key, Weight = 1, StartPhase = 1, EndPhase = 0 }, 61d / 60);
+                    }
+                    else
+                    {
+                        actor.AddComponent<AnimatorPlayClip>().Register(key, move);
+                        Add(actor, new SA_Tl_PlayClip_TlData { Clip = key, End = ClipEnd.Hold }, 1);
+                    }
+                    return head;
+                }
+
+                var play = Character("Play", false);
+                var scrub = Character("Scrub", true);
+                var playerAnimator = play.GetComponentInParent<Animator>();
+                var receiver = playerAnimator.gameObject.AddComponent<AnimatorLookAt>();
+                AnimatorLookAtTests.AimBone(receiver, play);
+                Add(playerAnimator.gameObject, new SA_Tl_TimelineLookAtClip_TlData
+                {
+                    TargetLocalOffset = new float3(4, 1.6f, 4), Weight = 0.5f, MaxRadians = Mathf.PI
+                }, 0.625);
+                var other = scrub.GetComponentInParent<Animator>();
+                yield return null;
+                yield return null;
+
+                void Expect(Transform head, float x, float yaw)
+                {
+                    Assert.That(head.parent.localPosition.x, Is.EqualTo(x).Within(0.001f), head.name);
+                    Assert.That(Quaternion.Angle(head.localRotation, Quaternion.Euler(0, yaw, 0)), Is.LessThan(0.05f), head.parent.parent.name);
+                }
+                Expect(play, 0, -30);
+                Expect(scrub, 0, -30);
+                var director = root.AddComponent<TlDirector>();
+                director.Play();
+                director.Seek(0.25);
+                yield return null;
+                yield return null;
+                Assert.That(director.BindingError, Is.Null);
+                var expected = (45 + Mathf.Atan2(3, 4) * Mathf.Rad2Deg) * 0.5f;
+                Expect(play, 1, expected);
+                Expect(scrub, 3, 45);
+                director.Seek(0.75);
+                yield return null;
+                yield return null;
+                Expect(play, 3, 45);
+                Expect(scrub, 1, 45);
+                director.Seek(0.25);
+                yield return null;
+                yield return null;
+                Expect(play, 1, expected);
+                AnimatorLookAtTests.AimBone(receiver, scrub);
+                yield return null;
+                yield return null;
+                Expect(play, 1, 45);
+                Expect(scrub, 3, 45);
+                AnimatorLookAtTests.AimBone(receiver, play);
+                director.Seek(0.5);
+                yield return null;
+                yield return null;
+                Expect(play, 2, (45 + Mathf.Atan2(2, 4) * Mathf.Rad2Deg) * 0.5f);
+                Expect(scrub, 2, 45);
+                director.Stop();
+                yield return null;
+                yield return null;
+                Expect(play, 0, -30);
+                Expect(scrub, 0, -30);
+                Assert.That(playerAnimator.runtimeAnimatorController, Is.EqualTo(controller));
+                Assert.That(other.runtimeAnimatorController, Is.EqualTo(controller));
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+                Assert.That(AssetDatabase.DeleteAsset(folder), Is.True);
+            }
+        }
+
+        [UnityTearDown]
+        public System.Collections.IEnumerator LeavePlayMode()
+        {
+            if (Application.isPlaying)
+                yield return new ExitPlayMode();
+        }
+    }
+
     public sealed class AnimatorLookAtTests
     {
-        static void AimBone(AnimatorLookAt receiver, Transform bone)
+        internal static void AimBone(AnimatorLookAt receiver, Transform bone)
         {
             using var inspector = new SerializedObject(receiver);
             inspector.FindProperty("bone").objectReferenceValue = bone;
