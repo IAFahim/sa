@@ -26,6 +26,7 @@ namespace SA.Tl
         AnimationClipPlayable current;
         AnimationPlayableOutput output;
         AnimationClip active;
+        Coroutine watching;
         readonly List<Pose> original = new List<Pose>();
         bool reported;
 
@@ -114,7 +115,8 @@ namespace SA.Tl
 #endif
                 graph = PlayableGraph.Create(name);
                 var live = Application.IsPlaying(gameObject);
-                graph.SetTimeUpdateMode(live ? DirectorUpdateMode.GameTime : DirectorUpdateMode.Manual);
+                var controlled = live && target.runtimeAnimatorController != null;
+                graph.SetTimeUpdateMode(controlled ? DirectorUpdateMode.GameTime : DirectorUpdateMode.Manual);
                 current = AnimationClipPlayable.Create(graph, asset);
                 current.SetSpeed(0);
                 output = AnimationPlayableOutput.Create(graph, name, target);
@@ -123,6 +125,8 @@ namespace SA.Tl
                 output.SetSourcePlayable(current);
                 graph.Play();
                 active = asset;
+                if (live && !controlled)
+                    watching = StartCoroutine(ObserveController());
             }
             var time = Math.Clamp(seconds, 0d, asset.length);
             if (asset.isLooping && time >= asset.length && asset.length > 0)
@@ -166,8 +170,26 @@ namespace SA.Tl
         }
 #endif
 
+        System.Collections.IEnumerator ObserveController()
+        {
+            while (target != null && target.isActiveAndEnabled && target.runtimeAnimatorController == null)
+                yield return null;
+            watching = null;
+            if (target == null || !target.isActiveAndEnabled || !graph.IsValid())
+            {
+                Release();
+                yield break;
+            }
+            graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
+        }
+
         void Release()
         {
+            if (watching != null)
+            {
+                StopCoroutine(watching);
+                watching = null;
+            }
             if (graph.IsValid())
             {
                 output.SetTarget(null);
