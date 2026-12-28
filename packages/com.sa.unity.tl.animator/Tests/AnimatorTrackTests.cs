@@ -446,6 +446,15 @@ namespace SA.Tl.Tests
                 yield return null;
                 yield return null;
                 Expect(late, -0.5f);
+                half.Weight = 1;
+                Present(weighted, half, 30);
+                Expect(late, 2);
+                yield return null;
+                Expect(late, 2);
+                half.Weight = 0.25f;
+                Present(weighted, half, 30);
+                yield return null;
+                Expect(late, -1.75f);
                 half.Weight = 0;
                 Present(weighted, half, 30);
                 yield return null;

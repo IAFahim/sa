@@ -28,6 +28,7 @@ namespace SA.Tl
         AnimationClip active;
         Coroutine watching;
         float sampledWeight;
+        float outputWeight;
         Support support;
         readonly List<Pose> original = new List<Pose>();
         bool reported;
@@ -178,14 +179,16 @@ namespace SA.Tl
                 if (live)
                     output.SetSortingOrder(1);
                 output.SetSourcePlayable(current);
+                outputWeight = -1f;
                 graph.Play();
                 active = asset;
                 if (live && !controlled)
                     watching = StartCoroutine(ObserveController());
             }
-            var time = Math.Clamp(seconds, 0d, asset.length);
-            if (asset.isLooping && time >= asset.length && asset.length > 0)
-                time = asset.length * (1d - 1e-7d);
+            var length = asset.length;
+            var time = Math.Clamp(seconds, 0d, length);
+            if (time >= length && length > 0 && asset.isLooping)
+                time = length * (1d - 1e-7d);
             current.SetTime(time);
             sampledWeight = weight;
             var blendFromRest = weight < 1f && target.isHuman && target.runtimeAnimatorController == null;
@@ -195,7 +198,12 @@ namespace SA.Tl
                     pose.Restore();
                 support = new Support(target);
             }
-            output.SetWeight(blendFromRest ? 1f : weight);
+            var influence = blendFromRest ? 1f : weight;
+            if (outputWeight != influence)
+            {
+                output.SetWeight(influence);
+                outputWeight = influence;
+            }
             graph.Evaluate(0);
             if (blendFromRest)
             {
