@@ -79,18 +79,39 @@ namespace SA.Reactions.Samples.Tests.Editor
     public class ReactionsDemoBuilderEditModeTests : IPrebuildSetup, IPostBuildCleanup
     {
         const string RunnerKey = "SA.Reactions.Samples.DirtyScene.Untitled";
+        const string ReplacementKey = RunnerKey + ".Replacement";
 
         public void Setup()
         {
             var active = SceneManager.GetActiveScene();
-            SessionState.EraseString(RunnerKey);
+            Cleanup();
             if (SceneManager.sceneCount == 1 && active.isLoaded && !active.isDirty && string.IsNullOrEmpty(active.path))
+            {
                 SessionState.SetString(RunnerKey, active.handle.GetRawData().ToString());
+                if (Application.isBatchMode)
+                    EditorSceneManager.newSceneCreated += TrackBootstrap;
+            }
+        }
+
+        static void TrackBootstrap(Scene scene, NewSceneSetup setup, NewSceneMode mode)
+        {
+            if (mode != NewSceneMode.Single)
+                return;
+            SessionState.EraseString(RunnerKey);
+            SessionState.EraseBool(ReplacementKey);
+            if (setup == NewSceneSetup.EmptyScene && scene.isLoaded && !scene.isDirty && scene.rootCount == 0 &&
+                string.IsNullOrEmpty(scene.path) && SceneManager.sceneCount == 1 && scene == SceneManager.GetActiveScene())
+            {
+                SessionState.SetString(RunnerKey, scene.handle.GetRawData().ToString());
+                SessionState.SetBool(ReplacementKey, true);
+            }
         }
 
         public void Cleanup()
         {
+            EditorSceneManager.newSceneCreated -= TrackBootstrap;
             SessionState.EraseString(RunnerKey);
+            SessionState.EraseBool(ReplacementKey);
         }
 
         [Test]
@@ -156,6 +177,15 @@ namespace SA.Reactions.Samples.Tests.Editor
             var untitled = initial.FirstOrDefault(scene => scene.isLoaded && string.IsNullOrEmpty(scene.path));
             var hadUntitled = untitled.IsValid();
             var useRunner = hadUntitled && untitled.handle.GetRawData().ToString() == SessionState.GetString(RunnerKey, "") && untitled == original && !untitled.isDirty && initial.Length == 1;
+            var batchRunner = useRunner && Application.isBatchMode;
+            var bootstrap = batchRunner ? Snapshot(untitled) : null;
+            var sceneSetup = NewSceneSetup.EmptyScene;
+            if (batchRunner)
+            {
+                if (SessionState.GetBool(ReplacementKey, false))
+                    Assert.AreEqual(0, untitled.rootCount, "The batch runner bootstrap must still be empty.");
+                sceneSetup = BootstrapSetup(untitled);
+            }
             var ownsUntitled = !hadUntitled;
             var marker = default(GameObject);
             if (hadUntitled && !useRunner)
@@ -272,7 +302,23 @@ namespace SA.Reactions.Samples.Tests.Editor
                         if (saved.IsValid() && saved.isLoaded)
                             Assert.IsTrue(EditorSceneManager.CloseScene(saved, true));
                         if (useRunner && marker != null)
+                        {
+                            if (batchRunner)
+                                Assert.AreEqual(untitled, marker.scene);
                             UnityEngine.Object.DestroyImmediate(marker);
+                            if (batchRunner)
+                            {
+                                CollectionAssert.AreEqual(initial, OpenScenes());
+                                Assert.AreEqual(original, SceneManager.GetActiveScene());
+                                Assert.IsTrue(untitled.isLoaded && string.IsNullOrEmpty(untitled.path));
+                                Assert.AreEqual(SessionState.GetString(RunnerKey, ""), untitled.handle.GetRawData().ToString());
+                                CollectionAssert.AreEqual(bootstrap, Snapshot(untitled));
+                                Assert.AreEqual(sceneSetup, BootstrapSetup(untitled));
+                                var clean = EditorSceneManager.NewScene(sceneSetup, NewSceneMode.Single);
+                                Assert.IsTrue(clean.isLoaded && !clean.isDirty);
+                                Assert.AreEqual(sceneSetup, BootstrapSetup(clean));
+                            }
+                        }
                     }
                     finally
                     {
@@ -281,6 +327,18 @@ namespace SA.Reactions.Samples.Tests.Editor
                     }
                 }
             }
+        }
+
+        static NewSceneSetup BootstrapSetup(Scene scene)
+        {
+            var roots = scene.GetRootGameObjects();
+            if (roots.Length == 0)
+                return NewSceneSetup.EmptyScene;
+            Assert.AreEqual(2, roots.Length);
+            Assert.IsTrue(roots.All(root => root.transform.childCount == 0));
+            Assert.IsTrue(roots.Any(root => root.name == "Main Camera" && root.GetComponent<Camera>() != null));
+            Assert.IsTrue(roots.Any(root => root.name == "Directional Light" && root.GetComponent<Light>() != null));
+            return NewSceneSetup.DefaultGameObjects;
         }
 
         static (Transform node, Transform parent, int sibling, bool enabled, Vector3 position, Quaternion rotation, Vector3 scale)[] Snapshot(Scene scene) =>
