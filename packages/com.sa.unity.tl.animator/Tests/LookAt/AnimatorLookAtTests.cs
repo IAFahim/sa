@@ -201,12 +201,42 @@ namespace SA.Tl.Tests
     public sealed class AnimatorLookAtTests
     {
         AimSceneSnapshot original;
+        Scene previous;
+        Scene stage;
 
         [SetUp]
-        public void RememberScenes() => original = new AimSceneSnapshot();
+        public void OpenStage()
+        {
+            original = new AimSceneSnapshot();
+            previous = SceneManager.GetActiveScene();
+            Assert.That(previous.IsValid() && previous.isLoaded, Is.True);
+            stage = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            Assert.That(stage.IsValid() && stage.isLoaded, Is.True);
+            Assert.That(stage, Is.Not.EqualTo(previous));
+            if (SceneManager.GetActiveScene() != stage)
+                Assert.That(SceneManager.SetActiveScene(stage), Is.True);
+        }
 
         [TearDown]
-        public void CheckScenes() => original.AssertUnchanged();
+        public void CloseStage()
+        {
+            if (stage.IsValid() && stage.isLoaded)
+            {
+                Assert.That(stage, Is.Not.EqualTo(previous));
+                if (SceneManager.GetActiveScene() == stage)
+                    Assert.That(SceneManager.SetActiveScene(previous), Is.True);
+                Assert.That(EditorSceneManager.CloseScene(stage, true), Is.True);
+            }
+            original.AssertUnchanged();
+        }
+
+        GameObject CreateActorObject(string name, params Type[] components)
+        {
+            Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(stage));
+            var item = new GameObject(name, components);
+            Assert.That(item.scene, Is.EqualTo(stage), name);
+            return item;
+        }
 
         internal static void AimBone(AnimatorLookAt receiver, Transform bone)
         {
@@ -218,13 +248,12 @@ namespace SA.Tl.Tests
         [Test]
         public void CombinedTargetsReleaseInGapsAndRebuildOnBackwardSeek()
         {
-            var scene = EditorSceneManager.NewPreviewScene();
             var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
             try
             {
-                var host = ObjectFactory.CreateGameObject(scene, HideFlags.None, "Director");
-                var actor = ObjectFactory.CreateGameObject(scene, HideFlags.None, "Actor", typeof(Animator), typeof(AnimatorLookAt));
-                var bone = ObjectFactory.CreateGameObject(scene, HideFlags.None, "Head").transform;
+                var host = CreateActorObject("Director");
+                var actor = CreateActorObject("Actor", typeof(Animator), typeof(AnimatorLookAt));
+                var bone = CreateActorObject("Head").transform;
                 bone.SetParent(actor.transform, false);
                 var receiver = actor.GetComponent<AnimatorLookAt>();
                 AimBone(receiver, bone);
@@ -277,7 +306,7 @@ namespace SA.Tl.Tests
                 AimBone(receiver, null);
                 director.Seek(0.4);
                 Expect(0);
-                var other = ObjectFactory.CreateGameObject(scene, HideFlags.None, "Other", typeof(Animator)).transform;
+                var other = CreateActorObject("Other", typeof(Animator)).transform;
                 other.SetParent(actor.transform, false);
                 AimBone(receiver, other);
                 director.Seek(0.45);
@@ -291,7 +320,6 @@ namespace SA.Tl.Tests
             }
             finally
             {
-                EditorSceneManager.ClosePreviewScene(scene);
                 Object.DestroyImmediate(timeline);
             }
         }
@@ -299,7 +327,6 @@ namespace SA.Tl.Tests
         [Test]
         public void BoundActorExportsSavedLookAndMarkerFields()
         {
-            var scene = EditorSceneManager.NewPreviewScene();
             var name = "Aim" + Guid.NewGuid().ToString("N");
             var path = "Assets/" + name + ".playable";
             var directory = Path.Combine(Path.GetTempPath(), name);
@@ -307,8 +334,8 @@ namespace SA.Tl.Tests
             {
                 var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
                 AssetDatabase.CreateAsset(timeline, path);
-                var host = ObjectFactory.CreateGameObject(scene, HideFlags.None, "Owner");
-                var actor = ObjectFactory.CreateGameObject(scene, HideFlags.None, "Character", typeof(Animator), typeof(AnimatorLookAt), typeof(ActorEventMarker));
+                var host = CreateActorObject("Owner");
+                var actor = CreateActorObject("Character", typeof(Animator), typeof(AnimatorLookAt), typeof(ActorEventMarker));
                 var player = host.AddComponent<PlayableDirector>();
                 player.playOnAwake = false;
                 player.playableAsset = timeline;
@@ -346,7 +373,6 @@ namespace SA.Tl.Tests
             }
             finally
             {
-                EditorSceneManager.ClosePreviewScene(scene);
                 AssetDatabase.DeleteAsset(path);
                 if (Directory.Exists(directory))
                     Directory.Delete(directory, true);
