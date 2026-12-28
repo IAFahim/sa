@@ -9,7 +9,7 @@ using UnityEngine.TestTools;
 
 namespace SA.Reactions.Samples.Tests.Editor
 {
-    public class DemoHostOwnership28
+    public class ReactionsDemoHostOwnershipTests
     {
         [UnityTest]
         public IEnumerator AdditiveKeepsTheBorrowedHostStep()
@@ -76,8 +76,7 @@ namespace SA.Reactions.Samples.Tests.Editor
                 var count = steps.CalculateEntityCount();
                 var iterations = count == 1 ? steps.GetSingleton<PhysicsStep>().SolverIterationCount : 0;
                 var running = world.Unmanaged.ResolveSystemStateRef(sentinel).Enabled;
-                var state = $"SA13 host={home.name} additive={scene.name} borrowed={borrowed} steps={count} iterations={iterations} floors={floors.CalculateEntityCount()} timestep={group.Timestep:R} cleanup={running} rate={Application.targetFrameRate} sync={QualitySettings.vSyncCount}";
-                Debug.Log(state);
+                var state = $"Host={home.name} additive={scene.name} borrowed={borrowed} steps={count} iterations={iterations} floors={floors.CalculateEntityCount()} timestep={group.Timestep:R} cleanup={running} rate={Application.targetFrameRate} sync={QualitySettings.vSyncCount}";
                 Assert.AreEqual(borrowed ? 1 : 0, count, state);
                 if (borrowed)
                 {
