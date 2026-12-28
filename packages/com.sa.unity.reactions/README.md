@@ -20,6 +20,8 @@ Add `com.sa.motion.unity` and `com.sa.unity.reactions` to the project manifest n
 
 Import **Reactions Demo** and choose **Tools > SA > Build Reactions Demo**. With Humanoid Clips installed, the builder opens `ReactionsDemoUAL.unity` in the imported sample folder. **Build Reactions Demo (UAL)** always selects that version. When the project has its own Robot Kyle at `Assets/SA Demo/Kyle SA Cpu.prefab` and `Assets/SA Demo/UpperBody.mask`, the first menu opens `ReactionsDemo.unity` with Kyle instead. Both versions keep the scene and its dependencies together in the sample folder.
 
+Open the built scene on its own for the sample floor, fixed-step timing and scripted system overrides. If you load it additively, your project supplies the physics floor, timestep and solver settings. Align that floor with the visible plane. The demo drives characters in its own streamed SubScene. Loading a second scene releases the sample's standalone overrides.
+
 Tap **Shove**, **Front**, **Head** or **Knockdown**, or press 1 to 4. Tap **Auto on** to stop the timer and compare impacts by hand. Tap **Auto off** to restart automatic hits. The controls become available when the ragdoll is ready. See [the demo guide](../../docs/demo.md) for details.
 
 ## Limits
