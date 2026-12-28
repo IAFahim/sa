@@ -119,10 +119,7 @@ namespace SA.Tl
                 current.SetSpeed(0);
                 output = AnimationPlayableOutput.Create(graph, name, target);
                 if (controlled)
-                {
-                    output.SetAnimationStreamSource(AnimationStreamSource.PreviousInputs);
                     output.SetSortingOrder(1);
-                }
                 output.SetSourcePlayable(current);
                 graph.Play();
                 active = asset;
