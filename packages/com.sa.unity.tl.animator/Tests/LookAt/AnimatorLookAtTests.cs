@@ -67,6 +67,12 @@ namespace SA.Tl.Tests
                 Expect(0.625f);
                 director.Seek(0.375);
                 Expect(0.625f);
+                var begin = GC.GetAllocatedBytesForCurrentThread();
+                for (var i = 0; i < 256; i++)
+                    receiver.ApplyPose();
+                var allocated = GC.GetAllocatedBytesForCurrentThread() - begin;
+                Assert.That(allocated, Is.Zero, "The active aim pass must be allocation-free after warmup.");
+                Expect(0.625f);
                 director.Seek(0.75);
                 Expect(Mathf.PI / 8);
                 director.Seek(1.125);
@@ -80,6 +86,9 @@ namespace SA.Tl.Tests
                 receiver.enabled = true;
                 director.Seek(0.375);
                 Expect(0.625f);
+                AimBone(receiver, null);
+                director.Seek(0.4);
+                Expect(0);
                 var other = new GameObject("Other", typeof(Animator)).transform;
                 other.SetParent(actor.transform, false);
                 AimBone(receiver, other);

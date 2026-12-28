@@ -63,7 +63,12 @@ namespace SA.Tl.Tests
                 director.Seek(0.25);
                 Assert.That(observed.Count, Is.EqualTo(2));
                 director.Seek(0);
-                director.Seek(0.375);
+                director.Seek(0.125);
+                var begin = System.GC.GetAllocatedBytesForCurrentThread();
+                for (var tick = 9; tick <= 23; tick++)
+                    director.Seek(tick / 60d);
+                var allocated = System.GC.GetAllocatedBytesForCurrentThread() - begin;
+                Assert.That(allocated, Is.Zero, "Warmed director ticks, including the marker and its listeners.");
                 Assert.That(observed[2], Is.EqualTo((9u, 0x80000001u, -2.25f)));
                 Assert.That(observed.Count, Is.EqualTo(3));
 #if UNITY_EDITOR
@@ -72,12 +77,23 @@ namespace SA.Tl.Tests
                 Assert.That(persistent.ScalarValue, Is.EqualTo(-2.25f));
 #endif
                 Assert.That(local, Is.Zero);
+                receiver.enabled = false;
+                director.Seek(0.75);
+                receiver.enabled = true;
+                director.Seek(0.875);
+                Assert.That(observed.Count, Is.EqualTo(3));
+                Object.DestroyImmediate(actor);
+                director.Seek(0);
+                director.Seek(0.875);
+                Assert.That(observed.Count, Is.EqualTo(3));
+                Assert.That(local, Is.Zero);
                 director.Stop();
             }
             finally
             {
                 Object.DestroyImmediate(host);
-                Object.DestroyImmediate(actor);
+                if (actor != null)
+                    Object.DestroyImmediate(actor);
                 Object.DestroyImmediate(timeline);
             }
         }
