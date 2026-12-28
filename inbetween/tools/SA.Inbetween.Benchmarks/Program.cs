@@ -22,28 +22,19 @@ if (!Blocks.BitwiseEqual(oldPose.Values, newPose.Values))
     throw new InvalidOperationException("pose parity failed");
 }
 
-var local = new float[NetworkShapes.Frames * NetworkShapes.LocalPoseWidth];
-for (var i = 0; i < local.Length; i++)
-{
-    local[i] = i + 0.25f;
-}
-
-var input = Blocks.Of(local);
 var table = new DenseTensor<float>(new[] { 1, NetworkShapes.OutputFrames, NetworkShapes.OutputWidth });
 for (var i = 0; i < table.Length; i++)
 {
     table.Buffer.Span[i] = i * 0.5f;
 }
 
-if (!OriginalInput().Buffer.Span.SequenceEqual(CandidateInput().Buffer.Span) ||
-    !Blocks.BitwiseEqual(OriginalOutput(), OnnxNetwork.CopyMotions(table)))
+if (!Blocks.BitwiseEqual(OriginalOutput(), CandidateOutput()))
 {
     throw new InvalidOperationException("tensor parity failed");
 }
 
 Measure("sidecar pose reconstruction", 50000, () => OriginalPose().Values.Span[0], () => CandidatePose().Values.Span[0]);
-Measure("ORT input local-poses [1,8,267]", 2000, () => OriginalInput().Buffer.Span[0], () => CandidateInput().Buffer.Span[0]);
-Measure("ORT output motions [1,64,366]", 750, () => OriginalOutput().Span[1], () => OnnxNetwork.CopyMotions(table).Span[1]);
+Measure("ORT output motions [1,64,366]", 750, () => OriginalOutput().Span[1], () => CandidateOutput().Span[1]);
 
 Pose OriginalPose()
 {
@@ -65,24 +56,6 @@ Pose CandidatePose()
     return pose;
 }
 
-DenseTensor<float> OriginalInput()
-{
-    var tensor = new DenseTensor<float>(new[] { 1, NetworkShapes.Frames, NetworkShapes.LocalPoseWidth });
-    var span = input.Span;
-    for (var f = 0; f < NetworkShapes.Frames; f++)
-    {
-        for (var w = 0; w < NetworkShapes.LocalPoseWidth; w++)
-        {
-            tensor[0, f, w] = span[(f * NetworkShapes.LocalPoseWidth) + w];
-        }
-    }
-
-    return tensor;
-}
-
-DenseTensor<float> CandidateInput() =>
-    OnnxNetwork.InputTensor(input, 1, NetworkShapes.Frames, NetworkShapes.LocalPoseWidth);
-
 Block<float> OriginalOutput()
 {
     Tensor<float> tensor = table;
@@ -93,6 +66,12 @@ Block<float> OriginalOutput()
     }
 
     return Blocks.Of(result);
+}
+
+Block<float> CandidateOutput()
+{
+    OnnxNetwork.CopyMotions(table.Buffer.Span).TryGetValue(out var motions);
+    return motions;
 }
 
 static void Measure(string name, int count, Func<float> original, Func<float> candidate)
