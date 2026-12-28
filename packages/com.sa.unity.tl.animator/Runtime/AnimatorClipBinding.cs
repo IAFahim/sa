@@ -83,7 +83,7 @@ namespace SA.Tl
 
         protected void SamplePose(AnimationClip asset, double seconds, float weight)
         {
-            if (asset == null || !(weight > 0f) || !double.IsFinite(seconds))
+            if (!isActiveAndEnabled || asset == null || !(weight > 0f) || !double.IsFinite(seconds))
             {
                 Release();
                 return;
@@ -110,10 +110,16 @@ namespace SA.Tl
                     EditorSceneManager.sceneSaving += BeforeSave;
 #endif
                 graph = PlayableGraph.Create(name);
-                graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                var controlled = Application.IsPlaying(gameObject) && target.runtimeAnimatorController != null;
+                graph.SetTimeUpdateMode(controlled ? DirectorUpdateMode.GameTime : DirectorUpdateMode.Manual);
                 current = AnimationClipPlayable.Create(graph, asset);
                 current.SetSpeed(0);
                 output = AnimationPlayableOutput.Create(graph, name, target);
+                if (controlled)
+                {
+                    output.SetAnimationStreamSource(AnimationStreamSource.PreviousInputs);
+                    output.SetSortingOrder(1);
+                }
                 output.SetSourcePlayable(current);
                 graph.Play();
                 active = asset;
@@ -163,7 +169,10 @@ namespace SA.Tl
         void Release()
         {
             if (graph.IsValid())
+            {
+                output.SetTarget(null);
                 graph.Destroy();
+            }
             if (original.Count == 0)
                 return;
 #if UNITY_EDITOR
@@ -173,6 +182,12 @@ namespace SA.Tl
                 pose.Restore();
             original.Clear();
             active = null;
+        }
+
+        protected void LateUpdate()
+        {
+            if (original.Count != 0 && (target == null || !target.isActiveAndEnabled || active == null))
+                Release();
         }
 
         protected void OnDisable() => ResetState();
