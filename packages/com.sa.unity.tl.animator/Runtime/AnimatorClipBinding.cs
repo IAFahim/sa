@@ -11,6 +11,12 @@ using UnityEngine.Playables;
 
 namespace SA.Tl
 {
+    public interface IAnimatorPoseModifier
+    {
+        void RestorePose();
+        void ApplyPose();
+    }
+
     [Serializable]
     internal struct AnimatorClipSource
     {
@@ -30,6 +36,7 @@ namespace SA.Tl
         float sampledWeight;
         float outputWeight;
         Support support;
+        IAnimatorPoseModifier modifier;
         readonly List<Pose> original = new List<Pose>();
         bool reported;
 
@@ -169,6 +176,8 @@ namespace SA.Tl
                 if (!isActiveAndEnabled)
                     return;
                 ReleaseOtherBinding();
+                modifier = target.GetComponent<IAnimatorPoseModifier>();
+                modifier?.RestorePose();
                 Capture(target.transform);
 #if UNITY_EDITOR
                 if (!Application.IsPlaying(gameObject))
@@ -208,6 +217,7 @@ namespace SA.Tl
                 output.SetWeight(influence);
                 outputWeight = influence;
             }
+            modifier?.RestorePose();
             graph.Evaluate(0);
             if (blendFromRest)
             {
@@ -216,6 +226,7 @@ namespace SA.Tl
                     pose.Blend(weight);
                 support.Match(height, weight);
             }
+            modifier?.ApplyPose();
         }
 
         protected void UnsupportedLayer()
@@ -282,6 +293,8 @@ namespace SA.Tl
             }
             if (original.Count == 0)
                 return;
+            modifier?.RestorePose();
+            modifier = null;
 #if UNITY_EDITOR
             EditorSceneManager.sceneSaving -= BeforeSave;
 #endif
