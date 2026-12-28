@@ -14,6 +14,9 @@ namespace SA.Shape.Unity.Editor
         string[] cachedNames = System.Array.Empty<string>();
         string[] cachedMorphs = System.Array.Empty<string>();
 
+        SA.Animation.AssetId cachedTarget;
+        SA.Motion.Numerics.Float3[] cachedRest = System.Array.Empty<SA.Motion.Numerics.Float3>();
+
         public override void OnInspectorGUI()
         {
             var authoring = (ShapeAuthoring)target;
@@ -53,23 +56,32 @@ namespace SA.Shape.Unity.Editor
                 cachedMorphs = ShapeBaker.MeshMorphNames(rig);
                 string rigError;
                 string[] rigNames;
-                if (!SA.Editor.ShapeRigContext.Describe(rig, family, out rigNames, out _, out _, out rigError))
+                if (!SA.Editor.ShapeRigContext.Describe(rig, family, out rigNames, out var pose, out cachedTarget, out rigError))
                 {
                     EditorGUILayout.HelpBox(rigError, MessageType.Error);
                     cachedSource = null;
                     return;
                 }
                 cachedNames = rigNames;
+                cachedRest = System.Array.ConvertAll(pose, bone => bone.Position);
             }
             var saved = authoring.Requests != null ? authoring.Requests.ToArray() : System.Array.Empty<ShapeRequest>();
             ShapeInspectorRow[] rows;
             string warning;
             string error;
             if (!ShapeInspectorModel.Describe(authoring.Definition.Source, cachedNames, cachedMorphs,
-                default, System.Array.Empty<SA.Motion.Numerics.Float3>(), saved,
+                cachedTarget, cachedRest, saved,
                 out var asset, out rows, out warning, out error))
             {
-                EditorGUILayout.HelpBox(error, MessageType.Error);
+                if (!EditorApplication.isPlayingOrWillChangePlaymode &&
+                    ShapeProfileMigration.Review(authoring, out _, out var details))
+                {
+                    EditorGUILayout.HelpBox("This shape matches the rig before shared Humanoid calibration. Save a new copy and review it before rebaking.", MessageType.Warning);
+                    if (GUILayout.Button("Review calibrated copy..."))
+                        CreateCopy(authoring, details);
+                }
+                else
+                    EditorGUILayout.HelpBox(error, MessageType.Error);
                 return;
             }
             if (!string.IsNullOrEmpty(warning))
@@ -83,6 +95,28 @@ namespace SA.Shape.Unity.Editor
             }
             if (asset != null && asset.MorphNames.Length > 0)
                 EditorGUILayout.HelpBox("Corrective morphs (" + asset.MorphNames.Length + "): " + string.Join(", ", asset.MorphNames) + ". Corrective morphs are unavailable because SA skinning does not apply their vertex deltas.", MessageType.Warning);
+        }
+
+        static void CreateCopy(ShapeAuthoring actor, string details)
+        {
+            if (!EditorUtility.DisplayDialog("Review shared calibration", details, "Choose destination", "Cancel"))
+                return;
+            var path = EditorUtility.SaveFilePanelInProject("Save calibrated shape", actor.Definition.Source.name + " Shared",
+                "sashape", "Save a new .sashape under Assets. Existing files are protected.");
+            if (string.IsNullOrEmpty(path))
+                return;
+            if (!ShapeProfileMigration.SaveCopy(actor, path, out var copy, out var error))
+            {
+                EditorUtility.DisplayDialog("Shape copy not ready", error, "Close");
+                return;
+            }
+            EditorGUIUtility.PingObject(copy);
+            if (EditorUtility.DisplayDialog("Calibrated copy imported", path + "\n\nCreate a new Shape Definition beside the copy and assign it to " +
+                actor.name + "? Undo restores the previous assignment. The saved assets remain available.", "Assign copy", "Keep original"))
+            {
+                if (!ShapeProfileMigration.BindCopy(actor, copy, out error))
+                    EditorUtility.DisplayDialog("Keep the original binding", error, "Close");
+            }
         }
 
         static void StoreRequest(ShapeAuthoring authoring, ShapeInspectorRow row, float value)
