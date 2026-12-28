@@ -18,8 +18,41 @@ using Object = UnityEngine.Object;
 
 namespace SA.Tl.Tests
 {
+    sealed class AimSceneSnapshot
+    {
+        readonly Scene active = SceneManager.GetActiveScene();
+        readonly Scene[] scenes = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).ToArray();
+        readonly int previews = EditorSceneManager.previewSceneCount;
+        readonly bool[] dirty;
+        readonly GameObject[][] roots;
+
+        public AimSceneSnapshot()
+        {
+            dirty = scenes.Select(scene => scene.isDirty).ToArray();
+            roots = scenes.Select(scene => scene.isLoaded ? scene.GetRootGameObjects() : null).ToArray();
+        }
+
+        public void AssertUnchanged()
+        {
+            Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(active));
+            Assert.That(EditorSceneManager.previewSceneCount, Is.EqualTo(previews));
+            Assert.That(SceneManager.sceneCount, Is.EqualTo(scenes.Length));
+            for (var i = 0; i < scenes.Length; i++)
+            {
+                var scene = SceneManager.GetSceneAt(i);
+                Assert.That(scene, Is.EqualTo(scenes[i]));
+                Assert.That(scene.isLoaded, Is.EqualTo(roots[i] != null));
+                Assert.That(scene.isDirty, Is.EqualTo(dirty[i]), scene.path);
+                if (scene.isLoaded)
+                    Assert.That(scene.GetRootGameObjects(), Is.EqualTo(roots[i]), scene.path);
+            }
+        }
+    }
+
     public sealed class AnimatedAimTests
     {
+        Scene stage;
+
         static AnimationClip Turn(string folder, string name, float yaw, float stride)
         {
             var clip = new AnimationClip { name = name };
@@ -35,9 +68,11 @@ namespace SA.Tl.Tests
         public System.Collections.IEnumerator AimFollowsAnimatedBonesAndReleasesToTheController()
         {
             yield return new EnterPlayMode();
+            var original = new AimSceneSnapshot();
+            stage = SceneManager.CreateScene("Aim" + Guid.NewGuid().ToString("N"));
             var folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "Aiming" + Guid.NewGuid().ToString("N")));
             Assert.That(folder, Is.Not.Empty);
-            var root = new GameObject("Stage");
+            var root = ObjectFactory.CreateGameObject(stage, HideFlags.None, "Stage");
             try
             {
                 var idle = Turn(folder, "Idle", -30, 0);
@@ -63,11 +98,11 @@ namespace SA.Tl.Tests
 
                 Transform Character(string name, bool scrub)
                 {
-                    var actor = new GameObject(name, typeof(Animator));
+                    var actor = ObjectFactory.CreateGameObject(stage, HideFlags.None, name, typeof(Animator));
                     actor.transform.SetParent(root.transform, false);
-                    var chest = new GameObject("Chest").transform;
+                    var chest = ObjectFactory.CreateGameObject(stage, HideFlags.None, "Chest").transform;
                     chest.SetParent(actor.transform, false);
-                    var head = new GameObject("Head").transform;
+                    var head = ObjectFactory.CreateGameObject(stage, HideFlags.None, "Head").transform;
                     head.SetParent(chest, false);
                     head.localPosition = Vector3.up * 1.6f;
                     var animator = actor.GetComponent<Animator>();
@@ -149,11 +184,15 @@ namespace SA.Tl.Tests
                 Object.DestroyImmediate(root);
                 Assert.That(AssetDatabase.DeleteAsset(folder), Is.True);
             }
+            yield return SceneManager.UnloadSceneAsync(stage);
+            original.AssertUnchanged();
         }
 
         [UnityTearDown]
         public System.Collections.IEnumerator LeavePlayMode()
         {
+            if (stage.IsValid() && stage.isLoaded)
+                yield return SceneManager.UnloadSceneAsync(stage);
             if (Application.isPlaying)
                 yield return new ExitPlayMode();
         }
@@ -161,6 +200,14 @@ namespace SA.Tl.Tests
 
     public sealed class AnimatorLookAtTests
     {
+        AimSceneSnapshot original;
+
+        [SetUp]
+        public void RememberScenes() => original = new AimSceneSnapshot();
+
+        [TearDown]
+        public void CheckScenes() => original.AssertUnchanged();
+
         internal static void AimBone(AnimatorLookAt receiver, Transform bone)
         {
             using var inspector = new SerializedObject(receiver);
@@ -175,11 +222,9 @@ namespace SA.Tl.Tests
             var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
             try
             {
-                var host = new GameObject("Director");
-                SceneManager.MoveGameObjectToScene(host, scene);
-                var actor = new GameObject("Actor", typeof(Animator), typeof(AnimatorLookAt));
-                SceneManager.MoveGameObjectToScene(actor, scene);
-                var bone = new GameObject("Head").transform;
+                var host = ObjectFactory.CreateGameObject(scene, HideFlags.None, "Director");
+                var actor = ObjectFactory.CreateGameObject(scene, HideFlags.None, "Actor", typeof(Animator), typeof(AnimatorLookAt));
+                var bone = ObjectFactory.CreateGameObject(scene, HideFlags.None, "Head").transform;
                 bone.SetParent(actor.transform, false);
                 var receiver = actor.GetComponent<AnimatorLookAt>();
                 AimBone(receiver, bone);
@@ -232,7 +277,7 @@ namespace SA.Tl.Tests
                 AimBone(receiver, null);
                 director.Seek(0.4);
                 Expect(0);
-                var other = new GameObject("Other", typeof(Animator)).transform;
+                var other = ObjectFactory.CreateGameObject(scene, HideFlags.None, "Other", typeof(Animator)).transform;
                 other.SetParent(actor.transform, false);
                 AimBone(receiver, other);
                 director.Seek(0.45);
@@ -262,10 +307,8 @@ namespace SA.Tl.Tests
             {
                 var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
                 AssetDatabase.CreateAsset(timeline, path);
-                var host = new GameObject("Owner");
-                SceneManager.MoveGameObjectToScene(host, scene);
-                var actor = new GameObject("Character", typeof(Animator), typeof(AnimatorLookAt), typeof(ActorEventMarker));
-                SceneManager.MoveGameObjectToScene(actor, scene);
+                var host = ObjectFactory.CreateGameObject(scene, HideFlags.None, "Owner");
+                var actor = ObjectFactory.CreateGameObject(scene, HideFlags.None, "Character", typeof(Animator), typeof(AnimatorLookAt), typeof(ActorEventMarker));
                 var player = host.AddComponent<PlayableDirector>();
                 player.playOnAwake = false;
                 player.playableAsset = timeline;
