@@ -33,7 +33,7 @@ namespace SA.Shape.Unity.Editor
             var morphs = ShapeBaker.MeshMorphNames(rig);
             if (!Rebuild(source, names, morphs, previous, legacy, target, calibrated, out copy, out message))
                 return false;
-            message = $"Source: {AssetDatabase.GetAssetPath(source)}\nRig: {rig.name} ({names.Length} ordered bones)\nRest pose: {Hex(previous)}\nShared pose: {Hex(target)}\n\nOnly the target and definition IDs change. Check the copy before applying it.";
+            message = $"Source: {AssetDatabase.GetAssetPath(source)}\nRig: {rig.name} ({names.Length} ordered bones)\nRest pose: {SharedFamilyBake.ToHex(previous)}\nShared pose: {SharedFamilyBake.ToHex(target)}\n\nOnly the target and definition IDs change. Check the copy before applying it.";
             return true;
         }
 
@@ -73,23 +73,12 @@ namespace SA.Shape.Unity.Editor
         static bool ReplaceIdentity(string input, AssetId before, AssetId after, out string output)
         {
             output = null;
-            var id = Hex(before);
+            var id = SharedFamilyBake.ToHex(before);
             var start = input.IndexOf(id, StringComparison.Ordinal);
             if (start < 0 || input.LastIndexOf(id, StringComparison.Ordinal) != start)
                 return false;
-            output = input.Remove(start, id.Length).Insert(start, Hex(after));
+            output = input.Remove(start, id.Length).Insert(start, SharedFamilyBake.ToHex(after));
             return true;
-        }
-
-        static string Hex(AssetId id)
-        {
-            using var stream = new MemoryStream(32);
-            using var writer = new BinaryWriter(stream);
-            writer.Write(id.A);
-            writer.Write(id.B);
-            writer.Write(id.C);
-            writer.Write(id.D);
-            return BitConverter.ToString(stream.ToArray()).Replace("-", "").ToLowerInvariant();
         }
 
         static bool Fail(string explanation, out string error)
@@ -145,8 +134,9 @@ namespace SA.Shape.Unity.Editor
         {
             if (!Review(actor, out var copy, out error))
                 return false;
-            var path = AssetDatabase.GetAssetPath(source);
-            if (source == null || !path.StartsWith("Assets/", StringComparison.Ordinal) || source.text != copy)
+            var path = source == null ? string.Empty : AssetDatabase.GetAssetPath(source);
+            if (!path.StartsWith("Assets/", StringComparison.Ordinal) || !path.EndsWith(".sashape", StringComparison.Ordinal) ||
+                source.text != copy || !File.Exists(path) || File.ReadAllText(path) != copy)
                 return Fail("Review the imported copy for this rig before assigning it.", out error);
             var profile = ScriptableObject.CreateInstance<ShapeDefinitionAsset>();
             profile.Source = source;
