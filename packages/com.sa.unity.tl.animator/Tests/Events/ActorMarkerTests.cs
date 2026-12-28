@@ -20,8 +20,7 @@ namespace SA.Tl.Tests
             {
                 var player = host.AddComponent<PlayableDirector>();
                 player.playOnAwake = false;
-                player.playableAsset = timeline;
-                var director = host.AddComponent<TlDirector>();
+                player.timeUpdateMode = DirectorUpdateMode.Manual;
                 var receiver = actor.AddComponent<ActorEventMarker>();
 #if UNITY_EDITOR
                 var persistent = actor.AddComponent<MarkerListener>();
@@ -33,7 +32,6 @@ namespace SA.Tl.Tests
                 var other = host.AddComponent<ActorEventMarker>();
                 var local = 0;
                 other.OnMarker.AddListener((id, mask, value) => local++);
-                director.Bind(other);
                 void Add(double start, uint id)
                 {
                     var track = timeline.CreateTrack<TlTrack>(null, id.ToString());
@@ -50,10 +48,16 @@ namespace SA.Tl.Tests
                 Add(0.25, 9);
                 Add(0.5, 10);
                 Add(0.5, 11);
+                player.playableAsset = timeline;
+                player.time = 0.375;
+                var director = host.AddComponent<TlDirector>();
+                director.Bind(other);
                 director.Seek(0.375);
                 Assert.That(director.BindingError, Is.Null);
+                Assert.That(director.Tick, Is.GreaterThan(0));
                 Assert.That(observed, Is.Empty);
                 director.Seek(0.75);
+                Assert.That(director.Tick, Is.GreaterThan(0));
                 director.Seek(0.75);
                 Assert.That(observed, Is.EquivalentTo(new[] { (10u, 0x80000001u, -2.25f), (11u, 0x80000001u, -2.25f) }));
                 director.Seek(0.25);
