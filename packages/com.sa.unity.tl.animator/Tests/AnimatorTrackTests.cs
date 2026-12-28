@@ -250,6 +250,14 @@ namespace SA.Tl.Tests
             Assert.That(right.GetComponent<Animator>().runtimeAnimatorController, Is.Null);
         }
 
+        static void Present<T>(ITlPresentationSampler receiver, T data, float ticks) where T : unmanaged
+        {
+            System.Span<T> values = stackalloc T[1];
+            values[0] = data;
+            var sample = new PresentationSample(PresentationClock.Interpolated, ticks, 60, 0, 61, 0, 0, 1);
+            receiver.SamplePresentation(sample, System.Runtime.InteropServices.MemoryMarshal.AsBytes(values));
+        }
+
         static void Measure<T>(ITlPresentationSampler receiver, T data, float ticks, bool controlled) where T : unmanaged
         {
             System.Span<T> values = stackalloc T[1];
@@ -416,6 +424,34 @@ namespace SA.Tl.Tests
                 Assert.That(animator.speed, Is.EqualTo(0.75f));
                 Assert.That(animator.GetFloat("Mood"), Is.EqualTo(0.625f));
                 Assert.That(animator.GetCurrentAnimatorStateInfo(0).normalizedTime, Is.GreaterThan(idleTime));
+                var late = Actor("Late", -3);
+                var added = late.GetComponent<Animator>();
+                var heldPlay = late.AddComponent<AnimatorPlayClip>();
+                heldPlay.Register(key, move);
+                Present(heldPlay, new PlayClip { Clip = key, End = ClipEnd.Hold }, 15);
+                yield return null;
+                Expect(late, 1);
+                added.runtimeAnimatorController = controller;
+                yield return null;
+                yield return null;
+                Expect(late, 1);
+                heldPlay.ResetState();
+                yield return null;
+                yield return null;
+                Expect(late, -3);
+                var weighted = late.AddComponent<AnimatorScrubClip>();
+                weighted.Register(key, move);
+                var half = new ScrubClip { Clip = key, StartPhase = 1, EndPhase = 0, Weight = 0.5f };
+                Present(weighted, half, 30);
+                yield return null;
+                yield return null;
+                Expect(late, -0.5f);
+                half.Weight = 0;
+                Present(weighted, half, 30);
+                yield return null;
+                yield return null;
+                Expect(late, -3);
+                Expect(actor, 2);
                 host.Seek(1.5);
                 var held = actor.transform.GetChild(0).localPosition.x;
                 Assert.That(held, Is.GreaterThan(3.9f));
