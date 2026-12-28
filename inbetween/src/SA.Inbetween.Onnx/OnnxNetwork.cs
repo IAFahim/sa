@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Threading;
@@ -14,6 +13,31 @@ namespace SA.Inbetween.Onnx;
 
 public sealed class OnnxNetwork : INetwork, IDisposable
 {
+    private const int MotionCount = NetworkShapes.OutputFrames * NetworkShapes.OutputWidth;
+
+    private static readonly string[] InputNames =
+    {
+        "global_root_values",
+        "has_global_root_values",
+        "local_root_values",
+        "has_local_root_values",
+        "local_poses",
+        "has_local_poses",
+        "allowed_pred_num_tokens",
+    };
+
+    private static readonly string[] OutputNames = { "pred_global_motions", "pred_num_tokens" };
+
+    private static readonly long[] GlobalRootShape = { 1, NetworkShapes.Frames, NetworkShapes.GlobalRootWidth };
+
+    private static readonly long[] LocalRootShape = { 1, NetworkShapes.Frames, NetworkShapes.LocalRootWidth };
+
+    private static readonly long[] LocalPoseShape = { 1, NetworkShapes.Frames, NetworkShapes.LocalPoseWidth };
+
+    private static readonly long[] FrameMaskShape = { 1, NetworkShapes.Frames };
+
+    private static readonly long[] TokenSlotShape = { 1, NetworkShapes.TokenSlots };
+
     private readonly InferenceSession session;
 
     private bool disposed;
@@ -60,27 +84,17 @@ public sealed class OnnxNetwork : INetwork, IDisposable
             return Result.Error<OnnxNetwork, Fault>(Faults.Of(FaultCode.BackendUnavailable, 0, 0));
         }
 
-        byte[] hash;
-        using (var sha = SHA256.Create())
-        {
-            hash = sha.ComputeHash(bytes);
-        }
-
-        const string HexDigits = "0123456789abcdef";
-        var chars = new char[64];
-        for (var i = 0; i < 32; i++)
-        {
-            chars[i * 2] = HexDigits[hash[i] >> 4];
-            chars[(i * 2) + 1] = HexDigits[hash[i] & 15];
-        }
-
-        var hex = new string(chars);
-        if (hex != ModelPins.SomaFp32OnnxSha256)
+        if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != ModelPins.SomaFp32OnnxSha256)
         {
             return Result.Error<OnnxNetwork, Fault>(Faults.Of(FaultCode.BackendUnavailable, 0, 1));
         }
 
-        var options = new SessionOptions
+        return FromVerifiedBytes(bytes);
+    }
+
+    internal static Result<OnnxNetwork, Fault> FromVerifiedBytes(byte[] bytes)
+    {
+        using var options = new SessionOptions
         {
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
             IntraOpNumThreads = 1,
@@ -88,137 +102,158 @@ public sealed class OnnxNetwork : INetwork, IDisposable
             ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
         };
 
-        InferenceSession session;
         try
         {
-            session = new InferenceSession(bytes, options);
+            return Result.Ok<OnnxNetwork, Fault>(new OnnxNetwork(new InferenceSession(bytes, options)));
         }
         catch (OnnxRuntimeException)
         {
-            options.Dispose();
             return Result.Error<OnnxNetwork, Fault>(Faults.Of(FaultCode.BackendUnavailable, 0, 2));
         }
         catch (ArgumentException)
         {
-            options.Dispose();
             return Result.Error<OnnxNetwork, Fault>(Faults.Of(FaultCode.BackendUnavailable, 0, 2));
         }
-
-        options.Dispose();
-        return Result.Ok<OnnxNetwork, Fault>(new OnnxNetwork(session));
     }
 
-    public ValueTask<Result<NetworkOutputs, Fault>> RunAsync(NetworkInputs inputs, CancellationToken cancellationToken)
+    public ValueTask<Result<NetworkOutputs, Fault>> RunAsync(NetworkInputs inputs, CancellationToken cancellationToken) =>
+        new(Run(inputs, cancellationToken));
+
+    private Result<NetworkOutputs, Fault> Run(NetworkInputs inputs, CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested)
         {
-            return new ValueTask<Result<NetworkOutputs, Fault>>(Result.Error<NetworkOutputs, Fault>(Faults.Of(FaultCode.Cancelled, 0, 0)));
+            return Result.Error<NetworkOutputs, Fault>(Faults.Of(FaultCode.Cancelled, 0, 0));
         }
 
         if (disposed)
         {
-            return new ValueTask<Result<NetworkOutputs, Fault>>(Result.Error<NetworkOutputs, Fault>(Faults.Of(FaultCode.BackendUnavailable, 0, 2)));
+            return Result.Error<NetworkOutputs, Fault>(Faults.Of(FaultCode.BackendUnavailable, 0, 2));
         }
 
-        var parsed = NetworkTensors.ParseInputs(inputs);
-        if (!parsed.IsOk)
+        if (NetworkTensors.ParseInputs(inputs).TryGetFault(out var parseFault))
         {
-            parsed.TryGetFault(out var parseFault);
-            return new ValueTask<Result<NetworkOutputs, Fault>>(Result.Error<NetworkOutputs, Fault>(parseFault));
+            return Result.Error<NetworkOutputs, Fault>(parseFault);
         }
 
         try
         {
-            var globalRoot = InputTensor(inputs.GlobalRootValues, 1, NetworkShapes.Frames, NetworkShapes.GlobalRootWidth);
-            var hasGlobal = InputTensor(inputs.HasGlobalRootValues, 1, NetworkShapes.Frames);
-            var localRoot = InputTensor(inputs.LocalRootValues, 1, NetworkShapes.Frames, NetworkShapes.LocalRootWidth);
-            var hasLocalRoot = InputTensor(inputs.HasLocalRootValues, 1, NetworkShapes.Frames);
-            var localPoses = InputTensor(inputs.LocalPoses, 1, NetworkShapes.Frames, NetworkShapes.LocalPoseWidth);
-            var hasLocalPoses = InputTensor(inputs.HasLocalPoses, 1, NetworkShapes.Frames);
-            var allowed = InputTensor(inputs.AllowedPredNumTokens, 1, NetworkShapes.TokenSlots);
-
-            var ortInputs = new List<NamedOnnxValue>(7);
-            ortInputs.Add(NamedOnnxValue.CreateFromTensor("global_root_values", globalRoot));
-            ortInputs.Add(NamedOnnxValue.CreateFromTensor("has_global_root_values", hasGlobal));
-            ortInputs.Add(NamedOnnxValue.CreateFromTensor("local_root_values", localRoot));
-            ortInputs.Add(NamedOnnxValue.CreateFromTensor("has_local_root_values", hasLocalRoot));
-            ortInputs.Add(NamedOnnxValue.CreateFromTensor("local_poses", localPoses));
-            ortInputs.Add(NamedOnnxValue.CreateFromTensor("has_local_poses", hasLocalPoses));
-            ortInputs.Add(NamedOnnxValue.CreateFromTensor("allowed_pred_num_tokens", allowed));
-
-            using var results = session.Run(ortInputs);
-            Tensor<float>? motionsTensor = null;
-            var tokenValue = 0;
-            var hasMotions = false;
-            var hasToken = false;
-            foreach (var result in results)
-            {
-                if (result.Name == "pred_global_motions" && result.Value is Tensor<float> motions)
-                {
-                    motionsTensor = motions;
-                    hasMotions = true;
-                }
-                else if (result.Name == "pred_num_tokens" && result.Value is Tensor<int> tokens)
-                {
-                    tokenValue = tokens.GetValue(0);
-                    hasToken = true;
-                }
-                else if (result.Name == "pred_num_tokens" && result.Value is Tensor<long> longTokens)
-                {
-                    tokenValue = (int)longTokens.GetValue(0);
-                    hasToken = true;
-                }
-            }
-
-            if (!hasMotions || !hasToken || motionsTensor is null)
-            {
-                return new ValueTask<Result<NetworkOutputs, Fault>>(Result.Error<NetworkOutputs, Fault>(Faults.Of(FaultCode.BackendUnavailable, 0, 2)));
-            }
-
-            var outputs = new NetworkOutputs(CopyMotions(motionsTensor), tokenValue);
-            return new ValueTask<Result<NetworkOutputs, Fault>>(NetworkTensors.ParseOutputs(outputs));
+            return RunPinned(inputs, cancellationToken);
         }
         catch (OnnxRuntimeException)
         {
-            return new ValueTask<Result<NetworkOutputs, Fault>>(Result.Error<NetworkOutputs, Fault>(Faults.Of(FaultCode.BackendUnavailable, 0, 2)));
+            return Result.Error<NetworkOutputs, Fault>(cancellationToken.IsCancellationRequested
+                ? Faults.Of(FaultCode.Cancelled, 0, 0)
+                : Faults.Of(FaultCode.BackendUnavailable, 0, 2));
         }
         catch (OperationCanceledException)
         {
-            return new ValueTask<Result<NetworkOutputs, Fault>>(Result.Error<NetworkOutputs, Fault>(Faults.Of(FaultCode.Cancelled, 0, 0)));
+            return Result.Error<NetworkOutputs, Fault>(Faults.Of(FaultCode.Cancelled, 0, 0));
         }
         catch (ArgumentException)
         {
-            return new ValueTask<Result<NetworkOutputs, Fault>>(Result.Error<NetworkOutputs, Fault>(Faults.Of(FaultCode.BackendUnavailable, 0, 2)));
+            return Result.Error<NetworkOutputs, Fault>(Faults.Of(FaultCode.BackendUnavailable, 0, 2));
         }
         catch (InvalidOperationException)
         {
-            return new ValueTask<Result<NetworkOutputs, Fault>>(Result.Error<NetworkOutputs, Fault>(Faults.Of(FaultCode.BackendUnavailable, 0, 2)));
+            return Result.Error<NetworkOutputs, Fault>(Faults.Of(FaultCode.BackendUnavailable, 0, 2));
         }
     }
 
-    internal static DenseTensor<T> InputTensor<T>(Block<T> input, params int[] dimensions)
-        where T : IEquatable<T>
+    private unsafe Result<NetworkOutputs, Fault> RunPinned(NetworkInputs inputs, CancellationToken cancellationToken)
     {
-        var tensor = new DenseTensor<T>(dimensions);
-        input.Span.CopyTo(tensor.Buffer.Span);
-        return tensor;
+        fixed (float* globalRoot = inputs.GlobalRootValues.Span)
+        fixed (int* hasGlobalRoot = inputs.HasGlobalRootValues.Span)
+        fixed (float* localRoot = inputs.LocalRootValues.Span)
+        fixed (int* hasLocalRoot = inputs.HasLocalRootValues.Span)
+        fixed (float* localPoses = inputs.LocalPoses.Span)
+        fixed (int* hasLocalPoses = inputs.HasLocalPoses.Span)
+        fixed (int* allowed = inputs.AllowedPredNumTokens.Span)
+        {
+            using var globalRootValue = Pinned(globalRoot, inputs.GlobalRootValues.Length, GlobalRootShape);
+            using var hasGlobalRootValue = Pinned(hasGlobalRoot, inputs.HasGlobalRootValues.Length, FrameMaskShape);
+            using var localRootValue = Pinned(localRoot, inputs.LocalRootValues.Length, LocalRootShape);
+            using var hasLocalRootValue = Pinned(hasLocalRoot, inputs.HasLocalRootValues.Length, FrameMaskShape);
+            using var localPosesValue = Pinned(localPoses, inputs.LocalPoses.Length, LocalPoseShape);
+            using var hasLocalPosesValue = Pinned(hasLocalPoses, inputs.HasLocalPoses.Length, FrameMaskShape);
+            using var allowedValue = Pinned(allowed, inputs.AllowedPredNumTokens.Length, TokenSlotShape);
+            var values = new[]
+            {
+                globalRootValue,
+                hasGlobalRootValue,
+                localRootValue,
+                hasLocalRootValue,
+                localPosesValue,
+                hasLocalPosesValue,
+                allowedValue,
+            };
+            using var runOptions = new RunOptions();
+            using var registration = cancellationToken.Register(static state => ((RunOptions)state!).Terminate = true, runOptions);
+            using var results = session.Run(runOptions, InputNames, values, OutputNames);
+            return ReadOutputs(results[0], results[1]);
+        }
     }
 
-    internal static Block<float> CopyMotions(Tensor<float> motions)
+    private static unsafe OrtValue Pinned(float* data, int length, long[] shape) =>
+        OrtValue.CreateTensorValueWithData(OrtMemoryInfo.DefaultInstance, TensorElementType.Float, shape, (IntPtr)data, (long)length * sizeof(float));
+
+    private static unsafe OrtValue Pinned(int* data, int length, long[] shape) =>
+        OrtValue.CreateTensorValueWithData(OrtMemoryInfo.DefaultInstance, TensorElementType.Int32, shape, (IntPtr)data, (long)length * sizeof(int));
+
+    private static Result<NetworkOutputs, Fault> ReadOutputs(OrtValue motions, OrtValue tokens)
     {
-        const int Count = NetworkShapes.OutputFrames * NetworkShapes.OutputWidth;
-        if (motions is DenseTensor<float> dense && !dense.IsReversedStride)
+        if (!motions.IsTensor || motions.GetTensorTypeAndShape().ElementDataType != TensorElementType.Float)
         {
-            return Blocks.Copy<float>(dense.Buffer.Span.Slice(0, Count));
+            return Result.Error<NetworkOutputs, Fault>(Faults.Of(FaultCode.BackendUnavailable, 0, 2));
         }
 
-        var values = new float[Count];
-        for (var i = 0; i < Count; i++)
+        var copied = CopyMotions(motions.GetTensorDataAsSpan<float>());
+        if (copied.TryGetFault(out var shapeFault))
         {
-            values[i] = motions.GetValue(i);
+            return Result.Error<NetworkOutputs, Fault>(shapeFault);
         }
 
-        return Blocks.Of(values);
+        var count = ReadTokenCount(tokens);
+        if (count.TryGetFault(out var tokenFault))
+        {
+            return Result.Error<NetworkOutputs, Fault>(tokenFault);
+        }
+
+        copied.TryGetValue(out var block);
+        count.TryGetValue(out var tokenCount);
+        return NetworkTensors.ParseOutputs(new NetworkOutputs(block, tokenCount));
+    }
+
+    internal static Result<Block<float>, Fault> CopyMotions(ReadOnlySpan<float> motions) =>
+        motions.Length == MotionCount
+            ? Result.Ok<Block<float>, Fault>(Blocks.Copy(motions))
+            : Result.Error<Block<float>, Fault>(Faults.Of(FaultCode.NetworkShapeMismatch, 0, motions.Length));
+
+    private static Result<int, Fault> ReadTokenCount(OrtValue tokens)
+    {
+        if (!tokens.IsTensor)
+        {
+            return Result.Error<int, Fault>(Faults.Of(FaultCode.BackendUnavailable, 0, 2));
+        }
+
+        var type = tokens.GetTensorTypeAndShape().ElementDataType;
+        if (type == TensorElementType.Int32)
+        {
+            var values = tokens.GetTensorDataAsSpan<int>();
+            return values.Length == 0
+                ? Result.Error<int, Fault>(Faults.Of(FaultCode.NetworkShapeMismatch, 1, 0))
+                : Result.Ok<int, Fault>(values[0]);
+        }
+
+        if (type == TensorElementType.Int64)
+        {
+            var values = tokens.GetTensorDataAsSpan<long>();
+            return values.Length == 0
+                ? Result.Error<int, Fault>(Faults.Of(FaultCode.NetworkShapeMismatch, 1, 0))
+                : Result.Ok<int, Fault>((int)Math.Clamp(values[0], int.MinValue, int.MaxValue));
+        }
+
+        return Result.Error<int, Fault>(Faults.Of(FaultCode.BackendUnavailable, 0, 2));
     }
 
     public void Dispose()
