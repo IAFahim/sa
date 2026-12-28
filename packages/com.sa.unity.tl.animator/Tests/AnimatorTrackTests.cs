@@ -243,6 +243,26 @@ namespace SA.Tl.Tests
             Assert.That(right.GetComponent<Animator>().runtimeAnimatorController, Is.Null);
         }
 
+        static void Measure<T>(ITlPresentationSampler receiver, T data, float ticks) where T : unmanaged
+        {
+            System.Span<T> values = stackalloc T[1];
+            values[0] = data;
+            var payload = System.Runtime.InteropServices.MemoryMarshal.AsBytes(values);
+            var sample = new PresentationSample(PresentationClock.Interpolated, ticks, 60, 0, 61, 0, 0, 1);
+            for (var i = 0; i < 32; i++)
+                receiver.SamplePresentation(sample, payload);
+            const int count = 1024;
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var begin = System.GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < count; i++)
+                receiver.SamplePresentation(sample, payload);
+            var allocated = System.GC.GetAllocatedBytesForCurrentThread() - begin;
+            timer.Stop();
+            var elapsed = timer.ElapsedTicks;
+            Debug.Log($"SA34 {typeof(T).Name} n={count} managedBytes={allocated} ns={elapsed * 1e9 / (System.Diagnostics.Stopwatch.Frequency * (double)count):F1}");
+            Assert.That(allocated, Is.Zero);
+        }
+
         internal System.Collections.IEnumerator CheckControllerPlayback()
         {
             folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "Playback" + System.Guid.NewGuid().ToString("N")));
@@ -284,6 +304,8 @@ namespace SA.Tl.Tests
                 host.Play();
                 host.Seek(0);
                 host.Seek(0.25);
+                Measure(play.GetComponent<AnimatorPlayClip>(), new PlayClip { Clip = key, End = ClipEnd.Hold }, 15);
+                Measure(scrub.GetComponent<AnimatorScrubClip>(), new ScrubClip { Clip = key, StartPhase = 1, EndPhase = 0, Weight = 1 }, 15);
                 var start = Time.frameCount;
                 Debug.Log($"SA34 immediate {start} play={play.transform.GetChild(0).localPosition.x:R} scrub={scrub.transform.GetChild(0).localPosition.x:R}");
                 yield return null;
