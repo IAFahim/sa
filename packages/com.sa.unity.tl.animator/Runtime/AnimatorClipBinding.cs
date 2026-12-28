@@ -113,12 +113,12 @@ namespace SA.Tl
                     EditorSceneManager.sceneSaving += BeforeSave;
 #endif
                 graph = PlayableGraph.Create(name);
-                var controlled = Application.IsPlaying(gameObject) && target.runtimeAnimatorController != null;
-                graph.SetTimeUpdateMode(controlled ? DirectorUpdateMode.GameTime : DirectorUpdateMode.Manual);
+                var live = Application.IsPlaying(gameObject);
+                graph.SetTimeUpdateMode(live ? DirectorUpdateMode.GameTime : DirectorUpdateMode.Manual);
                 current = AnimationClipPlayable.Create(graph, asset);
                 current.SetSpeed(0);
                 output = AnimationPlayableOutput.Create(graph, name, target);
-                if (controlled)
+                if (live)
                     output.SetSortingOrder(1);
                 output.SetSourcePlayable(current);
                 graph.Play();
