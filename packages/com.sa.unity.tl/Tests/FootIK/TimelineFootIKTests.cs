@@ -12,8 +12,10 @@ using Tl.Unity.Editor;
 using TlUnityGenerated;
 using Unity.Entities;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Playables;
+using UnityEngine.SceneManagement;
 using UnityEngine.Timeline;
 using Hash128 = Unity.Entities.Hash128;
 using Object = UnityEngine.Object;
@@ -22,9 +24,113 @@ namespace SA.Tl.Tests
 {
     public sealed class TimelineFootIKTests
     {
+        sealed class AuthoringScene : IDisposable
+        {
+            readonly Scene active = SceneManager.GetActiveScene();
+            readonly Scene[] scenes = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).ToArray();
+            readonly bool[] dirty;
+            readonly GameObject[][] roots;
+            readonly int previews = EditorSceneManager.previewSceneCount;
+            readonly string folder;
+            readonly Scene owned;
+            readonly int group = -1;
+
+            public AuthoringScene()
+            {
+                dirty = scenes.Select(scene => scene.isDirty).ToArray();
+                roots = scenes.Select(scene => scene.isLoaded ? scene.GetRootGameObjects() : null).ToArray();
+                var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(TimelineFootIKClip).Assembly);
+                Assert.NotNull(package);
+                try
+                {
+                    folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "SAFeet" + Guid.NewGuid().ToString("N")));
+                    Assert.IsNotEmpty(folder);
+                    var path = folder + "/FootIK.unity";
+                    Assert.IsTrue(AssetDatabase.CopyAsset(package.assetPath + "/Tests/SceneGuardTemplate.unity", path));
+                    owned = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+                    Assert.That(scenes, Has.No.Member(owned));
+                    Assert.AreEqual(path, owned.path);
+                    Activate(owned);
+                    Undo.IncrementCurrentGroup();
+                    group = Undo.GetCurrentGroup();
+                }
+                catch
+                {
+                    Dispose();
+                    throw;
+                }
+            }
+
+            static void Activate(Scene scene)
+            {
+                Assert.IsTrue(scene.IsValid() && scene.isLoaded);
+                if (SceneManager.GetActiveScene() != scene)
+                    Assert.IsTrue(SceneManager.SetActiveScene(scene), scene.path);
+                Assert.AreEqual(scene, SceneManager.GetActiveScene());
+            }
+
+            public void Dispose()
+            {
+                try
+                {
+                    if (group >= 0)
+                        Undo.RevertAllDownToGroup(group);
+                }
+                finally
+                {
+                    Activate(active);
+                    if (owned.IsValid() && owned.isLoaded)
+                    {
+                        Assert.That(scenes, Has.No.Member(owned));
+                        Assert.AreEqual(folder + "/FootIK.unity", owned.path);
+                        Assert.IsTrue(EditorSceneManager.CloseScene(owned, true));
+                    }
+                    if (!string.IsNullOrEmpty(folder) && AssetDatabase.IsValidFolder(folder))
+                        Assert.IsTrue(AssetDatabase.DeleteAsset(folder));
+                    Assert.AreEqual(scenes.Length, SceneManager.sceneCount);
+                    Assert.AreEqual(previews, EditorSceneManager.previewSceneCount);
+                    Assert.AreEqual(active, SceneManager.GetActiveScene());
+                    for (var i = 0; i < scenes.Length; i++)
+                    {
+                        var scene = SceneManager.GetSceneAt(i);
+                        Assert.AreEqual(scenes[i], scene);
+                        Assert.AreEqual(dirty[i], scene.isDirty);
+                        Assert.AreEqual(roots[i] != null, scene.isLoaded);
+                        if (scene.isLoaded)
+                            CollectionAssert.AreEqual(roots[i], scene.GetRootGameObjects());
+                    }
+                }
+            }
+        }
+
+        [Test]
+        public void InterruptedAuthoringPreservesThePreviousDirtySceneAndUndoEntry()
+        {
+            using var previous = new AuthoringScene();
+            var scene = SceneManager.GetActiveScene();
+            var sentinel = new GameObject("Prior action");
+            Undo.IncrementCurrentGroup();
+            var checkpoint = Undo.GetCurrentGroup();
+            Undo.AddComponent<RigAuthoring>(sentinel);
+            Assert.IsTrue(scene.isDirty);
+            Assert.Throws<InvalidOperationException>(() =>
+            {
+                using var interrupted = new AuthoringScene();
+                var actor = new GameObject("Receiver");
+                Undo.AddComponent<LegIKAuthoring>(actor);
+                throw new InvalidOperationException("Interrupted");
+            });
+            Assert.AreEqual(scene, SceneManager.GetActiveScene());
+            Assert.IsTrue(scene.isDirty);
+            Assert.IsNotNull(sentinel.GetComponent<RigAuthoring>());
+            Undo.RevertAllDownToGroup(checkpoint);
+            Assert.IsNull(sentinel.GetComponent<RigAuthoring>());
+        }
+
         [Test]
         public void FootTrackAuthorsOnTheBoundActorAndExportsEveryField()
         {
+            using var authoring = new AuthoringScene();
             var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
             var host = new GameObject("Owner");
             var actor = new GameObject("Feet");
@@ -79,6 +185,7 @@ namespace SA.Tl.Tests
         [Test]
         public void TheInspectorOffersLegIKOnlyOnTheBoundRigThatStillNeedsIt()
         {
+            using var authoring = new AuthoringScene();
             var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
             var host = new GameObject("Director");
             var actor = new GameObject("Receiver");

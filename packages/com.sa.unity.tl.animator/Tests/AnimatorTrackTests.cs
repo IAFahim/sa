@@ -392,7 +392,7 @@ namespace SA.Tl.Tests
         [Test]
         public void SavingPreviewWritesRestAndPreservesControllerSkinAndMaterial()
         {
-            var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(AnimatorTrackTests).Assembly);
+            var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(PlayClip).Assembly);
             Assert.That(package, Is.Not.Null);
             var path = folder + "/SaveTest.unity";
             Assert.That(AssetDatabase.CopyAsset(package.assetPath + "/Tests/SceneGuardTemplate.unity", path), Is.True);
