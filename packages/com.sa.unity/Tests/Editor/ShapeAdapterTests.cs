@@ -6,7 +6,9 @@ using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Transforms;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using SA;
 using SA.Animation;
 using SA.Animation.Content;
@@ -326,11 +328,15 @@ namespace SA.Tests
         {
             var folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "ShapeCopy_" + Guid.NewGuid().ToString("N")));
             Assert.IsTrue(folder.StartsWith("Assets/", StringComparison.Ordinal));
-            var root = FamilyClipsTests.MixamoRig(out var bones, armature: true);
+            var active = SceneManager.GetActiveScene();
+            var dirty = active.isDirty;
             Avatar avatar = null;
             var original = ScriptableObject.CreateInstance<ShapeDefinitionAsset>();
+            var preview = EditorSceneManager.NewPreviewScene();
             try
             {
+                var root = FamilyClipsTests.MixamoRig(out var bones, armature: true);
+                SceneManager.MoveGameObjectToScene(root, preview);
                 var body = root.transform.Find("Body");
                 body.SetParent(bones["Hips"].parent, false);
                 body.localScale = Vector3.one;
@@ -406,11 +412,13 @@ namespace SA.Tests
             }
             finally
             {
-                UnityEngine.Object.DestroyImmediate(root);
+                EditorSceneManager.ClosePreviewScene(preview);
                 UnityEngine.Object.DestroyImmediate(avatar);
                 UnityEngine.Object.DestroyImmediate(original);
                 AssetDatabase.DeleteAsset(folder);
             }
+            Assert.AreEqual(active, SceneManager.GetActiveScene());
+            Assert.AreEqual(dirty, active.isDirty);
         }
 
         [Test]
