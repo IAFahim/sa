@@ -116,7 +116,7 @@ namespace SA.Tl
                 }
                 return;
             }
-            if (active != asset || !graph.IsValid())
+            if (active != asset || !graph.IsValid() || (watching != null && target.runtimeAnimatorController != null))
             {
                 Release();
                 ReleaseOtherBinding();
@@ -197,8 +197,10 @@ namespace SA.Tl
                 Release();
                 yield break;
             }
-            output.SetWeight(sampledWeight);
-            graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
+            var held = active;
+            var time = current.GetTime();
+            Release();
+            SamplePose(held, time, sampledWeight);
         }
 
         void Release()
