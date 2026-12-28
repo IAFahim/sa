@@ -177,10 +177,15 @@ namespace SA.Reactions.Samples.Tests.Editor
             var untitled = initial.FirstOrDefault(scene => scene.isLoaded && string.IsNullOrEmpty(scene.path));
             var hadUntitled = untitled.IsValid();
             var useRunner = hadUntitled && untitled.handle.GetRawData().ToString() == SessionState.GetString(RunnerKey, "") && untitled == original && !untitled.isDirty && initial.Length == 1;
-            var replacement = useRunner && Application.isBatchMode && SessionState.GetBool(ReplacementKey, false);
-            if (replacement)
-                Assert.AreEqual(0, untitled.rootCount, "The batch runner bootstrap must still be empty.");
-            var bootstrap = replacement ? Snapshot(untitled) : null;
+            var batchRunner = useRunner && Application.isBatchMode;
+            var bootstrap = batchRunner ? Snapshot(untitled) : null;
+            var sceneSetup = NewSceneSetup.EmptyScene;
+            if (batchRunner)
+            {
+                if (SessionState.GetBool(ReplacementKey, false))
+                    Assert.AreEqual(0, untitled.rootCount, "The batch runner bootstrap must still be empty.");
+                sceneSetup = BootstrapSetup(untitled);
+            }
             var ownsUntitled = !hadUntitled;
             var marker = default(GameObject);
             if (hadUntitled && !useRunner)
@@ -298,23 +303,20 @@ namespace SA.Reactions.Samples.Tests.Editor
                             Assert.IsTrue(EditorSceneManager.CloseScene(saved, true));
                         if (useRunner && marker != null)
                         {
-                            if (replacement)
+                            if (batchRunner)
                                 Assert.AreEqual(untitled, marker.scene);
                             UnityEngine.Object.DestroyImmediate(marker);
-                            if (replacement)
+                            if (batchRunner)
                             {
                                 CollectionAssert.AreEqual(initial, OpenScenes());
                                 Assert.AreEqual(original, SceneManager.GetActiveScene());
                                 Assert.IsTrue(untitled.isLoaded && string.IsNullOrEmpty(untitled.path));
                                 Assert.AreEqual(SessionState.GetString(RunnerKey, ""), untitled.handle.GetRawData().ToString());
-                                Assert.AreEqual(0, untitled.rootCount);
                                 CollectionAssert.AreEqual(bootstrap, Snapshot(untitled));
-                                var clean = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+                                Assert.AreEqual(sceneSetup, BootstrapSetup(untitled));
+                                var clean = EditorSceneManager.NewScene(sceneSetup, NewSceneMode.Single);
                                 Assert.IsTrue(clean.isLoaded && !clean.isDirty);
-                                Assert.IsTrue(SceneManager.SetActiveScene(clean));
-                                Assert.AreEqual(0, untitled.rootCount);
-                                Assert.IsTrue(EditorSceneManager.CloseScene(untitled, true));
-                                Assert.IsFalse(clean.isDirty);
+                                Assert.AreEqual(sceneSetup, BootstrapSetup(clean));
                             }
                         }
                     }
@@ -325,6 +327,18 @@ namespace SA.Reactions.Samples.Tests.Editor
                     }
                 }
             }
+        }
+
+        static NewSceneSetup BootstrapSetup(Scene scene)
+        {
+            var roots = scene.GetRootGameObjects();
+            if (roots.Length == 0)
+                return NewSceneSetup.EmptyScene;
+            Assert.AreEqual(2, roots.Length);
+            Assert.IsTrue(roots.All(root => root.transform.childCount == 0));
+            Assert.IsTrue(roots.Any(root => root.name == "Main Camera" && root.GetComponent<Camera>() != null));
+            Assert.IsTrue(roots.Any(root => root.name == "Directional Light" && root.GetComponent<Light>() != null));
+            return NewSceneSetup.DefaultGameObjects;
         }
 
         static (Transform node, Transform parent, int sibling, bool enabled, Vector3 position, Quaternion rotation, Vector3 scale)[] Snapshot(Scene scene) =>
