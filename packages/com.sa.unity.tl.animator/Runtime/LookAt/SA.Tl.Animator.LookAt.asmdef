@@ -1,6 +1,6 @@
 {
   "name": "SA.Tl.Animator.LookAt",
-  "references": ["SA.Tl", "SA.Tl.Animator", "SA.Motion", "Tl.Core", "Tl.Unity", "Unity.Mathematics"],
+  "references": ["SA.Tl", "SA.Tl.Animator", "SA.Motion", "Tl.Core", "Tl.Unity", "Tl.Unity.Tracks", "Unity.Mathematics"],
   "versionDefines": [
     { "name": "com.sa.motion.unity", "expression": "", "define": "SA_TL_MOTION" }
   ],
