@@ -15,7 +15,8 @@ using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using BoxCollider = Unity.Physics.BoxCollider;
 
-public class ReactionsDemo : MonoBehaviour
+[global::Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+public partial class ReactionsDemo : MonoBehaviour
 {
     public float CycleSeconds = 28f;
     public bool Scripted = true;
@@ -328,7 +329,8 @@ public class ReactionsDemo : MonoBehaviour
         createdStep = false;
         changedTime = false;
         standalone = false;
-        standaloneDemo = null;
+        if (ReferenceEquals(standaloneDemo, this))
+            standaloneDemo = null;
     }
 
     void Update()
