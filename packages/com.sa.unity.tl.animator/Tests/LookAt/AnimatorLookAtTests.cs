@@ -201,40 +201,30 @@ namespace SA.Tl.Tests
     public sealed class AnimatorLookAtTests
     {
         AimSceneSnapshot original;
-        Scene previous;
         Scene stage;
 
         [SetUp]
         public void OpenStage()
         {
             original = new AimSceneSnapshot();
-            previous = SceneManager.GetActiveScene();
-            Assert.That(previous.IsValid() && previous.isLoaded, Is.True);
-            stage = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-            Assert.That(stage.IsValid() && stage.isLoaded, Is.True);
-            Assert.That(stage, Is.Not.EqualTo(previous));
-            if (SceneManager.GetActiveScene() != stage)
-                Assert.That(SceneManager.SetActiveScene(stage), Is.True);
+            stage = EditorSceneManager.NewPreviewScene();
         }
 
         [TearDown]
         public void CloseStage()
         {
-            if (stage.IsValid() && stage.isLoaded)
-            {
-                Assert.That(stage, Is.Not.EqualTo(previous));
-                if (SceneManager.GetActiveScene() == stage)
-                    Assert.That(SceneManager.SetActiveScene(previous), Is.True);
-                Assert.That(EditorSceneManager.CloseScene(stage, true), Is.True);
-            }
+            if (stage.IsValid())
+                EditorSceneManager.ClosePreviewScene(stage);
             original.AssertUnchanged();
         }
 
         GameObject CreateActorObject(string name, params Type[] components)
         {
-            Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(stage));
-            var item = new GameObject(name, components);
+            var item = new GameObject(name);
+            SceneManager.MoveGameObjectToScene(item, stage);
             Assert.That(item.scene, Is.EqualTo(stage), name);
+            foreach (var component in components)
+                item.AddComponent(component);
             return item;
         }
 
