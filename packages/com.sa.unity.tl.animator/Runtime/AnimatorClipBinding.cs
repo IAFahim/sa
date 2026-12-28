@@ -27,6 +27,7 @@ namespace SA.Tl
         AnimationPlayableOutput output;
         AnimationClip active;
         Coroutine watching;
+        float sampledWeight;
         readonly List<Pose> original = new List<Pose>();
         bool reported;
 
@@ -43,6 +44,17 @@ namespace SA.Tl
                 position = item.localPosition;
                 rotation = item.localRotation;
                 scale = item.localScale;
+            }
+
+            public void Blend(float weight)
+            {
+                if (bone == null)
+                    return;
+                bone.GetLocalPositionAndRotation(out var sampledPosition, out var sampledRotation);
+                bone.SetLocalPositionAndRotation(
+                    Vector3.LerpUnclamped(position, sampledPosition, weight),
+                    Quaternion.SlerpUnclamped(rotation, sampledRotation, weight));
+                bone.localScale = Vector3.LerpUnclamped(scale, bone.localScale, weight);
             }
 
             public void Restore()
@@ -132,8 +144,13 @@ namespace SA.Tl
             if (asset.isLooping && time >= asset.length && asset.length > 0)
                 time = asset.length * (1d - 1e-7d);
             current.SetTime(time);
-            output.SetWeight(weight);
+            sampledWeight = weight;
+            var blendFromRest = weight < 1f && target.isHuman && target.runtimeAnimatorController == null;
+            output.SetWeight(blendFromRest ? 1f : weight);
             graph.Evaluate(0);
+            if (blendFromRest)
+                foreach (var pose in original)
+                    pose.Blend(weight);
         }
 
         protected void UnsupportedLayer()
@@ -180,6 +197,7 @@ namespace SA.Tl
                 Release();
                 yield break;
             }
+            output.SetWeight(sampledWeight);
             graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
         }
 
