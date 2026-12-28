@@ -38,7 +38,8 @@ namespace SA.Tl
             }
             var sample = ScrubClipTrack.SampleOf(value, (float)(within / Mathf.Max(1, length - 1)));
             var asset = Resolve(sample.Clip);
-            SamplePose(asset, asset != null ? asset.length * sample.NormalizedPhase : 0d, sample.Weight);
+            var duration = asset != null ? asset.length : 0f;
+            SamplePose(asset, duration * sample.NormalizedPhase, sample.Weight, duration);
         }
     }
 }

@@ -138,9 +138,12 @@ namespace SA.Tl
             return null;
         }
 
-        protected void SamplePose(AnimationClip asset, double seconds, float weight)
+        protected void SamplePose(AnimationClip asset, double seconds, float weight) =>
+            SamplePose(asset, seconds, weight, asset == null ? 0f : asset.length);
+
+        internal void SamplePose(AnimationClip asset, double seconds, float weight, float length)
         {
-            if (!isActiveAndEnabled || asset == null || !(weight > 0f) || !double.IsFinite(seconds))
+            if (asset == null || !(weight > 0f) || !double.IsFinite(seconds))
             {
                 Release();
                 return;
@@ -153,7 +156,7 @@ namespace SA.Tl
             if (target == null || !target.isActiveAndEnabled)
             {
                 Release();
-                if (!reported)
+                if (isActiveAndEnabled && !reported)
                 {
                     Debug.LogWarning($"{name}: add and enable an Animator on the Tl track target.", this);
                     reported = true;
@@ -163,6 +166,8 @@ namespace SA.Tl
             if (active != asset || !graph.IsValid() || (watching != null && target.runtimeAnimatorController != null))
             {
                 Release();
+                if (!isActiveAndEnabled)
+                    return;
                 ReleaseOtherBinding();
                 Capture(target.transform);
 #if UNITY_EDITOR
@@ -185,7 +190,6 @@ namespace SA.Tl
                 if (live && !controlled)
                     watching = StartCoroutine(ObserveController());
             }
-            var length = asset.length;
             var time = Math.Clamp(seconds, 0d, length);
             if (time >= length && length > 0 && asset.isLooping)
                 time = length * (1d - 1e-7d);
