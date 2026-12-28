@@ -89,7 +89,10 @@ namespace SA.Tl
                 return;
             }
             if (target == null)
+            {
+                Release();
                 target = GetComponent<Animator>();
+            }
             if (target == null || !target.isActiveAndEnabled)
             {
                 Release();
@@ -182,12 +185,6 @@ namespace SA.Tl
                 pose.Restore();
             original.Clear();
             active = null;
-        }
-
-        protected void LateUpdate()
-        {
-            if (original.Count != 0 && (target == null || !target.isActiveAndEnabled || active == null))
-                Release();
         }
 
         protected void OnDisable() => ResetState();
