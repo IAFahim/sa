@@ -6,6 +6,7 @@ using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Transforms;
 using UnityEngine;
+using UnityEditor;
 using SA;
 using SA.Animation;
 using SA.Animation.Content;
@@ -318,6 +319,98 @@ namespace SA.Tests
                 + "\"offsetEffects\":[{\"channel\":0,\"bone\":\"bone2\",\"delta\":[0,0,0],\"logLength\":0.22314355}],"
                 + "\"skinEffects\":[{\"channel\":0,\"bone\":\"bone2\",\"logScale\":[0,0.22314355,0]}],"
                 + "\"skinFrames\":[]" + morphs + "}";
+        }
+
+        [Test]
+        public void OnlyAVerifiedLegacyShapeCanBeCopiedAndReassigned()
+        {
+            var folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "ShapeCopy_" + Guid.NewGuid().ToString("N")));
+            Assert.IsTrue(folder.StartsWith("Assets/", StringComparison.Ordinal));
+            var root = FamilyClipsTests.MixamoRig(out var bones, armature: true);
+            Avatar avatar = null;
+            var original = ScriptableObject.CreateInstance<ShapeDefinitionAsset>();
+            try
+            {
+                var body = root.transform.Find("Body");
+                body.SetParent(bones["Hips"].parent, false);
+                body.localScale = Vector3.one;
+                avatar = FamilyClipsTests.BuildAvatar(root);
+                Assert.IsTrue(avatar.isValid && avatar.isHuman);
+                root.AddComponent<Animator>().avatar = avatar;
+                var rig = root.AddComponent<RigAuthoring>();
+                var family = root.AddComponent<SharedFamilyAuthoring>();
+                family.Rig = rig;
+                var actor = root.AddComponent<ShapeAuthoring>();
+                actor.Family = family;
+                actor.Definition = original;
+                var arm = bones["RightArm"];
+                arm.localPosition += Vector3.right * 0.05f;
+                Assert.IsTrue(ShapeRigContext.DescribeCalibrationChange(rig, family, out var names, out var calibrated,
+                    out var current, out var rest, out var previous, out var error), error);
+                Assert.AreNotEqual(previous, current);
+                var json = ValidShapeJson(false).Replace("bone2", arm.name).Replace("bone4", bones["LeftArm"].name)
+                    .Replace(SharedFamilyBake.ToHex(new AssetId(5, 6, 7, 8)), SharedFamilyBake.ToHex(previous));
+                var offsets = Array.ConvertAll(rest, pose => pose.Position);
+                var morphs = ShapeBaker.MeshMorphNames(rig);
+                Assert.AreEqual(AnimationError.None, ShapeFile.Parse(System.Text.Encoding.UTF8.GetBytes(json), names, morphs, previous, offsets, out var parsed));
+                json = json.Replace("f215f7ec40534784735bfcce78d59eec317357c8f57610b2740aa54b1d8e70f7", SharedFamilyBake.ToHex(parsed.Definition));
+                var sourcePath = folder + "/Rest.sashape";
+                TextAsset Import(string text)
+                {
+                    System.IO.File.WriteAllText(sourcePath, text);
+                    AssetDatabase.ImportAsset(sourcePath, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+                    return AssetDatabase.LoadAssetAtPath<TextAsset>(sourcePath);
+                }
+
+                original.Source = Import("{}");
+                Assert.IsFalse(ShapeProfileMigration.Review(actor, out _, out _));
+                original.Source = Import(json.Replace("0.22314355", "0.21"));
+                Assert.IsFalse(ShapeProfileMigration.Review(actor, out _, out _));
+                original.Source = Import(json);
+                Assert.IsTrue(ShapeProfileMigration.Review(actor, out var copy, out error), error);
+                var position = arm.localPosition;
+                arm.localPosition += Vector3.up;
+                Assert.IsFalse(ShapeProfileMigration.Review(actor, out _, out _));
+                arm.localPosition = position;
+                Assert.IsFalse(ShapeProfileMigration.SaveCopy(actor, sourcePath, out _, out _));
+                var pending = folder + "/Deferred.sashape";
+                AssetDatabase.StartAssetEditing();
+                try
+                {
+                    Assert.IsFalse(ShapeProfileMigration.SaveCopy(actor, pending, out _, out error));
+                    StringAssert.Contains("Import failed", error);
+                }
+                finally
+                {
+                    AssetDatabase.StopAssetEditing();
+                }
+                Assert.IsFalse(System.IO.File.Exists(pending));
+                Assert.AreSame(original, actor.Definition);
+                var path = folder + "/Calibrated.sashape";
+                Assert.IsTrue(ShapeProfileMigration.SaveCopy(actor, path, out var imported, out error), error);
+                Assert.AreEqual(copy, imported.text);
+                Assert.IsFalse(ShapeProfileMigration.SaveCopy(actor, path, out _, out _));
+                Assert.AreSame(original, actor.Definition);
+                var next = Array.ConvertAll(calibrated, pose => pose.Position);
+                Assert.AreEqual(AnimationError.None, ShapeFile.Load(imported.bytes, names, morphs, current, next, out var verified));
+                Assert.AreNotEqual(parsed.Definition, verified.Definition);
+                Assert.AreEqual(json.Replace(SharedFamilyBake.ToHex(previous), SharedFamilyBake.ToHex(current))
+                    .Replace(SharedFamilyBake.ToHex(parsed.Definition), SharedFamilyBake.ToHex(verified.Definition)), copy);
+                Assert.IsFalse(ShapeProfileMigration.BindCopy(actor, original.Source, out _));
+                Assert.IsTrue(ShapeProfileMigration.BindCopy(actor, imported, out error), error);
+                Assert.AreSame(imported, actor.Definition.Source);
+                Assert.IsFalse(ShapeProfileMigration.Review(actor, out _, out error));
+                StringAssert.Contains("already", error);
+                Assert.AreEqual(json, System.IO.File.ReadAllText(sourcePath));
+                Assert.AreEqual(sourcePath, AssetDatabase.GetAssetPath(original.Source));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                UnityEngine.Object.DestroyImmediate(avatar);
+                UnityEngine.Object.DestroyImmediate(original);
+                AssetDatabase.DeleteAsset(folder);
+            }
         }
 
         [Test]

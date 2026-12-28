@@ -119,7 +119,7 @@ namespace SA.Tests
             return root;
         }
 
-        static Avatar BuildAvatar(GameObject root) => BuildAvatar(root, 0.5f);
+        internal static Avatar BuildAvatar(GameObject root) => BuildAvatar(root, 0.5f);
 
         static Avatar BuildAvatar(GameObject root, float twist)
         {
