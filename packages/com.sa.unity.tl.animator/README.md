@@ -8,6 +8,22 @@ In **Window > Package Manager > + > Install package from disk**, select each of 
 
 These three packages and their Unity dependencies support a scene Animator without Entities. For a mixed project add [the baked rig dependencies](../com.sa.unity.tl/README.md#install). The native Animation Track package is independent.
 
+## Route gameplay tracks
+
+Add a **Tl Director** beside the Playable Director. For each track, drag the receiving GameObject onto its Timeline binding. For an unbound track on the director itself, add the receiver to **Tl Director > Bindings**. Use separate tracks for simultaneous clips and keep clips on each track non-overlapping. The receivers use the director's logical ticks. Select the director and use **Tl > Export** to export its actor routes and clip fields. The scene stores bone and listener references.
+
+### SA/Event Marker
+
+Add **Tl > SA > Event Marker** on the receiving GameObject. In **On Marker**, choose a dynamic listener with a signature such as `public void Handle(uint eventId, uint tagMask, float scalarValue)`. In Play Mode each clip sends its values once when the playhead first reaches its start going forward. A forward seek from an existing position includes crossed starts. An initial seek past zero and a backward seek reconstruct the destination silently. Moving forward across a start again sends the event again. Edit Mode preview is silent.
+
+### SA/Look At Weight
+
+Install `packages/com.sa.motion.unity/package.json` for the SA aim solver. Add **Tl > SA > Look At Weight** to the Animator GameObject and drag its head or another child into **Bone**. Set **Forward** to the bone's local aim axis. In the clip Inspector, set **Target Local Offset** in actor space, **Weight** and **Max Radians**. For example, use (2, 1.6, 2) to turn toward a point to the right and ahead of the actor.
+
+Concurrent tracks on one character combine targets by weight and use the highest influence and smallest turn limit. A zero weight, gap or stop releases the bone. The receiver aims after Play Clip or Scrub Clip and leaves nested Animators alone. Each receiver takes input from one director at a time.
+
+Run **SA.Tl.Animator.Events.Tests** in Play Mode. With the motion package installed, run **SA.Tl.Animator.LookAt.Tests** in Edit Mode to check aiming and actor-specific Tl JSON export.
+
 ## Bind Play Clip and Scrub Clip
 
 1. Give a scene Playable Director a Timeline. Add **SA/Play Clip** or **SA/Scrub Clip** from the Tl track menu. Drag the GameObject with the Animator onto the track binding. An initially unbound track can use the Animator on the director itself. Use a separate track per character and one director per Animator.

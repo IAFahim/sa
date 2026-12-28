@@ -1,0 +1,161 @@
+using System;
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+using Tl.Generated;
+using Tl.Unity;
+using Tl.Unity.Editor;
+using Unity.Mathematics;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Playables;
+using UnityEngine.SceneManagement;
+using UnityEngine.Timeline;
+using Object = UnityEngine.Object;
+
+namespace SA.Tl.Tests
+{
+    public sealed class AnimatorLookAtTests
+    {
+        static void AimBone(AnimatorLookAt receiver, Transform bone)
+        {
+            using var inspector = new SerializedObject(receiver);
+            inspector.FindProperty("bone").objectReferenceValue = bone;
+            inspector.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        [Test]
+        public void CombinedTargetsReleaseInGapsAndRebuildOnBackwardSeek()
+        {
+            var scene = EditorSceneManager.NewPreviewScene();
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            try
+            {
+                var host = new GameObject("Director");
+                SceneManager.MoveGameObjectToScene(host, scene);
+                var actor = new GameObject("Actor", typeof(Animator), typeof(AnimatorLookAt));
+                SceneManager.MoveGameObjectToScene(actor, scene);
+                var bone = new GameObject("Head").transform;
+                bone.SetParent(actor.transform, false);
+                var receiver = actor.GetComponent<AnimatorLookAt>();
+                AimBone(receiver, bone);
+                var player = host.AddComponent<PlayableDirector>();
+                player.playOnAwake = false;
+                player.playableAsset = timeline;
+                var director = host.AddComponent<TlDirector>();
+                void Add(double start, double duration, float3 target, float weight)
+                {
+                    var track = timeline.CreateTrack<TlTrack>(null, "Aim");
+                    track.Template = new SA_Tl_TimelineLookAtClip_TlData();
+                    var item = track.CreateClip<TlClip>();
+                    item.start = start;
+                    item.duration = duration;
+                    ((TlClip)item.asset).Data = new SA_Tl_TimelineLookAtClip_TlData
+                    {
+                        TargetLocalOffset = target, Weight = weight, MaxRadians = 1.25f
+                    };
+                    player.SetGenericBinding(track, actor);
+                }
+                Add(0, 1, new float3(1, 0, 0), 0.5f);
+                Add(0.5, 0.5, new float3(0, 0, 1), 0.5f);
+                Add(1.25, 0.5, new float3(1, 0, 0), 0);
+                director.Seek(0.125);
+                Assert.That(director.BindingError, Is.Null);
+                void Expect(float radians) =>
+                    Assert.That(Quaternion.Angle(Quaternion.identity, bone.localRotation), Is.EqualTo(radians * Mathf.Rad2Deg).Within(0.01f));
+                Expect(0.625f);
+                director.Seek(0.375);
+                Expect(0.625f);
+                director.Seek(0.75);
+                Expect(Mathf.PI / 8);
+                director.Seek(1.125);
+                Expect(0);
+                director.Seek(1.5);
+                Expect(0);
+                director.Seek(0.25);
+                Expect(0.625f);
+                receiver.enabled = false;
+                Expect(0);
+                receiver.enabled = true;
+                director.Seek(0.375);
+                Expect(0.625f);
+                var other = new GameObject("Other", typeof(Animator)).transform;
+                other.SetParent(actor.transform, false);
+                AimBone(receiver, other);
+                director.Seek(0.45);
+                Expect(0);
+                Assert.That(other.localRotation, Is.EqualTo(Quaternion.identity));
+                AimBone(receiver, bone);
+                director.Seek(0.75);
+                Expect(Mathf.PI / 8);
+                director.Stop();
+                Expect(0);
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(scene);
+                Object.DestroyImmediate(timeline);
+            }
+        }
+
+        [Test]
+        public void BoundActorExportsSavedLookAndMarkerFields()
+        {
+            var scene = EditorSceneManager.NewPreviewScene();
+            var name = "Aim" + Guid.NewGuid().ToString("N");
+            var path = "Assets/" + name + ".playable";
+            var directory = Path.Combine(Path.GetTempPath(), name);
+            try
+            {
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, path);
+                var host = new GameObject("Owner");
+                SceneManager.MoveGameObjectToScene(host, scene);
+                var actor = new GameObject("Character", typeof(Animator), typeof(AnimatorLookAt), typeof(ActorEventMarker));
+                SceneManager.MoveGameObjectToScene(actor, scene);
+                var player = host.AddComponent<PlayableDirector>();
+                player.playOnAwake = false;
+                player.playableAsset = timeline;
+                void Add(string label, TlClipData payload)
+                {
+                    var track = timeline.CreateTrack<TlTrack>(null, label);
+                    track.Template = payload.CreateDefault();
+                    var item = track.CreateClip<TlClip>();
+                    item.duration = 1;
+                    ((TlClip)item.asset).Data = payload;
+                    EditorUtility.SetDirty(item.asset);
+                    EditorUtility.SetDirty(track);
+                    player.SetGenericBinding(track, actor);
+                }
+                Add("Aim", new SA_Tl_TimelineLookAtClip_TlData
+                {
+                    TargetLocalOffset = new float3(4.125f, 0, 1), MaxRadians = 1.125f, Weight = 0.625f,
+                    BlendCurve = AnimationCurve.Linear(0, 0, 1, 1), UseBlendCurve = true
+                });
+                Add("Cue", new SA_Tl_TimelineActionMarkerClip_TlData { EventId = 7321, TagMask = 947, ScalarValue = -3.75f });
+                EditorUtility.SetDirty(timeline);
+                AssetDatabase.SaveAssetIfDirty(timeline);
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+                player.playableAsset = AssetDatabase.LoadAssetAtPath<TimelineAsset>(path);
+                var tracks = ((TimelineAsset)player.playableAsset).GetOutputTracks().Cast<TlTrack>().ToArray();
+                Assert.That(tracks.Length, Is.EqualTo(2));
+                foreach (var track in tracks)
+                    Assert.That(TlTrack.TargetOf(player, track), Is.SameAs(actor));
+                var files = TlExport.ExportJson(new[] { player }, directory);
+                var target = files.Single(file => file.Contains("__tl_actor"));
+                var json = File.ReadAllText(Path.Combine(directory, target + ".json"));
+                foreach (var field in new[] { nameof(TimelineLookAtClip), "TargetLocalOffset", "4.125", "1.125", "0.625",
+                    "BlendCurve", "UseBlendCurve", nameof(TimelineActionMarkerClip), "EventId", "7321", "TagMask", "947", "ScalarValue", "-3.75" })
+                    StringAssert.Contains(field, json);
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(scene);
+                AssetDatabase.DeleteAsset(path);
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, true);
+            }
+        }
+    }
+}
