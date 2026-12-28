@@ -83,13 +83,29 @@ namespace SA.Reactions.Samples.Tests.Editor
         public void Setup()
         {
             var active = SceneManager.GetActiveScene();
-            SessionState.EraseString(RunnerKey);
-            if (SceneManager.sceneCount == 1 && active.isLoaded && !active.isDirty && string.IsNullOrEmpty(active.path))
+            Cleanup();
+            if (SceneManager.sceneCount == 1 && active.isLoaded && !active.isDirty && string.IsNullOrEmpty(active.path) &&
+                (!Application.isBatchMode || active.rootCount == 0))
+            {
                 SessionState.SetString(RunnerKey, active.handle.GetRawData().ToString());
+                if (Application.isBatchMode)
+                    EditorSceneManager.newSceneCreated += TrackBootstrap;
+            }
+        }
+
+        static void TrackBootstrap(Scene scene, NewSceneSetup setup, NewSceneMode mode)
+        {
+            if (mode != NewSceneMode.Single)
+                return;
+            SessionState.EraseString(RunnerKey);
+            if (setup == NewSceneSetup.EmptyScene && scene.isLoaded && !scene.isDirty && scene.rootCount == 0 &&
+                string.IsNullOrEmpty(scene.path) && SceneManager.sceneCount == 1 && scene == SceneManager.GetActiveScene())
+                SessionState.SetString(RunnerKey, scene.handle.GetRawData().ToString());
         }
 
         public void Cleanup()
         {
+            EditorSceneManager.newSceneCreated -= TrackBootstrap;
             SessionState.EraseString(RunnerKey);
         }
 
@@ -156,6 +172,8 @@ namespace SA.Reactions.Samples.Tests.Editor
             var untitled = initial.FirstOrDefault(scene => scene.isLoaded && string.IsNullOrEmpty(scene.path));
             var hadUntitled = untitled.IsValid();
             var useRunner = hadUntitled && untitled.handle.GetRawData().ToString() == SessionState.GetString(RunnerKey, "") && untitled == original && !untitled.isDirty && initial.Length == 1;
+            if (useRunner && Application.isBatchMode)
+                Assert.AreEqual(0, untitled.rootCount, "The batch runner bootstrap must still be empty.");
             var ownsUntitled = !hadUntitled;
             var marker = default(GameObject);
             if (hadUntitled && !useRunner)
