@@ -527,8 +527,12 @@ namespace SA.Tests
         {
             if (!EntitiesGraphicsSystem.EntitiesGraphicsEnabled)
             {
-                for (var i = 0; i < 4; i++)
-                    LogAssert.Expect(LogType.Log, "No SRP present, no compute shader support, or running with -nographics. Mesh Deformation Systems disabled.");
+                const string disabled = "No SRP present, no compute shader support, or running with -nographics. Mesh Deformation Systems disabled.";
+                for (var i = 0; i < 3; i++)
+                    LogAssert.Expect(LogType.Log, disabled);
+                if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                    LogAssert.Expect(LogType.Warning, "Warning: No Graphics Device found. Deformation systems will not run.");
+                LogAssert.Expect(LogType.Log, disabled);
                 LogAssert.Expect(LogType.Log, "No SRP present, no compute shader support, or running with -nographics. Entities Graphics package disabled");
             }
             var mesh = AssetDatabase.LoadAssetAtPath<Mesh>(MeshPath);
