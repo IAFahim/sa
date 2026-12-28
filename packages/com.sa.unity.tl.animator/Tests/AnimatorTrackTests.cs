@@ -56,6 +56,13 @@ namespace SA.Tl.Tests
             new AnimatorTrackTests().CheckClocks();
         }
 
+        [UnityTest]
+        public System.Collections.IEnumerator PlayAndScrubOutlastTheIdleController()
+        {
+            yield return new EnterPlayMode();
+            yield return new AnimatorTrackTests().CheckControllerPlayback();
+        }
+
         [UnityTearDown]
         public System.Collections.IEnumerator LeaveClockTest()
         {
@@ -234,6 +241,78 @@ namespace SA.Tl.Tests
             host.enabled = false;
             Expect(right, -5);
             Assert.That(right.GetComponent<Animator>().runtimeAnimatorController, Is.Null);
+        }
+
+        internal System.Collections.IEnumerator CheckControllerPlayback()
+        {
+            folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "Playback" + System.Guid.NewGuid().ToString("N")));
+            Assert.That(folder, Is.Not.Empty);
+            try
+            {
+                actors = new GameObject("Playback");
+                var idle = new AnimationClip { name = "Idle" };
+                idle.SetCurve("Joint", typeof(Transform), "localPosition.x", AnimationCurve.Constant(0, 5, -3));
+                AssetDatabase.CreateAsset(idle, folder + "/Idle.anim");
+                var controller = AnimatorController.CreateAnimatorControllerAtPathWithClip(folder + "/Actor.controller", idle);
+                var move = Motion(4);
+                AssetDatabase.CreateAsset(move, folder + "/Move.anim");
+                var key = AnimationClipRefs.Of(move);
+                var play = Actor("Play", -1);
+                var scrub = Actor("Scrub", -2);
+                foreach (var actor in new[] { play, scrub })
+                {
+                    var animator = actor.GetComponent<Animator>();
+                    animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                    animator.runtimeAnimatorController = controller;
+                    animator.Rebind();
+                }
+                yield return null;
+                yield return null;
+                Expect(play, -3);
+                Expect(scrub, -3);
+                var player = actors.AddComponent<PlayableDirector>();
+                player.playOnAwake = false;
+                player.timeUpdateMode = DirectorUpdateMode.Manual;
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/Owned.playable");
+                player.playableAsset = timeline;
+                AddTrack(player, timeline, play, key, false);
+                AddTrack(player, timeline, scrub, key, true);
+                play.AddComponent<AnimatorPlayClip>().Register(key, move);
+                scrub.AddComponent<AnimatorScrubClip>().Register(key, move);
+                var host = actors.AddComponent<TlDirector>();
+                host.Play();
+                host.Seek(0);
+                host.Seek(0.25);
+                var start = Time.frameCount;
+                Debug.Log($"SA34 immediate {start} play={play.transform.GetChild(0).localPosition.x:R} scrub={scrub.transform.GetChild(0).localPosition.x:R}");
+                yield return null;
+                yield return null;
+                Assert.That(Time.frameCount, Is.GreaterThan(start));
+                Debug.Log($"SA34 advanced {Time.frameCount} play={play.transform.GetChild(0).localPosition.x:R} scrub={scrub.transform.GetChild(0).localPosition.x:R}");
+                Expect(play, 1);
+                Expect(scrub, 3);
+                host.Pause();
+                host.Seek(0.5);
+                yield return null;
+                yield return null;
+                Expect(play, 2);
+                Expect(scrub, 2);
+                host.Stop();
+                yield return null;
+                yield return null;
+                foreach (var actor in new[] { play, scrub })
+                {
+                    Assert.That(actor.GetComponent<Animator>().runtimeAnimatorController, Is.EqualTo(controller));
+                    Expect(actor, -3);
+                }
+            }
+            finally
+            {
+                if (actors != null)
+                    Object.DestroyImmediate(actors);
+                Assert.That(AssetDatabase.DeleteAsset(folder), Is.True);
+            }
         }
 
         internal void CheckClocks()
