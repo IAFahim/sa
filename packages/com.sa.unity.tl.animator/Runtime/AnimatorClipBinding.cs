@@ -28,6 +28,7 @@ namespace SA.Tl
         AnimationClip active;
         Coroutine watching;
         float sampledWeight;
+        Support support;
         readonly List<Pose> original = new List<Pose>();
         bool reported;
 
@@ -63,6 +64,48 @@ namespace SA.Tl
                     return;
                 bone.SetLocalPositionAndRotation(position, rotation);
                 bone.localScale = scale;
+            }
+        }
+
+        readonly struct Support
+        {
+            readonly Transform root;
+            readonly Transform hips;
+            readonly Transform left;
+            readonly Transform right;
+            readonly Transform leftToes;
+            readonly Transform rightToes;
+            readonly float rest;
+
+            public Support(Animator actor)
+            {
+                root = actor.transform;
+                hips = actor.GetBoneTransform(HumanBodyBones.Hips);
+                left = actor.GetBoneTransform(HumanBodyBones.LeftFoot);
+                right = actor.GetBoneTransform(HumanBodyBones.RightFoot);
+                leftToes = actor.GetBoneTransform(HumanBodyBones.LeftToes);
+                rightToes = actor.GetBoneTransform(HumanBodyBones.RightToes);
+                rest = 0f;
+                rest = Height();
+            }
+
+            public bool Valid => hips != null && left != null && right != null;
+
+            public float Height()
+            {
+                if (!Valid)
+                    return 0f;
+                var normal = root.up;
+                var low = Mathf.Min(Vector3.Dot(left.position, normal), Vector3.Dot(right.position, normal));
+                if (leftToes != null && rightToes != null)
+                    low = Mathf.Min(low, Mathf.Min(Vector3.Dot(leftToes.position, normal), Vector3.Dot(rightToes.position, normal)));
+                return low - Vector3.Dot(root.position, normal);
+            }
+
+            public void Match(float sample, float weight)
+            {
+                if (Valid)
+                    hips.position += root.up * (Mathf.LerpUnclamped(rest, sample, weight) - Height());
             }
         }
 
@@ -146,11 +189,21 @@ namespace SA.Tl
             current.SetTime(time);
             sampledWeight = weight;
             var blendFromRest = weight < 1f && target.isHuman && target.runtimeAnimatorController == null;
+            if (blendFromRest && !support.Valid)
+            {
+                foreach (var pose in original)
+                    pose.Restore();
+                support = new Support(target);
+            }
             output.SetWeight(blendFromRest ? 1f : weight);
             graph.Evaluate(0);
             if (blendFromRest)
+            {
+                var height = support.Height();
                 foreach (var pose in original)
                     pose.Blend(weight);
+                support.Match(height, weight);
+            }
         }
 
         protected void UnsupportedLayer()
@@ -223,6 +276,7 @@ namespace SA.Tl
             foreach (var pose in original)
                 pose.Restore();
             original.Clear();
+            support = default;
             active = null;
         }
 
