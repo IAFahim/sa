@@ -8,9 +8,11 @@ using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Physics;
+using Unity.Scenes;
 using Unity.Transforms;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 using BoxCollider = Unity.Physics.BoxCollider;
 
 public class ReactionsDemo : MonoBehaviour
@@ -30,15 +32,20 @@ public class ReactionsDemo : MonoBehaviour
     public bool UseMasks = true;
     [Tooltip("Stop Play mode by itself after this many seconds of game time. 0 means never.")]
     public float StopAfterSeconds;
-    [Tooltip("The visible floor. The physics ground is built from its position, tilt and size, so characters stand on what you see. Found by the name Floor when empty.")]
+    [Tooltip("Floor in this scene. Standalone builds support from its position, tilt and size. In an additive scene, supply a matching host physics surface.")]
     public Transform Floor;
 
     World owner;
+    SubScene sampleScene;
+    bool identified;
+    bool standalone;
+    static ReactionsDemo standaloneDemo;
     ulong placementWorld;
     Entity floor;
     Entity stepEntity;
     bool createdStep;
     PhysicsStep previousStep;
+    PhysicsStep installedStep;
     int previousRate;
     int previousSync;
     float previousTime;
@@ -63,15 +70,93 @@ public class ReactionsDemo : MonoBehaviour
 
     public string[] DisabledSystems = { "ShowcaseSystem", "HeadLookSystem" };
 
-    void OnEnable() => BindWorld();
+    void OnEnable()
+    {
+        SceneManager.sceneLoaded += SceneLoaded;
+        BindWorld();
+    }
+
+    void IdentifyScene()
+    {
+        sampleScene = null;
+        identified = true;
+        foreach (var root in gameObject.scene.GetRootGameObjects())
+            foreach (var sub in root.GetComponentsInChildren<SubScene>())
+            {
+                if (sampleScene != null)
+                {
+                    sampleScene = null;
+                    return;
+                }
+                sampleScene = sub;
+            }
+    }
+
+    void SceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        if (standalone && !ExclusiveScene())
+            Release();
+    }
+
+    bool ExclusiveScene() => SceneManager.sceneCount == 1 && SceneManager.GetActiveScene() == gameObject.scene;
+
+    bool SampleAvailable() => sampleScene != null && sampleScene.isActiveAndEnabled && sampleScene.AutoLoadScene
+        && sampleScene.gameObject.scene == gameObject.scene && !sampleScene.SceneGUID.Equals(default(Unity.Entities.Hash128));
+
+    bool Owns(Entity rig)
+    {
+        if (sampleScene == null || !manager.HasComponent<SceneTag>(rig))
+            return false;
+        var scene = SceneSystem.GetSceneEntity(owner.Unmanaged, sampleScene.SceneGUID);
+        if (scene == Entity.Null || !manager.HasBuffer<ResolvedSectionEntity>(scene))
+            return false;
+        var section = manager.GetSharedComponent<SceneTag>(rig).SceneEntity;
+        if (section == scene)
+            return true;
+        var sections = manager.GetBuffer<ResolvedSectionEntity>(scene, true);
+        for (var i = 0; i < sections.Length; i++)
+            if (section == sections[i].SectionEntity)
+                return true;
+        return false;
+    }
+
+    bool HasForeignBodies()
+    {
+        using var query = manager.CreateEntityQuery(new EntityQueryDesc
+        {
+            Any = new[] { ComponentType.ReadOnly<PhysicsCollider>(), ComponentType.ReadOnly<PhysicsVelocity>() }
+        });
+        if (query.IsEmptyIgnoreFilter)
+            return false;
+        using var bodies = query.ToEntityArray(Allocator.Temp);
+        foreach (var body in bodies)
+        {
+            if (!manager.HasComponent<RagdollOwner>(body))
+                return true;
+            var root = manager.GetComponentData<RagdollOwner>(body).Rig;
+            if (!manager.Exists(root) || !Owns(root))
+                return true;
+        }
+        return false;
+    }
 
     bool BindWorld()
     {
         var active = World.DefaultGameObjectInjectionWorld;
-        if (owner != null && owner == active && owner.IsCreated)
-            return true;
+        if (!gameObject.scene.isLoaded)
+            return false;
+        if (!identified)
+            IdentifyScene();
+        var isolated = ExclusiveScene();
+        if (owner != null && owner == active && owner.IsCreated && (!standalone || isolated))
+        {
+            if ((standalone && sampleScene == null) || SampleAvailable())
+                return true;
+            Release();
+            return false;
+        }
         Release();
-        if (active == null || !active.IsCreated)
+        if (active == null || !active.IsCreated || (!isolated && !SampleAvailable()))
             return false;
         var group = active.GetExistingSystemManaged<FixedStepSimulationSystemGroup>();
         if (group == null)
@@ -82,43 +167,67 @@ public class ReactionsDemo : MonoBehaviour
             placementWorld = active.Unmanaged.SequenceNumber;
         }
         owner = active;
+        manager = owner.EntityManager;
+        var canRunAlone = isolated && standaloneDemo == null && !HasForeignBodies();
+        if (!canRunAlone && !SampleAvailable())
+        {
+            owner = null;
+            manager = default;
+            return false;
+        }
+        var visual = Floor != null && Floor.gameObject.scene == gameObject.scene ? Floor : null;
+        if (visual == null)
+            foreach (var root in gameObject.scene.GetRootGameObjects())
+                if (root.name == "Floor")
+                {
+                    visual = root.transform;
+                    break;
+                }
+        var size = visual != null ? new float3(10f * math.abs(visual.lossyScale.x), 1f, 10f * math.abs(visual.lossyScale.z)) : new float3(60f, 1f, 60f);
+        groundPoint = visual != null ? (float3)visual.position : float3.zero;
+        groundUp = visual != null ? math.normalizesafe((float3)(visual.rotation * Vector3.up), new float3(0f, 1f, 0f)) : new float3(0f, 1f, 0f);
+        if (canRunAlone)
+            Claim(group, visual, size);
+        ragdolls = manager.CreateEntityQuery(typeof(Ragdoll));
+        inertials = manager.CreateEntityQuery(ComponentType.ReadWrite<TransitionIntent>(), ComponentType.ReadOnly<Rig>(), ComponentType.Exclude<Ragdoll>());
+        if (standalone && WriteTelemetry && (Application.isEditor || RecordInPlayer))
+            telemetry = new StringBuilder("time,mode,strength,pelvis_y,head_y,head_x,head_z,event,decision,feet,margin,distL,distR,jump,blend\n");
+        return true;
+    }
+
+    void Claim(FixedStepSimulationSystemGroup group, Transform visual, float3 size)
+    {
+        standalone = true;
+        standaloneDemo = this;
         previousRate = Application.targetFrameRate;
         previousSync = QualitySettings.vSyncCount;
         Application.targetFrameRate = 60;
         QualitySettings.vSyncCount = 0;
-        manager = owner.EntityManager;
         DisableSystems(owner);
         previousTime = group.Timestep;
         changedTime = HighRatePhysics;
         if (changedTime)
             group.Timestep = 1f / 480f;
-        var step = PhysicsStep.Default;
-        step.SubstepCount = HighRatePhysics ? 1 : 4;
-        step.SolverIterationCount = HighRatePhysics ? 8 : 16;
         using var settings = manager.CreateEntityQuery(ComponentType.ReadWrite<PhysicsStep>());
         createdStep = settings.IsEmpty;
-        if (createdStep)
-            stepEntity = manager.CreateSingleton(step);
-        else
+        if (!createdStep)
         {
             stepEntity = settings.GetSingletonEntity();
             previousStep = manager.GetComponentData<PhysicsStep>(stepEntity);
-            manager.SetComponentData(stepEntity, step);
         }
-        var visual = Floor != null ? Floor : GameObject.Find("Floor")?.transform;
-        var size = visual != null ? new float3(10f * math.abs(visual.lossyScale.x), 1f, 10f * math.abs(visual.lossyScale.z)) : new float3(60f, 1f, 60f);
-        groundPoint = visual != null ? (float3)visual.position : float3.zero;
-        groundUp = visual != null ? math.normalizesafe((float3)(visual.rotation * Vector3.up), new float3(0f, 1f, 0f)) : new float3(0f, 1f, 0f);
+        var step = createdStep ? PhysicsStep.Default : previousStep;
+        step.SubstepCount = HighRatePhysics ? 1 : 4;
+        step.SolverIterationCount = HighRatePhysics ? 8 : 16;
+        installedStep = step;
+        if (createdStep)
+            stepEntity = manager.CreateSingleton(step);
+        else
+            manager.SetComponentData(stepEntity, step);
         var ground = BoxCollider.Create(new BoxGeometry { Center = new float3(0f, -0.5f, 0f), Orientation = quaternion.identity, Size = size, BevelRadius = 0f }, CollisionFilter.Default, new Unity.Physics.Material { Friction = 0.9f, Restitution = 0f, CollisionResponse = CollisionResponsePolicy.Collide });
         floor = manager.CreateEntity(typeof(LocalTransform), typeof(PhysicsCollider), typeof(PhysicsWorldIndex));
         manager.SetComponentData(floor, LocalTransform.FromPositionRotation(groundPoint, visual != null ? (quaternion)visual.rotation : quaternion.identity));
         manager.SetComponentData(floor, new PhysicsCollider { Value = ground });
         manager.AddComponentData(floor, new RagdollRefitTag { Owned = ground });
-        ragdolls = manager.CreateEntityQuery(typeof(Ragdoll));
-        inertials = manager.CreateEntityQuery(ComponentType.ReadWrite<TransitionIntent>(), ComponentType.ReadOnly<Rig>(), ComponentType.Exclude<Ragdoll>());
-        if (WriteTelemetry && (Application.isEditor || RecordInPlayer))
-            telemetry = new StringBuilder("time,mode,strength,pelvis_y,head_y,head_x,head_z,event,decision,feet,margin,distL,distR,jump,blend\n");
-        return true;
     }
 
     static void StopPlaying()
@@ -144,46 +253,29 @@ public class ReactionsDemo : MonoBehaviour
             }
     }
 
-    void OnDisable() => Release();
+    void OnDisable()
+    {
+        SceneManager.sceneLoaded -= SceneLoaded;
+        Release();
+        sampleScene = null;
+        identified = false;
+    }
 
     void Release()
     {
         if (owner == null)
             return;
-        Application.targetFrameRate = previousRate;
-        QualitySettings.vSyncCount = previousSync;
+        if (standalone)
+            ReleasePhysics();
         if (owner.IsCreated)
         {
-            if (manager.Exists(floor))
-                manager.DestroyEntity(floor);
-            if (manager.Exists(stepEntity) && manager.HasComponent<PhysicsStep>(stepEntity))
-            {
-                if (createdStep)
-                    manager.DestroyEntity(stepEntity);
-                else
-                    manager.SetComponentData(stepEntity, previousStep);
-            }
-            if (changedTime)
-            {
-                var group = owner.GetExistingSystemManaged<FixedStepSimulationSystemGroup>();
-                if (group != null)
-                    group.Timestep = previousTime;
-            }
-            foreach (var handle in disabled)
-                if (owner.Unmanaged.IsSystemValid(handle))
-                    owner.Unmanaged.ResolveSystemStateRef(handle).Enabled = true;
             ragdolls.Dispose();
             inertials.Dispose();
         }
-        disabled.Clear();
         owner = null;
         manager = default;
         ragdolls = default;
         inertials = default;
-        floor = Entity.Null;
-        stepEntity = Entity.Null;
-        createdStep = false;
-        changedTime = false;
         ready = false;
         lastBones = null;
         jumpMax = 0f;
@@ -196,12 +288,55 @@ public class ReactionsDemo : MonoBehaviour
         }
     }
 
+    void ReleasePhysics()
+    {
+        if (Application.targetFrameRate == 60)
+            Application.targetFrameRate = previousRate;
+        if (QualitySettings.vSyncCount == 0)
+            QualitySettings.vSyncCount = previousSync;
+        if (owner.IsCreated)
+        {
+            if (manager.Exists(floor))
+                manager.DestroyEntity(floor);
+            if (manager.Exists(stepEntity) && manager.HasComponent<PhysicsStep>(stepEntity))
+            {
+                var current = manager.GetComponentData<PhysicsStep>(stepEntity);
+                if (createdStep && current.Equals(installedStep))
+                    manager.DestroyEntity(stepEntity);
+                else if (!createdStep)
+                {
+                    if (current.SolverIterationCount == installedStep.SolverIterationCount)
+                        current.SolverIterationCount = previousStep.SolverIterationCount;
+                    if (current.SubstepCount == installedStep.SubstepCount)
+                        current.SubstepCount = previousStep.SubstepCount;
+                    manager.SetComponentData(stepEntity, current);
+                }
+            }
+            if (changedTime)
+            {
+                var group = owner.GetExistingSystemManaged<FixedStepSimulationSystemGroup>();
+                if (group != null && group.Timestep == 1f / 480f)
+                    group.Timestep = previousTime;
+            }
+            foreach (var handle in disabled)
+                if (owner.Unmanaged.IsSystemValid(handle))
+                    owner.Unmanaged.ResolveSystemStateRef(handle).Enabled = true;
+        }
+        disabled.Clear();
+        floor = Entity.Null;
+        stepEntity = Entity.Null;
+        createdStep = false;
+        changedTime = false;
+        standalone = false;
+        standaloneDemo = null;
+    }
+
     void Update()
     {
         if (!BindWorld())
             return;
         clock += Time.deltaTime;
-        if (StopAfterSeconds > 0f && clock >= StopAfterSeconds)
+        if (standalone && StopAfterSeconds > 0f && clock >= StopAfterSeconds)
             StopPlaying();
         var cycle = clock % math.max(0.1f, CycleSeconds);
         PlaceOnGround();
@@ -227,6 +362,8 @@ public class ReactionsDemo : MonoBehaviour
         using var rigs = query.ToEntityArray(Allocator.Temp);
         foreach (var rig in rigs)
         {
+            if (!Owns(rig))
+                continue;
             if (!placed.Add(rig) || !manager.HasComponent<LocalTransform>(rig))
                 continue;
             var transform = manager.GetComponentData<LocalTransform>(rig);
@@ -243,6 +380,8 @@ public class ReactionsDemo : MonoBehaviour
         using var rigs = inertials.ToEntityArray(Allocator.Temp);
         foreach (var rig in rigs)
         {
+            if (!Owns(rig))
+                continue;
             var clips = manager.GetBuffer<ClipAsset>(rig, true);
             var masks = manager.GetBuffer<MaskAsset>(rig, true);
             var options = UseMasks ? PlayOptions.Default.WithMask(Names.Mask(masks, InPlaceMaskName)) : PlayOptions.Default;
@@ -260,6 +399,8 @@ public class ReactionsDemo : MonoBehaviour
         using var rigs = ragdolls.ToEntityArray(Allocator.Temp);
         foreach (var rig in rigs)
         {
+            if (!Owns(rig))
+                continue;
             ready |= manager.GetComponentData<Ragdoll>(rig).Spawned == 1;
             var clips = manager.GetBuffer<ClipAsset>(rig, true);
             var masks = manager.GetBuffer<MaskAsset>(rig, true);
@@ -325,11 +466,13 @@ public class ReactionsDemo : MonoBehaviour
 
     public void Hit(Role role, float3 direction, float impulse, string label)
     {
-        if (owner == null || !owner.IsCreated || owner != World.DefaultGameObjectInjectionWorld)
+        if (owner == null || !owner.IsCreated || owner != World.DefaultGameObjectInjectionWorld || !SampleAvailable())
             return;
         using var rigs = ragdolls.ToEntityArray(Allocator.Temp);
         foreach (var rig in rigs)
         {
+            if (!Owns(rig))
+                continue;
             var bodies = manager.GetBuffer<RagdollBody>(rig, true);
             if (bodies.Length <= (int)role)
                 continue;
@@ -348,6 +491,8 @@ public class ReactionsDemo : MonoBehaviour
         using var rigs = ragdolls.ToEntityArray(Allocator.Temp);
         foreach (var rig in rigs)
         {
+            if (!Owns(rig))
+                continue;
             var bones = manager.GetBuffer<BoneEntity>(rig, true);
             var fresh = lastBones == null || lastBones.Length != bones.Length;
             if (fresh)
@@ -370,6 +515,8 @@ public class ReactionsDemo : MonoBehaviour
         using var rigs = ragdolls.ToEntityArray(Allocator.Temp);
         foreach (var rig in rigs)
         {
+            if (!Owns(rig))
+                continue;
             var ragdoll = manager.GetComponentData<Ragdoll>(rig);
             var bodies = manager.GetBuffer<RagdollBody>(rig, true);
             if (ragdoll.Spawned != 1 || bodies.Length < Roles.Count)
@@ -391,6 +538,8 @@ public class ReactionsDemo : MonoBehaviour
 
     void OnGUI()
     {
+        if (owner == null || !SampleAvailable())
+            return;
         if (button == null)
         {
             button = new GUIStyle(GUI.skin.button) { fontStyle = FontStyle.Bold };
@@ -415,7 +564,7 @@ public class ReactionsDemo : MonoBehaviour
         var info = !ready ? "Waiting for the ragdoll" : clock - lastHit < 2f ? lastHitLabel
             : Scripted ? "Automatic hits on. Tap a hit or use keys 1–4." : "Tap a hit or use keys 1–4.";
         Label(new Rect(left, top + 39 * scale, width, 36 * scale), info, hint);
-        if (StopAfterSeconds > 0f)
+        if (standalone && StopAfterSeconds > 0f)
             Label(new Rect(left, top + 75 * scale, width, 36 * scale), $"Playback will stop after {StopAfterSeconds:F0} s.", hint);
         var row = Mathf.Min(safe.width - 40 * scale, 910 * scale);
         var rect = new Rect(safe.center.x - row * .5f, Screen.height - safe.yMin - 98 * scale, row / 5f - 5 * scale, 65 * scale);

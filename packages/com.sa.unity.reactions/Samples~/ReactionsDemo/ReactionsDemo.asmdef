@@ -8,6 +8,7 @@
     "SA.Motion.Unity",
     "Unity.Collections",
     "Unity.Entities",
+    "Unity.Scenes",
     "Unity.Mathematics",
     "Unity.Physics",
     "Unity.Transforms",

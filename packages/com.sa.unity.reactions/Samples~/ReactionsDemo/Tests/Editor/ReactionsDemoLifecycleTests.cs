@@ -29,13 +29,16 @@ namespace SA.Reactions.Samples.Tests.Editor
             var step = PhysicsStep.Default;
             step.SolverIterationCount = 3;
             var borrowed = first.EntityManager.CreateSingleton(step);
-            var scene = UnityEngine.SceneManagement.SceneManager.CreateScene("SA demo lifecycle");
+            var original = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            var scene = default(UnityEngine.SceneManagement.Scene);
+            UnityEngine.GameObject host = null;
             try
             {
                 using var firstScope = new World.ActiveWorldScope(first);
-                var host = new UnityEngine.GameObject("Demo");
+                host = new UnityEngine.GameObject("Demo");
                 host.SetActive(false);
-                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(host, scene);
+                Assert.AreEqual(original, host.scene);
+                Assert.AreEqual(1, UnityEngine.SceneManagement.SceneManager.sceneCount);
                 var demo = host.AddComponent<ReactionsDemo>();
                 Assert.That(demo, Is.Not.Null);
                 demo.HighRatePhysics = true;
@@ -64,6 +67,8 @@ namespace SA.Reactions.Samples.Tests.Editor
                 Assert.IsFalse(second.Unmanaged.ResolveSystemStateRef(secondCleanup).Enabled);
                 using var steps = second.EntityManager.CreateEntityQuery(typeof(PhysicsStep));
                 Assert.AreEqual(1, steps.CalculateEntityCount());
+                scene = UnityEngine.SceneManagement.SceneManager.CreateScene("SA demo lifecycle");
+                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(host, scene);
                 var unload = UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(scene);
                 while (!unload.isDone)
                     yield return null;
@@ -76,7 +81,9 @@ namespace SA.Reactions.Samples.Tests.Editor
             }
             finally
             {
-                if (scene.isLoaded)
+                if (host != null)
+                    UnityEngine.Object.DestroyImmediate(host);
+                if (scene.IsValid() && scene.isLoaded)
                     UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(scene);
                 UnityEngine.Application.targetFrameRate = rate;
                 UnityEngine.QualitySettings.vSyncCount = sync;

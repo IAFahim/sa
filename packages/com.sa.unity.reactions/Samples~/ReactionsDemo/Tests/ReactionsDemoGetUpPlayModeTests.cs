@@ -8,6 +8,7 @@ using SA.Reactions;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
+using Unity.Physics;
 using Unity.Scenes;
 using Unity.Transforms;
 using UnityEngine;
@@ -49,6 +50,10 @@ namespace SA.Reactions.Samples.Tests
         }
 
         Scene loadedScene;
+        Scene originalScene;
+        World sessionWorld;
+        Entity hostGround;
+        Entity hostStep;
         float previousCaptureDelta;
         bool hasCaptureDelta;
 
@@ -60,8 +65,22 @@ namespace SA.Reactions.Samples.Tests
                 Time.captureDeltaTime = previousCaptureDelta;
                 hasCaptureDelta = false;
             }
+            if (sessionWorld != null && sessionWorld.IsCreated)
+            {
+                var manager = sessionWorld.EntityManager;
+                manager.CompleteAllTrackedJobs();
+                if (manager.Exists(hostGround))
+                    manager.DestroyEntity(hostGround);
+                if (manager.Exists(hostStep))
+                    manager.DestroyEntity(hostStep);
+            }
+            sessionWorld = null;
+            hostGround = Entity.Null;
+            hostStep = Entity.Null;
             if (loadedScene.IsValid() && loadedScene.isLoaded)
             {
+                if (originalScene.IsValid() && originalScene.isLoaded)
+                    Assert.IsTrue(SceneManager.SetActiveScene(originalScene));
                 var unload = SceneManager.UnloadSceneAsync(loadedScene);
                 if (unload != null)
                     while (!unload.isDone)
@@ -87,6 +106,7 @@ namespace SA.Reactions.Samples.Tests
             Assert.IsTrue(AssetDatabase.IsValidFolder(folder), "The PlayMode fixture folder is missing.");
             var world = World.DefaultGameObjectInjectionWorld;
             Assert.IsNotNull(world);
+            originalScene = SceneManager.GetActiveScene();
             var scenePath = folder + SceneName;
             var load = EditorSceneManager.LoadSceneAsyncInPlayMode(scenePath, new LoadSceneParameters(LoadSceneMode.Additive));
             Assert.IsNotNull(load, "The generated demo scene could not be loaded.");
@@ -103,8 +123,11 @@ namespace SA.Reactions.Samples.Tests
             var demo = loadedScene.GetRootGameObjects().Single(root => root.GetComponent<ReactionsDemo>() != null).GetComponent<ReactionsDemo>();
             var sub = loadedScene.GetRootGameObjects().Single(root => root.GetComponent<SubScene>() != null).GetComponent<SubScene>();
             Assert.AreEqual(AssetDatabase.AssetPathToGUID(folder + SubSceneName), sub.SceneGUID.ToString());
+            Assert.IsTrue(SceneManager.SetActiveScene(loadedScene));
             demo.Scripted = false;
             demo.WriteTelemetry = false;
+            sessionWorld = world;
+            PrepareHost(manager, demo);
             var rig = Entity.Null;
             for (var frame = 0; frame < 600; frame++)
             {
@@ -134,6 +157,33 @@ namespace SA.Reactions.Samples.Tests
                 yield return null;
             onReady(new Session { Scene = loadedScene, Demo = demo, Manager = manager, Rig = rig, Folder = folder });
 #endif
+        }
+
+        void PrepareHost(EntityManager manager, ReactionsDemo demo)
+        {
+            using (var settings = manager.CreateEntityQuery(typeof(PhysicsStep)))
+                Assert.IsTrue(settings.IsEmptyIgnoreFilter, "The isolated PlayMode host cannot take a project's PhysicsStep.");
+            var step = PhysicsStep.Default;
+            step.SubstepCount = 4;
+            step.SolverIterationCount = 16;
+            hostStep = manager.CreateSingleton(step);
+            var visibleFloor = demo.Floor;
+            Assert.IsNotNull(visibleFloor);
+            Assert.AreEqual(loadedScene, visibleFloor.gameObject.scene);
+            var ground = Unity.Physics.BoxCollider.Create(new BoxGeometry
+            {
+                Center = new float3(0, -0.5f, 0),
+                Orientation = quaternion.identity,
+                Size = new float3(10f * math.abs(visibleFloor.lossyScale.x), 1, 10f * math.abs(visibleFloor.lossyScale.z)),
+                BevelRadius = 0
+            }, CollisionFilter.Default, new Unity.Physics.Material
+            {
+                Friction = .9f, Restitution = 0, CollisionResponse = CollisionResponsePolicy.Collide
+            });
+            hostGround = manager.CreateEntity(typeof(LocalTransform), typeof(PhysicsCollider), typeof(PhysicsWorldIndex));
+            manager.SetComponentData(hostGround, LocalTransform.FromPositionRotation(visibleFloor.position, visibleFloor.rotation));
+            manager.SetComponentData(hostGround, new PhysicsCollider { Value = ground });
+            manager.AddComponentData(hostGround, new RagdollRefitTag { Owned = ground });
         }
 
         static float3[] SampleLandmarks(EntityManager manager, Entity rig)
