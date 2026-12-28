@@ -56,6 +56,20 @@ namespace SA.Tl.Tests
             new AnimatorTrackTests().CheckClocks();
         }
 
+        [UnityTest]
+        public System.Collections.IEnumerator PlayAndScrubOutlastTheIdleController()
+        {
+            yield return new EnterPlayMode();
+            yield return new AnimatorTrackTests().CheckControllerPlayback();
+        }
+
+        [UnityTest]
+        public System.Collections.IEnumerator ControllerWindowsKeepTimeAndReleaseToTheCurrentOwner()
+        {
+            yield return new EnterPlayMode();
+            yield return new AnimatorTrackTests().CheckControllerLifetime();
+        }
+
         [UnityTearDown]
         public System.Collections.IEnumerator LeaveClockTest()
         {
@@ -234,6 +248,286 @@ namespace SA.Tl.Tests
             host.enabled = false;
             Expect(right, -5);
             Assert.That(right.GetComponent<Animator>().runtimeAnimatorController, Is.Null);
+        }
+
+        static void Present<T>(ITlPresentationSampler receiver, T data, float ticks) where T : unmanaged
+        {
+            System.Span<T> values = stackalloc T[1];
+            values[0] = data;
+            var sample = new PresentationSample(PresentationClock.Interpolated, ticks, 60, 0, 61, 0, 0, 1);
+            receiver.SamplePresentation(sample, System.Runtime.InteropServices.MemoryMarshal.AsBytes(values));
+        }
+
+        static void Measure<T>(ITlPresentationSampler receiver, T data, float ticks, bool controlled) where T : unmanaged
+        {
+            System.Span<T> values = stackalloc T[1];
+            values[0] = data;
+            var payload = System.Runtime.InteropServices.MemoryMarshal.AsBytes(values);
+            var sample = new PresentationSample(PresentationClock.Interpolated, ticks, 60, 0, 61, 0, 0, 1);
+            for (var i = 0; i < 32; i++)
+                receiver.SamplePresentation(sample, payload);
+            const int count = 1024;
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var begin = System.GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < count; i++)
+                receiver.SamplePresentation(sample, payload);
+            var allocated = System.GC.GetAllocatedBytesForCurrentThread() - begin;
+            timer.Stop();
+            var elapsed = timer.ElapsedTicks;
+            Debug.Log($"SA34 {typeof(T).Name} controller={controlled} n={count} managedBytes={allocated} ns={elapsed * 1e9 / (System.Diagnostics.Stopwatch.Frequency * (double)count):F1}");
+            Assert.That(allocated, Is.Zero);
+        }
+
+        internal System.Collections.IEnumerator CheckControllerPlayback()
+        {
+            folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "Playback" + System.Guid.NewGuid().ToString("N")));
+            Assert.That(folder, Is.Not.Empty);
+            try
+            {
+                actors = new GameObject("Playback");
+                var idle = new AnimationClip { name = "Idle" };
+                idle.SetCurve("Joint", typeof(Transform), "localPosition.x", AnimationCurve.Constant(0, 5, -3));
+                AssetDatabase.CreateAsset(idle, folder + "/Idle.anim");
+                var controller = AnimatorController.CreateAnimatorControllerAtPathWithClip(folder + "/Actor.controller", idle);
+                var move = Motion(4);
+                AssetDatabase.CreateAsset(move, folder + "/Move.anim");
+                var key = AnimationClipRefs.Of(move);
+                var play = Actor("Play", -1);
+                var scrub = Actor("Scrub", -2);
+                foreach (var actor in new[] { play, scrub })
+                {
+                    var animator = actor.GetComponent<Animator>();
+                    animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                    animator.runtimeAnimatorController = controller;
+                    animator.Rebind();
+                }
+                yield return null;
+                yield return null;
+                Expect(play, -3);
+                Expect(scrub, -3);
+                var player = actors.AddComponent<PlayableDirector>();
+                player.playOnAwake = false;
+                player.timeUpdateMode = DirectorUpdateMode.Manual;
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/Owned.playable");
+                player.playableAsset = timeline;
+                AddTrack(player, timeline, play, key, false);
+                AddTrack(player, timeline, scrub, key, true);
+                play.AddComponent<AnimatorPlayClip>().Register(key, move);
+                scrub.AddComponent<AnimatorScrubClip>().Register(key, move);
+                var host = actors.AddComponent<TlDirector>();
+                host.Play();
+                host.Seek(0);
+                host.Seek(0.25);
+                var playData = new PlayClip { Clip = key, End = ClipEnd.Hold };
+                var scrubData = new ScrubClip { Clip = key, StartPhase = 1, EndPhase = 0, Weight = 1 };
+                Measure(play.GetComponent<AnimatorPlayClip>(), playData, 15, true);
+                Measure(scrub.GetComponent<AnimatorScrubClip>(), scrubData, 15, true);
+                var bare = Actor("Bare", -5);
+                var barePlay = bare.AddComponent<AnimatorPlayClip>();
+                var bareScrub = bare.AddComponent<AnimatorScrubClip>();
+                barePlay.Register(key, move);
+                bareScrub.Register(key, move);
+                Measure(barePlay, playData, 15, false);
+                Expect(bare, 1);
+                Measure(bareScrub, scrubData, 15, false);
+                Expect(bare, 3);
+                barePlay.ResetState();
+                Expect(bare, 3);
+                bareScrub.ResetState();
+                Expect(bare, -5);
+                var start = Time.frameCount;
+                Debug.Log($"SA34 immediate {start} play={play.transform.GetChild(0).localPosition.x:R} scrub={scrub.transform.GetChild(0).localPosition.x:R}");
+                yield return null;
+                yield return null;
+                Assert.That(Time.frameCount, Is.GreaterThan(start));
+                Debug.Log($"SA34 advanced {Time.frameCount} play={play.transform.GetChild(0).localPosition.x:R} scrub={scrub.transform.GetChild(0).localPosition.x:R}");
+                Expect(play, 1);
+                Expect(scrub, 3);
+                host.Pause();
+                host.Seek(0.5);
+                yield return null;
+                yield return null;
+                Expect(play, 2);
+                Expect(scrub, 2);
+                host.Stop();
+                yield return null;
+                yield return null;
+                foreach (var actor in new[] { play, scrub })
+                {
+                    Assert.That(actor.GetComponent<Animator>().runtimeAnimatorController, Is.EqualTo(controller));
+                    Expect(actor, -3);
+                }
+            }
+            finally
+            {
+                if (actors != null)
+                    Object.DestroyImmediate(actors);
+                Assert.That(AssetDatabase.DeleteAsset(folder), Is.True);
+            }
+        }
+
+        internal System.Collections.IEnumerator CheckControllerLifetime()
+        {
+            folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "Ownership" + System.Guid.NewGuid().ToString("N")));
+            Assert.That(folder, Is.Not.Empty);
+            try
+            {
+                actors = new GameObject("Playback");
+                var actor = Actor("Controlled", -1);
+                var animator = actor.GetComponent<Animator>();
+                var idle = new AnimationClip { name = "Idle" };
+                idle.SetCurve("Joint", typeof(Transform), "localPosition.x", AnimationCurve.Constant(0, 5, -3));
+                AssetDatabase.CreateAsset(idle, folder + "/Idle.anim");
+                var controller = AnimatorController.CreateAnimatorControllerAtPathWithClip(folder + "/Actor.controller", idle);
+                controller.AddParameter("Mood", AnimatorControllerParameterType.Float);
+                animator.runtimeAnimatorController = controller;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                animator.speed = 0.75f;
+                animator.Rebind();
+                yield return null;
+                yield return null;
+                Expect(actor, -3);
+                animator.SetFloat("Mood", 0.625f);
+                var idleTime = animator.GetCurrentAnimatorStateInfo(0).normalizedTime;
+                var move = Motion(4);
+                AssetDatabase.CreateAsset(move, folder + "/Move.anim");
+                var key = AnimationClipRefs.Of(move);
+                var player = actors.AddComponent<PlayableDirector>();
+                player.playOnAwake = false;
+                var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+                AssetDatabase.CreateAsset(timeline, folder + "/Window.playable");
+                player.playableAsset = timeline;
+                AddTrack(player, timeline, actor, key, false);
+                var track = timeline.GetOutputTracks().OfType<TlTrack>().Single();
+                SetRate(track, 60);
+                var tail = track.CreateClip<TlClip>();
+                tail.start = 2;
+                tail.duration = 2;
+                ((TlClip)tail.asset).Data = new SA_Tl_PlayClip_TlData { Clip = key, End = ClipEnd.Hold };
+                Assert.That(AnimatorTrackSetup.Import(player, timeline), Is.Positive);
+                var receiver = actor.GetComponent<AnimatorPlayClip>();
+                var host = actors.GetComponent<TlDirector>();
+                Assert.That(host != null, Is.True);
+                host.Play();
+                host.Seek(0.125);
+                var first = host.Tick;
+                yield return null;
+                yield return null;
+                Assert.That(host.Tick, Is.GreaterThan(first));
+                Expect(actor, 4f * host.Tick / 60);
+                host.Pause();
+                host.Seek(0.5);
+                yield return null;
+                Expect(actor, 2);
+                Assert.That(animator.runtimeAnimatorController, Is.EqualTo(controller));
+                Assert.That(animator.speed, Is.EqualTo(0.75f));
+                Assert.That(animator.GetFloat("Mood"), Is.EqualTo(0.625f));
+                Assert.That(animator.GetCurrentAnimatorStateInfo(0).normalizedTime, Is.GreaterThan(idleTime));
+                var late = Actor("Late", -3);
+                var added = late.GetComponent<Animator>();
+                var heldPlay = late.AddComponent<AnimatorPlayClip>();
+                heldPlay.Register(key, move);
+                Present(heldPlay, new PlayClip { Clip = key, End = ClipEnd.Hold }, 15);
+                yield return null;
+                Expect(late, 1);
+                var queued = new PlayClip { Clip = key, End = ClipEnd.Hold };
+                heldPlay.enabled = false;
+                Present(heldPlay, queued, 30);
+                Expect(late, -3);
+                heldPlay.enabled = true;
+                Present(heldPlay, queued, 30);
+                Expect(late, 2);
+                late.SetActive(false);
+                Present(heldPlay, queued, 15);
+                late.SetActive(true);
+                Expect(late, -3);
+                Present(heldPlay, queued, 15);
+                Expect(late, 1);
+                added.runtimeAnimatorController = controller;
+                yield return null;
+                yield return null;
+                Expect(late, 1);
+                heldPlay.ResetState();
+                yield return null;
+                yield return null;
+                Expect(late, -3);
+                var weighted = late.AddComponent<AnimatorScrubClip>();
+                weighted.Register(key, move);
+                var half = new ScrubClip { Clip = key, StartPhase = 1, EndPhase = 0, Weight = 0.5f };
+                Present(weighted, half, 30);
+                yield return null;
+                yield return null;
+                Expect(late, -0.5f);
+                half.Weight = 1;
+                Present(weighted, half, 30);
+                Expect(late, 2);
+                yield return null;
+                Expect(late, 2);
+                half.Weight = 0.25f;
+                Present(weighted, half, 30);
+                yield return null;
+                Expect(late, -1.75f);
+                half.Weight = 0;
+                Present(weighted, half, 30);
+                yield return null;
+                yield return null;
+                Expect(late, -3);
+                Expect(actor, 2);
+                host.Seek(1.5);
+                var held = actor.transform.GetChild(0).localPosition.x;
+                Assert.That(held, Is.GreaterThan(3.9f));
+                yield return null;
+                yield return null;
+                Expect(actor, held);
+                host.Seek(2.25);
+                yield return null;
+                Expect(actor, 1);
+                receiver.enabled = false;
+                yield return null;
+                yield return null;
+                Expect(actor, -3);
+                receiver.enabled = true;
+                host.Seek(2.5);
+                yield return null;
+                Expect(actor, 2);
+                host.enabled = false;
+                yield return null;
+                yield return null;
+                Expect(actor, -3);
+                Assert.That(animator.GetFloat("Mood"), Is.EqualTo(0.625f));
+                Assert.That(animator.speed, Is.EqualTo(0.75f));
+                host.enabled = true;
+                host.Seek(0);
+                host.Seek(0.25);
+                yield return null;
+                Expect(actor, 1);
+                var replacement = new AnimationClip { name = "Replacement" };
+                replacement.SetCurve("Joint", typeof(Transform), "localPosition.x", AnimationCurve.Constant(0, 5, -7));
+                AssetDatabase.CreateAsset(replacement, folder + "/Replacement.anim");
+                var other = AnimatorController.CreateAnimatorControllerAtPathWithClip(folder + "/Replacement.controller", replacement);
+                animator.runtimeAnimatorController = other;
+                host.Stop();
+                yield return null;
+                yield return null;
+                Assert.That(animator.runtimeAnimatorController, Is.EqualTo(other));
+                Expect(actor, -7);
+                host.Seek(0);
+                host.Seek(0.5);
+                yield return null;
+                Expect(actor, 2);
+                Object.Destroy(receiver);
+                yield return null;
+                yield return null;
+                Expect(actor, -7);
+                Assert.That(animator.runtimeAnimatorController, Is.EqualTo(other));
+            }
+            finally
+            {
+                if (actors != null)
+                    Object.DestroyImmediate(actors);
+                Assert.That(AssetDatabase.DeleteAsset(folder), Is.True);
+            }
         }
 
         internal void CheckClocks()

@@ -28,9 +28,10 @@ namespace SA.Tl
         {
             var request = PlayClipTrack.RequestOf(value, true);
             var asset = Resolve(request.Clip);
-            if (asset != null && request.Loop && asset.length > 0)
-                seconds %= asset.length;
-            SamplePose(asset, seconds, 1f);
+            var length = asset != null ? asset.length : 0f;
+            if (request.Loop && length > 0)
+                seconds %= length;
+            SamplePose(asset, seconds, 1f, length);
         }
     }
 }
