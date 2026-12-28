@@ -177,8 +177,10 @@ namespace SA.Reactions.Samples.Tests.Editor
             var untitled = initial.FirstOrDefault(scene => scene.isLoaded && string.IsNullOrEmpty(scene.path));
             var hadUntitled = untitled.IsValid();
             var useRunner = hadUntitled && untitled.handle.GetRawData().ToString() == SessionState.GetString(RunnerKey, "") && untitled == original && !untitled.isDirty && initial.Length == 1;
-            if (useRunner && SessionState.GetBool(ReplacementKey, false))
+            var replacement = useRunner && Application.isBatchMode && SessionState.GetBool(ReplacementKey, false);
+            if (replacement)
                 Assert.AreEqual(0, untitled.rootCount, "The batch runner bootstrap must still be empty.");
+            var bootstrap = replacement ? Snapshot(untitled) : null;
             var ownsUntitled = !hadUntitled;
             var marker = default(GameObject);
             if (hadUntitled && !useRunner)
@@ -295,7 +297,26 @@ namespace SA.Reactions.Samples.Tests.Editor
                         if (saved.IsValid() && saved.isLoaded)
                             Assert.IsTrue(EditorSceneManager.CloseScene(saved, true));
                         if (useRunner && marker != null)
+                        {
+                            if (replacement)
+                                Assert.AreEqual(untitled, marker.scene);
                             UnityEngine.Object.DestroyImmediate(marker);
+                            if (replacement)
+                            {
+                                CollectionAssert.AreEqual(initial, OpenScenes());
+                                Assert.AreEqual(original, SceneManager.GetActiveScene());
+                                Assert.IsTrue(untitled.isLoaded && string.IsNullOrEmpty(untitled.path));
+                                Assert.AreEqual(SessionState.GetString(RunnerKey, ""), untitled.handle.GetRawData().ToString());
+                                Assert.AreEqual(0, untitled.rootCount);
+                                CollectionAssert.AreEqual(bootstrap, Snapshot(untitled));
+                                var clean = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+                                Assert.IsTrue(clean.isLoaded && !clean.isDirty);
+                                Assert.IsTrue(SceneManager.SetActiveScene(clean));
+                                Assert.AreEqual(0, untitled.rootCount);
+                                Assert.IsTrue(EditorSceneManager.CloseScene(untitled, true));
+                                Assert.IsFalse(clean.isDirty);
+                            }
+                        }
                     }
                     finally
                     {
