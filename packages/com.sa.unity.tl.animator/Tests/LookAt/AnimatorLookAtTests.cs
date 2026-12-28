@@ -32,6 +32,12 @@ namespace SA.Tl.Tests
             roots = scenes.Select(scene => scene.isLoaded ? scene.GetRootGameObjects() : null).ToArray();
         }
 
+        public void AssertDirtiness(string operation)
+        {
+            for (var i = 0; i < scenes.Length; i++)
+                Assert.That(scenes[i].isDirty, Is.EqualTo(dirty[i]), $"Scene {scenes[i].handle} ({scenes[i].path}) changed after {operation}.");
+        }
+
         public void AssertUnchanged()
         {
             Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(active));
@@ -42,10 +48,10 @@ namespace SA.Tl.Tests
                 var scene = SceneManager.GetSceneAt(i);
                 Assert.That(scene, Is.EqualTo(scenes[i]));
                 Assert.That(scene.isLoaded, Is.EqualTo(roots[i] != null));
-                Assert.That(scene.isDirty, Is.EqualTo(dirty[i]), scene.path);
                 if (scene.isLoaded)
                     Assert.That(scene.GetRootGameObjects(), Is.EqualTo(roots[i]), scene.path);
             }
+            AssertDirtiness("fixture cleanup");
         }
     }
 
@@ -238,19 +244,25 @@ namespace SA.Tl.Tests
         [Test]
         public void CombinedTargetsReleaseInGapsAndRebuildOnBackwardSeek()
         {
+            var path = "Assets/Aim" + Guid.NewGuid().ToString("N") + ".playable";
             var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
             try
             {
+                AssetDatabase.CreateAsset(timeline, path);
+                original.AssertDirtiness("creating the Timeline asset");
                 var host = CreateActorObject("Director");
                 var actor = CreateActorObject("Actor", typeof(Animator), typeof(AnimatorLookAt));
                 var bone = CreateActorObject("Head").transform;
                 bone.SetParent(actor.transform, false);
+                original.AssertDirtiness("parenting the head");
                 var receiver = actor.GetComponent<AnimatorLookAt>();
                 AimBone(receiver, bone);
+                original.AssertDirtiness("assigning the head");
                 var player = host.AddComponent<PlayableDirector>();
                 player.playOnAwake = false;
                 player.playableAsset = timeline;
                 var director = host.AddComponent<TlDirector>();
+                original.AssertDirtiness("assigning the director");
                 void Add(double start, double duration, float3 target, float weight)
                 {
                     var track = timeline.CreateTrack<TlTrack>(null, "Aim");
@@ -262,17 +274,28 @@ namespace SA.Tl.Tests
                     {
                         TargetLocalOffset = target, Weight = weight, MaxRadians = 1.25f
                     };
+                    EditorUtility.SetDirty(item.asset);
+                    EditorUtility.SetDirty(track);
                     player.SetGenericBinding(track, actor);
+                    original.AssertDirtiness($"binding the aim track at {start}");
                 }
                 Add(0, 1, new float3(1, 0, 0), 0.5f);
                 Add(0.5, 0.5, new float3(0, 0, 1), 0.5f);
                 Add(1.25, 0.5, new float3(1, 0, 0), 0);
-                director.Seek(0.125);
+                EditorUtility.SetDirty(timeline);
+                AssetDatabase.SaveAssetIfDirty(timeline);
+                original.AssertDirtiness("saving the Timeline asset");
+                void Seek(double time)
+                {
+                    director.Seek(time);
+                    original.AssertDirtiness($"seeking to {time}");
+                }
+                Seek(0.125);
                 Assert.That(director.BindingError, Is.Null);
                 void Expect(float radians) =>
                     Assert.That(Quaternion.Angle(Quaternion.identity, bone.localRotation), Is.EqualTo(radians * Mathf.Rad2Deg).Within(0.01f));
                 Expect(0.625f);
-                director.Seek(0.375);
+                Seek(0.375);
                 Expect(0.625f);
                 var begin = GC.GetAllocatedBytesForCurrentThread();
                 for (var i = 0; i < 256; i++)
@@ -280,37 +303,44 @@ namespace SA.Tl.Tests
                 var allocated = GC.GetAllocatedBytesForCurrentThread() - begin;
                 Assert.That(allocated, Is.Zero, "The active aim pass must be allocation-free after warmup.");
                 Expect(0.625f);
-                director.Seek(0.75);
+                Seek(0.75);
                 Expect(Mathf.PI / 8);
-                director.Seek(1.125);
+                Seek(1.125);
                 Expect(0);
-                director.Seek(1.5);
+                Seek(1.5);
                 Expect(0);
-                director.Seek(0.25);
+                Seek(0.25);
                 Expect(0.625f);
                 receiver.enabled = false;
+                original.AssertDirtiness("disabling the receiver");
                 Expect(0);
                 receiver.enabled = true;
-                director.Seek(0.375);
+                original.AssertDirtiness("enabling the receiver");
+                Seek(0.375);
                 Expect(0.625f);
                 AimBone(receiver, null);
-                director.Seek(0.4);
+                original.AssertDirtiness("clearing the head");
+                Seek(0.4);
                 Expect(0);
                 var other = CreateActorObject("Other", typeof(Animator)).transform;
                 other.SetParent(actor.transform, false);
+                original.AssertDirtiness("parenting the nested Animator");
                 AimBone(receiver, other);
-                director.Seek(0.45);
+                original.AssertDirtiness("assigning the nested Animator");
+                Seek(0.45);
                 Expect(0);
                 Assert.That(other.localRotation, Is.EqualTo(Quaternion.identity));
                 AimBone(receiver, bone);
-                director.Seek(0.75);
+                original.AssertDirtiness("restoring the head");
+                Seek(0.75);
                 Expect(Mathf.PI / 8);
                 director.Stop();
+                original.AssertDirtiness("stopping the director");
                 Expect(0);
             }
             finally
             {
-                Object.DestroyImmediate(timeline);
+                Assert.That(AssetDatabase.DeleteAsset(path), Is.True);
             }
         }
 
