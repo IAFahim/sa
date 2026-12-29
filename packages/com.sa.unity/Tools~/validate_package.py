@@ -26,7 +26,7 @@ ASMDEF_FROM = {
     "Unity.Entities": "com.unity.entities",
     "Unity.Entities.Graphics": "com.unity.entities.graphics",
 }
-DOC_PATH = re.compile(r"`((?:Runtime|Editor|Tests|Shape|Samples~|Documentation~|docs)/[^`\s<>*]+\.[A-Za-z]+)`")
+DOC_PATH = re.compile(r"`((?:SA\.[A-Za-z.]+|Runtime|Editor|Tests|Shape|Samples~|Documentation~|docs)/[^`\s<>*]+\.[A-Za-z]+)`")
 DOCS = ("README.md", "CHANGELOG.md", "Documentation~", "Samples~")
 
 
@@ -142,14 +142,14 @@ def check_asmdefs(root, manifest, asmdefs, errors):
         errors.append(f"package.json: {STUDIO_PACKAGE} must remain optional")
     for name, (path, data) in sorted(asmdefs.items()):
         if name == STUDIO_ADAPTER:
-            expected = os.path.join(root, "Editor", "Studio", STUDIO_ADAPTER + ".asmdef")
+            expected = os.path.join(root, STUDIO_ADAPTER, STUDIO_ADAPTER + ".asmdef")
             if (path != expected or not editor_only(data) or data.get("autoReferenced") is not False or
                     sorted(data.get("references", [])) != sorted([STUDIO_API, "SA.Editor"]) or
                     data.get("defineConstraints") != ["STUDIO_AUTHORING"] or
                     data.get("versionDefines") != [
                         {"name": STUDIO_PACKAGE, "expression": "0.1.0", "define": "STUDIO_AUTHORING"}
                     ]):
-                errors.append(f"{path}: keep the optional Studio adapter isolated in Editor/Studio with its version guard")
+                errors.append(f"{path}: keep the optional Studio adapter isolated in SA.Studio.Editor with its version guard")
         for ref in data.get("references", []):
             if ref == STUDIO_API and name == STUDIO_ADAPTER:
                 continue
