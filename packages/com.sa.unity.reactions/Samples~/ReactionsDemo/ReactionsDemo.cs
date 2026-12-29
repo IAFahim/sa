@@ -212,11 +212,9 @@ public partial class ReactionsDemo : MonoBehaviour
         using var settings = manager.CreateEntityQuery(ComponentType.ReadWrite<PhysicsStep>());
         createdStep = settings.IsEmpty;
         if (!createdStep)
-        {
             stepEntity = settings.GetSingletonEntity();
-            previousStep = manager.GetComponentData<PhysicsStep>(stepEntity);
-        }
-        var step = createdStep ? PhysicsStep.Default : previousStep;
+        previousStep = createdStep ? PhysicsStep.Default : manager.GetComponentData<PhysicsStep>(stepEntity);
+        var step = previousStep;
         step.SubstepCount = HighRatePhysics ? 1 : 4;
         step.SolverIterationCount = HighRatePhysics ? 8 : 16;
         installedStep = step;
@@ -304,7 +302,7 @@ public partial class ReactionsDemo : MonoBehaviour
                 var current = manager.GetComponentData<PhysicsStep>(stepEntity);
                 if (createdStep && current.Equals(installedStep))
                     manager.DestroyEntity(stepEntity);
-                else if (!createdStep)
+                else
                 {
                     if (current.SolverIterationCount == installedStep.SolverIterationCount)
                         current.SolverIterationCount = previousStep.SolverIterationCount;
