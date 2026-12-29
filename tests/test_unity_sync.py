@@ -127,7 +127,7 @@ class UnitySourceTests(unittest.TestCase):
     def test_installed_assets_need_metadata_in_every_package(self):
         root = Path(__file__).resolve().parents[1]
         sys.path.insert(0, str(root / "eng"))
-        from unity_assets import check_assets
+        from unity_assets import check_assets, mirror_files
         sys.path.pop(0)
         required = {
             "packages/com.sa.motion.unity",
@@ -137,6 +137,7 @@ class UnitySourceTests(unittest.TestCase):
             "packages/com.sa.unity.layers",
             "packages/com.sa.unity.reactions",
             "packages/com.sa.unity.tl",
+            "packages/com.sa.unity.tl.reactions.gameobject",
             "inbetween/unity/com.sa.inbetween",
             "inbetween/unity/com.sa.inbetween.install",
             "inbetween/unity/com.sa.inbetween.sa",
@@ -156,8 +157,11 @@ class UnitySourceTests(unittest.TestCase):
                     target = directory / package.name
                     shutil.copytree(package, target)
                     check_assets(directory)
-                    folder = target / "Runtime" if (target / "Runtime").is_dir() else target / "Editor"
-                    for asset in (folder, next(folder.rglob("*.cs"))):
+                    source = next((asset for asset in mirror_files(target)
+                                   if asset.suffix == ".cs" and asset.parent != target), None)
+                    self.assertIsNotNone(source, f"No installed C# source in a subfolder of {package.relative_to(root)}")
+                    folder = target / source.relative_to(target).parts[0]
+                    for asset in (folder, source):
                         meta = asset.with_name(asset.name + ".meta")
                         meta.unlink()
                         with self.assertRaises(SystemExit) as failure:
