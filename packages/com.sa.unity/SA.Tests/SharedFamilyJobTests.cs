@@ -8,6 +8,7 @@ using Unity.Burst;
 using Unity.Collections;
 using Unity.Core;
 using Unity.Entities;
+using Unity.Jobs;
 using Unity.Mathematics;
 using Unity.Transforms;
 using SA.Editor;
@@ -172,6 +173,97 @@ namespace SA.Tests
             }
             stage.Rigs.Add(entity);
             return entity;
+        }
+
+        struct LocalClipHalfTurnResult
+        {
+            public int Native;
+            public quaternion Rotation;
+            public uint4 OriginalBits;
+        }
+
+        [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Strict)]
+        struct LocalClipHalfTurnJob : IJob
+        {
+            [ReadOnly] public NativeArray<BlobAssetReference<SA.Clip>> Clips;
+            public float Alpha;
+            public NativeArray<LocalClipHalfTurnResult> Results;
+
+            [BurstDiscard]
+            static void Managed(ref int native) => native = 0;
+
+            public void Execute()
+            {
+                for (var i = 0; i < Clips.Length; i++)
+                {
+                    var handle = Clips[i];
+                    ref var clip = ref handle.Value;
+                    var a = clip.Samples[0].Rotation;
+                    var b = clip.Samples[1].Rotation;
+                    var original = math.normalizesafe(new quaternion(math.lerp(a.value, PoseAlgebra.Align(b, a).value, Alpha)), quaternion.identity);
+                    var result = new LocalClipHalfTurnResult
+                    {
+                        Native = 1,
+                        Rotation = Sampling.At(ref clip, 1, 0, Alpha).Rotation,
+                        OriginalBits = math.asuint(original.value)
+                    };
+                    Managed(ref result.Native);
+                    Results[i] = result;
+                }
+            }
+        }
+
+        [TestCase(.25f, false)]
+        [TestCase(.5f, false)]
+        [TestCase(.75f, false)]
+        [TestCase(.25f, true)]
+        [TestCase(.5f, true)]
+        [TestCase(.75f, true)]
+        public void BurstLocalClipHalfTurnIgnoresBothSigns(float alpha, bool ordinary)
+        {
+            using var clipStorage = new NativeArray<BlobAssetReference<SA.Clip>>(4, Allocator.TempJob);
+            var clips = clipStorage;
+            using var results = new NativeArray<LocalClipHalfTurnResult>(clips.Length, Allocator.TempJob);
+            try
+            {
+                var target = ordinary ? new float4(.5f) : new float4(1f, 0f, 0f, 0f);
+                for (var signs = 0; signs < clips.Length; signs++)
+                {
+                    using var builder = new BlobBuilder(Allocator.Temp);
+                    ref var clip = ref builder.ConstructRoot<SA.Clip>();
+                    clip.FrameCount = 2;
+                    var samples = builder.Allocate(ref clip.Samples, clip.FrameCount);
+                    samples[0] = BonePose.Identity;
+                    samples[1] = BonePose.Identity;
+                    samples[0].Rotation = (signs & 1) == 0 ? quaternion.identity : new quaternion(-quaternion.identity.value);
+                    samples[1].Rotation = new quaternion((signs & 2) == 0 ? target : -target);
+                    clips[signs] = builder.CreateBlobAssetReference<SA.Clip>(Allocator.Persistent);
+                }
+
+                new LocalClipHalfTurnJob { Clips = clips, Alpha = alpha, Results = results }.Schedule().Complete();
+                var expected = math.normalize(new float4(alpha, 0f, 0f, 1f - alpha));
+                for (var signs = 0; signs < clips.Length; signs++)
+                {
+                    var result = results[signs];
+                    Assert.That(result.Native, Is.EqualTo(1), $"Burst witness for sign pair {signs}");
+                    if (ordinary)
+                    {
+                        Assert.That(math.asuint(result.Rotation.value), Is.EqualTo(result.OriginalBits), $"Ordinary bits for sign pair {signs}");
+                        continue;
+                    }
+
+                    var rotation = result.Rotation.value;
+                    if (math.dot(rotation, expected) < 0f)
+                        rotation = -rotation;
+                    Assert.That(math.cmax(math.abs(rotation - expected)), Is.LessThanOrEqualTo(1e-5f), $"Half-turn arc for sign pair {signs}");
+                }
+            }
+            finally
+            {
+                foreach (var clip in clips)
+                    if (clip.IsCreated)
+                        clip.Dispose();
+            }
         }
 
         static Stage Scene()
