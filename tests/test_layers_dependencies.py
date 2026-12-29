@@ -32,36 +32,35 @@ class LayersPackageTests(unittest.TestCase):
         optional = set()
         for path in LAYERS.rglob("*.asmdef"):
             data = load(path)
-            if "Timeline" in path.parts:
+            if path.parent.name.startswith("SA.Layers.Tl"):
                 optional.add(data["name"])
                 continue
             for ref in data["references"]:
                 self.assertFalse(ref.startswith(("Tl.", "SA.Tl", "SA.Layers.Tl", "GUID:")), (path, ref))
         self.assertEqual({"SA.Layers.Tl", "SA.Layers.Tl.Editor", "SA.Layers.Tl.Tests"}, optional)
         for path in LAYERS.rglob("*.cs"):
-            if "Timeline" not in path.parts:
+            if not path.parent.name.startswith("SA.Layers.Tl"):
                 self.assertNotRegex(path.read_text(), r"\b(?:using (?:SA\.)?Tl[.;]|(?:SA\.)?Tl\.\w+|Timeline\w+State)\b", str(path))
 
     def test_bridge_and_scheduler_switch_on_the_same_package_version(self):
-        runtime = load(LAYERS / "Runtime/SA.Layers.asmdef")
+        runtime = load(LAYERS / "SA.Layers/SA.Layers.asmdef")
         define, = runtime["versionDefines"]
         version = load(PACKAGES / BRIDGE / "package.json")["version"]
         self.assertEqual({"name": BRIDGE, "expression": version, "define": "SA_LAYERS_TL"}, define)
         self.assertFalse(runtime["defineConstraints"])
-        for area in ("Runtime", "Editor", "Tests"):
-            path, = (LAYERS / area / "Timeline").glob("*.asmdef")
-            adapter = load(path)
+        for name in ("SA.Layers.Tl", "SA.Layers.Tl.Editor", "SA.Layers.Tl.Tests"):
+            adapter = load(LAYERS / name / f"{name}.asmdef")
             self.assertEqual([define], adapter["versionDefines"])
             self.assertIn(define["define"], adapter["defineConstraints"])
             self.assertIn("SA.Tl", adapter["references"])
             self.assertIn("SA.Layers", adapter["references"])
-            if area != "Runtime":
+            if name != "SA.Layers.Tl":
                 self.assertEqual(["Editor"], adapter["includePlatforms"])
-            if area == "Tests":
+            if name == "SA.Layers.Tl.Tests":
                 self.assertIn("UNITY_INCLUDE_TESTS", adapter["defineConstraints"])
-        source = (LAYERS / "Runtime/MotionWarpSystem.cs").read_text()
+        source = (LAYERS / "SA.Layers/MotionWarpSystem.cs").read_text()
         self.assertRegex(source, r"(?s)#if !SA_LAYERS_TL\s+[^#]*?struct MotionWarpSystem : ISystem.*?#endif")
-        bridge = (LAYERS / "Runtime/Timeline/MotionWarpSystem.cs").read_text()
+        bridge = (LAYERS / "SA.Layers.Tl/MotionWarpSystem.cs").read_text()
         for scheduler in (source, bridge):
             self.assertEqual(1, scheduler.count(".ScheduleParallel("))
             self.assertEqual(1, scheduler.count("MotionWarpStep.Apply("))

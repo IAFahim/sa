@@ -20,7 +20,7 @@ for package in ("motion.unity", "unity.reactions", "unity.layers", "unity.tl", "
         definition = json.loads(path.read_bytes())
         name = definition["name"]
         if name in assemblies:
-            canonical = assemblies[name] / "Runtime" / name / (name + ".asmdef")
+            canonical = assemblies[name] / name / (name + ".asmdef")
             if path.relative_to(root) != canonical:
                 raise SystemExit(f"Duplicate portable assembly: {path}")
         for dll in definition.get("precompiledReferences", []):

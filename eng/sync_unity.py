@@ -1,7 +1,6 @@
 import argparse
 import hashlib
 import json
-import uuid
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -21,7 +20,7 @@ assemblies = {
     "SA.Balance.Abstractions": reactions,
     "SA.Balance.Arms": reactions,
 }
-fixture = bridge / "Tests/Resources/SA.Motion/PackageSmoke.json"
+fixture = bridge / "SA.Motion.Unity.Tests/Resources/SA.Motion/PackageSmoke.json"
 
 
 def sources(name):
@@ -43,19 +42,6 @@ def digest(files):
     return sha.hexdigest()
 
 
-def metadata(path, folder):
-    guid = uuid.uuid5(uuid.NAMESPACE_URL, "https://github.com/IAFahim/sa/" + path.as_posix()).hex
-    header = f"fileFormatVersion: 2\nguid: {guid}\n"
-    importer = "DefaultImporter"
-    if folder:
-        header += "folderAsset: yes\n"
-    elif path.suffix == ".cs":
-        importer = "MonoImporter"
-    elif path.suffix == ".asmdef":
-        importer = "AssemblyDefinitionImporter"
-    return (header + importer + ":\n  externalObjects: {}\n").encode()
-
-
 def dependencies(name):
     directory = root / "src" / name
     project = ElementTree.parse(directory / (name + ".csproj"))
@@ -68,7 +54,7 @@ def dependencies(name):
 
 
 def mirror(name, package):
-    directory = package / "Runtime" / name
+    directory = package / name
     files = sources(name)
     references = dependencies(name)
     definition = dict(name=name, rootNamespace=name, references=references, allowUnsafeCode=True,
@@ -83,14 +69,6 @@ def mirror(name, package):
             'namespace SA.Motion\n{\n    public static class SourceIdentity\n    {\n'
             f'        public static string Sha256 => "{identity}";\n    }}\n}}\n').encode()
     expected = {directory / path: data for path, data in files.items()}
-    folders = {directory}
-    for path in list(expected):
-        parent = path.parent
-        while parent != directory:
-            folders.add(parent)
-            parent = parent.parent
-    for path in folders | set(expected):
-        expected[Path(str(path) + ".meta")] = metadata(path, path in folders)
     return expected, identity
 
 
@@ -101,12 +79,12 @@ def sync(check):
     for name, package in assemblies.items():
         files, identities[name] = mirror(name, package)
         expected.update(files)
-        directory = package / "Runtime" / name
-        owned.update(path.relative_to(root) for path in mirror_files(root / directory))
+        directory = package / name
+        owned.update(path.relative_to(root) for path in mirror_files(root / directory) if path.suffix != ".meta")
     for package in (bridge, reactions):
         manifest = {name: sha for name, sha in identities.items() if assemblies[name] == package}
         expected[package / "artifact.json"] = (json.dumps(dict(format="source", assemblies=manifest), indent=2) + "\n").encode()
-    expected[bridge / "Runtime/Plugins/SA.Motion.LICENSE.txt"] = (root / "LICENSE").read_bytes()
+    expected[bridge / "Plugins/SA.Motion.LICENSE.txt"] = (root / "LICENSE").read_bytes()
     golden = json.loads((root / fixture).read_bytes())
     golden = {key: golden[key] for key in ("Version", "Scalar", "Position", "Rotation", "Scale")}
     golden["Sha256"] = identities["SA.Motion"]
