@@ -300,6 +300,29 @@ namespace SA.Animation.Tests
         }
 
         [Fact]
+        public void MotionWarpWithoutAlphaProgressReturnsOnlyFiniteRootMotionAndNormalizesRotation()
+        {
+            var position = new Float3(-float.MaxValue, 1f, 2f);
+            var rotation = new Quaternion(-.4f, .6f, .8f, .3f);
+            var delta = new Float3(.125f, -.25f, .5f);
+            var window = new MotionWarpWindow
+            {
+                TargetPosition = new Float3(float.MaxValue, 3f, 4f), TargetRotation = Quaternion.Identity,
+                EndPhase = 1f, WarpTranslation = 1, WarpRotation = 1
+            };
+            var held = MotionWarp.EvaluateStep(position, rotation, .997f, .997f, window, delta);
+            Assert.Equal(delta, held.DeltaPosition);
+            Assert.Equal(Quaternion.Normalize(rotation), held.NewRotation);
+            Assert.Equal((byte)1, held.Active);
+            Assert.Equal(MotionWarp.SmoothAlpha(.997f, 0f, 1f), held.Alpha);
+
+            window.TargetPosition = new Float3(4f, 0f, 0f);
+            var advanced = MotionWarp.EvaluateStep(Float3.Zero, rotation, .997f, 1f, window, delta);
+            Assert.Equal(window.TargetPosition, advanced.DeltaPosition);
+            Assert.Equal(Quaternion.Identity, advanced.NewRotation);
+        }
+
+        [Fact]
         public void MotionWarpWaitsForRoundedAlphaToAdvanceNearTheEnd()
         {
             var previous = .997f;

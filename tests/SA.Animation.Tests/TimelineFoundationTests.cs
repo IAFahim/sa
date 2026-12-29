@@ -102,6 +102,75 @@ public class TimelineFoundationTests
     }
 
     [Fact]
+    public void ReplacingRigEpochAcceptsSmallerHistoryAndRetriesMissingData()
+    {
+        var previous = new ClipContribution[2];
+        var previousLayers = new LayerInput[2];
+        var bones = new BoneFrameState[2];
+        var boneScratch = new BoneFrameState[2];
+        var output = new Pose[2];
+        var poseScratch = new Pose[2];
+        var state = default(PoseFrameState);
+        var outgoing = new AnimationFrame(8, 1, 7, .2, .01f);
+        var contributions = new[]
+        {
+            new ClipContribution(new ClipHandle(0, 1), .2, 1),
+            new ClipContribution(new ClipHandle(1, 1), .2, 1, 1)
+        };
+        var layers = new[] { new LayerInput(0, ClipMode.Override, 0, 1), new LayerInput(1, ClipMode.Override, 1, 1) };
+        var outgoingPose = new[] { SharedCodecTests.At(new Float3(2, 0, 0)), SharedCodecTests.At(new Float3(3, 0, 0)) };
+        Assert.Equal(AnimationError.None, TimelinePose.Evaluate(outgoing, contributions, layers, true, outgoingPose, [],
+            ref state, bones, boneScratch, previous, previousLayers, output, poseScratch, out _));
+
+        var incoming = new[] { new ClipContribution(new ClipHandle(4, 2), 0, 1) };
+        var incomingLayers = new[] { new LayerInput(0, ClipMode.Override, 0, 1) };
+        var incomingPose = new[] { SharedCodecTests.At(new Float3(9, 0, 0)) };
+        var oldHistory = state;
+        var sameEpoch = new AnimationFrame(9, 1, 8, .21, .01f);
+        Assert.Equal(AnimationError.InvalidFrame, TimelinePose.Evaluate(sameEpoch, incoming, incomingLayers, true, outgoingPose, [],
+            ref state, bones, boneScratch, previous.AsSpan(0, 1), previousLayers, output, poseScratch, out _));
+        Assert.Equal(AnimationError.InvalidFrame, TimelinePose.Evaluate(sameEpoch, incoming, incomingLayers, true, outgoingPose, [],
+            ref state, bones, boneScratch, previous, previousLayers.AsSpan(0, 1), output, poseScratch, out _));
+        Assert.Equal(oldHistory, state);
+
+        var replacement = new AnimationFrame(0, 2, 1, 0, .01f);
+        var invalid = state;
+        invalid.ContributionCount = -1;
+        Assert.Equal(AnimationError.InvalidFrame, TimelinePose.Evaluate(replacement, incoming, incomingLayers, false, [], [],
+            ref invalid, bones, boneScratch, previous, previousLayers, output, poseScratch, out _));
+        invalid = state;
+        invalid.LayerCount = -1;
+        Assert.Equal(AnimationError.InvalidFrame, TimelinePose.Evaluate(replacement, incoming, incomingLayers, false, [], [],
+            ref invalid, bones, boneScratch, previous, previousLayers, output, poseScratch, out _));
+        Assert.Equal(AnimationError.CapacityExceeded, TimelinePose.Evaluate(replacement, incoming, incomingLayers, false, [], [],
+            ref state, bones, boneScratch, [], previousLayers, output, poseScratch, out _));
+        Assert.Equal(AnimationError.AliasedBuffers, TimelinePose.Evaluate(replacement, incoming, incomingLayers, false, [], [],
+            ref state, bones, boneScratch, incoming, previousLayers, output, poseScratch, out _));
+
+        Assert.Equal(AnimationError.NeedsData, TimelinePose.Evaluate(replacement, incoming, incomingLayers, false, [], [],
+            ref state, bones.AsSpan(0, 1), boneScratch.AsSpan(0, 1), previous.AsSpan(0, 1), previousLayers.AsSpan(0, 1),
+            output.AsSpan(0, 1), poseScratch.AsSpan(0, 1), out var waiting));
+        Assert.Equal(FrameAction.Waiting, waiting);
+        Assert.Equal(oldHistory.LastFrame.RigEpoch, state.LastFrame.RigEpoch);
+        Assert.Equal((byte)1, state.Waiting);
+        Assert.Equal(outgoingPose, output);
+
+        Assert.Equal(AnimationError.None, TimelinePose.Evaluate(replacement, incoming, incomingLayers, true, incomingPose, [],
+            ref state, bones.AsSpan(0, 1), boneScratch.AsSpan(0, 1), previous.AsSpan(0, 1), previousLayers.AsSpan(0, 1),
+            output.AsSpan(0, 1), poseScratch.AsSpan(0, 1), out var action));
+        Assert.Equal(FrameAction.Initialized, action);
+        Assert.Equal(incomingPose[0], output[0]);
+        Assert.Equal(outgoingPose[1], output[1]);
+        Assert.Equal(replacement.RigEpoch, state.LastFrame.RigEpoch);
+        Assert.Equal(1, state.ContributionCount);
+        Assert.Equal(1, state.LayerCount);
+        Assert.Equal(1, state.BoneCount);
+        Assert.Equal(0f, state.Duration);
+        Assert.Equal((byte)0, state.Waiting);
+        Assert.Equal(1u, bones[0].History.Count);
+    }
+
+    [Fact]
     public void CanonicalLayerMasksAndLogAdditiveRespectStableOrder()
     {
         var reference = new[] { Pose.Identity, SharedCodecTests.At(new Float3(0, 1, 0)) };
