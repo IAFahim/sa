@@ -56,19 +56,19 @@ namespace SA.Animation
             var nextAlpha = SmoothAlpha(nextPhase, window.StartPhase, window.EndPhase);
             var inWindow = nextAlpha > 0f && prevAlpha < 1f;
 
-            if (!inWindow)
+            if (!inWindow || nextAlpha <= prevAlpha)
             {
                 return new MotionWarpStep
                 {
                     DeltaPosition = safeDelta,
                     NewRotation = safeRot,
                     Alpha = nextAlpha,
-                    Active = 0
+                    Active = inWindow ? (byte)1 : (byte)0
                 };
             }
 
             var remaining = 1f - prevAlpha;
-            var stepFraction = remaining > 1e-4f ? Clamp01((nextAlpha - prevAlpha) / remaining) : nextAlpha > prevAlpha ? 1f : 0f;
+            var stepFraction = remaining > 1e-4f ? Clamp01((nextAlpha - prevAlpha) / remaining) : 1f;
             var finalDelta = safeDelta;
 
             if (window.WarpTranslation != 0 && window.TargetPosition.IsFinite)
