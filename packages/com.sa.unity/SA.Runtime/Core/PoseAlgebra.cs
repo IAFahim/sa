@@ -7,8 +7,16 @@ namespace SA
         public static quaternion Align(quaternion q, quaternion reference) =>
             math.dot(q.value, reference.value) < 0f ? new quaternion(-q.value) : q;
 
-        public static quaternion Nlerp(quaternion a, quaternion b, float x) =>
-            math.normalizesafe(new quaternion(math.lerp(a.value, Align(b, a).value, x)), quaternion.identity);
+        public static quaternion Nlerp(quaternion a, quaternion b, float x)
+        {
+            var dot = math.dot(b.value, a.value);
+            var target = dot < 0f || (dot == 0f && NegativeCanonicalSign(b.value) != NegativeCanonicalSign(a.value))
+                ? -b.value : b.value;
+            return math.normalizesafe(new quaternion(math.lerp(a.value, target, x)), quaternion.identity);
+        }
+
+        static bool NegativeCanonicalSign(float4 q) =>
+            q.w < 0f || (q.w == 0f && (q.x < 0f || (q.x == 0f && (q.y < 0f || (q.y == 0f && q.z < 0f)))));
 
         public static BonePose Lerp(in BonePose a, in BonePose b, float x) => new BonePose
         {
