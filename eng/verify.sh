@@ -30,6 +30,7 @@ step unity-source-regression "$python" tests/test_unity_sync.py
 step layers-dependencies "$python" tests/test_layers_dependencies.py
 step bridge-artifact-consistent "$python" eng/check_artifact.py
 step source-rules "$python" eng/check_source_rules.py
+step source-rules-regression "$python" tests/test_source_rules.py
 for project in tests/*/*.csproj; do
   case "$project" in *PackageSmoke*|*Benchmarks*) continue ;; esac
   step "dotnet-$(basename "$(dirname "$project")")" eng/dotnet_test.sh "$project"

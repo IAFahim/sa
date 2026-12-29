@@ -6,6 +6,8 @@ import sys
 import tokenize
 from pathlib import Path
 
+from unity_assets import imported
+
 root = Path(__file__).resolve().parents[1]
 project = Path(os.environ.get("SA_PROJECT", "/home/i/ruk2"))
 demo_folders = [project / "Assets/ReactionsDemo", project / "Assets/SA Demo"]
@@ -69,16 +71,20 @@ reflection_sites = {
 }
 
 
-def editor_only(path):
+def assembly_definition(path, boundary):
     for folder in path.parents:
         if any(folder.glob("*.asmref")):
-            return False
+            return {}
         definitions = list(folder.glob("*.asmdef"))
         if definitions:
-            return len(definitions) == 1 and json.loads(definitions[0].read_bytes()).get("includePlatforms") == ["Editor"]
-        if folder == root:
+            return json.loads(definitions[0].read_bytes()) if len(definitions) == 1 else {}
+        if folder == boundary:
             break
-    return False
+    return None
+
+
+def editor_only(path):
+    return (assembly_definition(path, root) or {}).get("includePlatforms") == ["Editor"]
 
 
 def portable(relative):
@@ -93,8 +99,22 @@ def portable(relative):
 
 def ships_to_people(relative):
     parts = relative.parts
-    package = parts[0] == "packages" or parts[:2] == ("inbetween", "unity")
-    return package and ("Runtime" in parts or any(part.startswith("Samples~") for part in parts))
+    if parts[0] == "packages":
+        package = parts[:2]
+    elif parts[:2] == ("inbetween", "unity"):
+        package = parts[:3]
+    else:
+        return False
+    if len(parts) <= len(package):
+        return False
+    if "Runtime" in parts or any(part.startswith("Samples~") for part in parts):
+        return True
+    if any(not imported(part) for part in parts[len(package):]):
+        return False
+    assembly = assembly_definition(root / relative, root.joinpath(*package))
+    return (assembly is not None and assembly.get("includePlatforms") != ["Editor"]
+            and "UNITY_INCLUDE_TESTS" not in assembly.get("defineConstraints", [])
+            and "TestAssemblies" not in assembly.get("optionalUnityReferences", []))
 
 
 def demo_sample(relative):
