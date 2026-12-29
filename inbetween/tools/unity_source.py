@@ -9,12 +9,13 @@ sys.path.insert(0, str(ROOT.parent / "eng"))
 from unity_assets import check_assets, mirror_files
 
 PACKAGE = ROOT / "unity/com.sa.inbetween"
-OUTPUT = PACKAGE / "Runtime/Portable"
+OUTPUT = PACKAGE
+LAYERS = ("Soma", "Contract", "Engine", "Generators")
 
 
 def generate():
     dependencies = {}
-    for layer in ("Soma", "Contract", "Engine", "Generators"):
+    for layer in LAYERS:
         name = "SA.Inbetween." + layer
         source = ROOT / "src" / name
         project = ET.parse(source / (name + ".csproj"))
@@ -23,7 +24,7 @@ def generate():
         friends = [node.attrib["Include"] for node in project.iter("InternalsVisibleTo")]
         assembly = dict(name=name, references=dependencies[name], overrideReferences=True,
                         precompiledReferences=[], noEngineReferences=True, autoReferenced=True)
-        folder = Path(layer)
+        folder = Path(name)
         yield folder / (name + ".asmdef"), json.dumps(assembly, indent=2) + "\n"
         if friends:
             yield folder / "AssemblyInfo.cs", "".join(
@@ -40,7 +41,7 @@ def generate():
 def sync(check):
     expected = dict(generate())
     check_assets(ROOT / "unity", generated={OUTPUT / path for path in expected}, require_meta=False)
-    actual = {p.relative_to(OUTPUT) for p in mirror_files(OUTPUT) if p.suffix != ".meta"}
+    actual = {p.relative_to(OUTPUT) for layer in LAYERS for p in mirror_files(OUTPUT / ("SA.Inbetween." + layer)) if p.suffix != ".meta"}
     errors = []
     for path, content in expected.items():
         target = OUTPUT / path

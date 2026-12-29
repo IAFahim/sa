@@ -36,7 +36,7 @@ class UnitySourceTests(unittest.TestCase):
                 manifest = json.loads((work / package / "artifact.json").read_bytes())
                 self.assertCountEqual(names, manifest["assemblies"])
                 for name in names:
-                    directory = work / package / "Runtime" / name
+                    directory = work / package / name
                     assembly = json.loads((directory / f"{name}.asmdef").read_bytes())
                     self.assertFalse(assembly["autoReferenced"])
                     self.assertTrue(assembly["noEngineReferences"])
@@ -52,7 +52,7 @@ class UnitySourceTests(unittest.TestCase):
                 "SA.Balance.Arms": (reactions, ["SA.Balance", "SA.Balance.Abstractions", "SA.Humanoid", "SA.Motion"]),
             }
             for name, (package, references) in extensions.items():
-                path = work / package / "Runtime" / name / f"{name}.asmdef"
+                path = work / package / name / f"{name}.asmdef"
                 assembly = json.loads(path.read_bytes())
                 self.assertEqual(references, assembly["references"])
                 assembly["autoReferenced"] = True
@@ -62,7 +62,7 @@ class UnitySourceTests(unittest.TestCase):
             for name in extensions:
                 self.assertIn(f"{name}.asmdef", drift.stderr)
             self.assertEqual(0, run().returncode)
-            runtime = work / bridge / "Runtime"
+            runtime = work / bridge
             content = runtime / "SA.Animation.Content/SA.Animation.Content.asmdef"
             definition = json.loads(content.read_bytes())
             self.assertEqual(["SA.Animation", "SA.Motion", "SA.Shape"], definition["references"])
@@ -92,14 +92,14 @@ class UnitySourceTests(unittest.TestCase):
                     (directory / ignored / "SA.Motion.dll").touch()
                 self.assertEqual(0, run("--check").returncode)
                 orphan = directory / "Plugins.meta"
-                shutil.copyfile(root / bridge / "Runtime/Plugins.meta", orphan)
+                shutil.copyfile(root / bridge / "Plugins.meta", orphan)
                 self.assertIn(f"Orphan Unity metadata: {orphan}", run("--check").stderr)
                 plugins = directory / "Plugins"
                 plugins.mkdir()
                 self.assertEqual(0, run("--check").returncode)
                 orphan.unlink()
                 self.assertIn(f"Missing Unity metadata: {orphan}", run("--check").stderr)
-                shutil.copyfile(root / bridge / "Runtime/Plugins.meta", orphan)
+                shutil.copyfile(root / bridge / "Plugins.meta", orphan)
                 new_source = plugins / "ReviewProbe.gen.cs"
                 new_source.touch()
                 self.assertIn(f"Missing Unity metadata: {new_source}.meta", run("--check").stderr)
@@ -113,11 +113,16 @@ class UnitySourceTests(unittest.TestCase):
             meta.unlink()
             result = run("--check")
             self.assertNotEqual(0, result.returncode)
-            for path in (actual, meta, extra):
+            for path in (actual, extra):
                 self.assertIn(str(path.relative_to(work)), result.stderr)
             self.assertEqual(b"drift", actual.read_bytes())
             self.assertTrue(extra.exists())
             self.assertFalse(meta.exists())
+            missing = run()
+            self.assertNotEqual(0, missing.returncode)
+            self.assertIn(f"Missing Unity metadata: {meta}", missing.stderr)
+            self.assertFalse(meta.exists())
+            meta.write_bytes(guid)
             self.assertEqual(0, run().returncode)
             self.assertEqual((root / "src/SA.Motion" / source).read_bytes(), actual.read_bytes())
             self.assertEqual(guid, meta.read_bytes())
@@ -156,7 +161,7 @@ class UnitySourceTests(unittest.TestCase):
                     target = directory / package.name
                     shutil.copytree(package, target)
                     check_assets(directory)
-                    folder = target / "Runtime" if (target / "Runtime").is_dir() else target / "Editor"
+                    folder = next(p.parent for p in sorted(target.glob("*/*.asmdef")))
                     for asset in (folder, next(folder.rglob("*.cs"))):
                         meta = asset.with_name(asset.name + ".meta")
                         meta.unlink()

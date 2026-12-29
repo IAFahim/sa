@@ -35,31 +35,31 @@ reflection_sites = {
         'using System.Reflection.Metadata;',
         'using System.Reflection.PortableExecutable;',
     ),
-    "inbetween/unity/com.sa.inbetween.install/Editor/InbetweenSetup.cs": (
+    "inbetween/unity/com.sa.inbetween.install/SA.Inbetween.Install.Editor/InbetweenSetup.cs": (
         'var assetType = Type.GetType("UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset, Unity.RenderPipelines.Universal.Runtime");',
         'var dataType = Type.GetType("UnityEngine.Rendering.Universal.UniversalRendererData, Unity.RenderPipelines.Universal.Runtime");',
         'var create = assetType.GetMethods().FirstOrDefault(m => m.Name == "Create" && m.GetParameters().Length == 1);',
     ),
-    "inbetween/unity/com.sa.inbetween.sa/Editor/InbetweenRecipeEditor.cs": (
+    "inbetween/unity/com.sa.inbetween.sa/SA.Inbetween.Clips.Editor/InbetweenRecipeEditor.cs": (
         'var type = typeof(UnityEditor.Editor).Assembly.GetType("UnityEditor.GameView");',
     ),
-    "inbetween/unity/com.sa.inbetween.sa/Editor/SaClipFbxExport.cs": (
+    "inbetween/unity/com.sa.inbetween.sa/SA.Inbetween.Clips.Editor/SaClipFbxExport.cs": (
         'var method = typeof(EditorSceneManager).GetMethod("ClearSceneDirtiness", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);',
     ),
-    "inbetween/unity/com.sa.inbetween.sa.timeline/Editor/Gen/GenOutputs.cs": (
+    "inbetween/unity/com.sa.inbetween.sa.timeline/SA.Inbetween.Timeline.Editor/Gen/GenOutputs.cs": (
         'static readonly System.Reflection.MethodInfo CalculateHolds =',
         'typeof(TimelineClip).Assembly.GetType("UnityEngine.Timeline.Extrapolation")?.GetMethod("CalculateExtrapolationTimes", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);',
     ),
-    "inbetween/unity/com.sa.inbetween.sa.timeline/Editor/Gen/GenPlanJson.cs": (
+    "inbetween/unity/com.sa.inbetween.sa.timeline/SA.Inbetween.Timeline.Editor/Gen/GenPlanJson.cs": (
         'using System.Reflection;',
         'var field = clip.GetType().GetField("Payload", BindingFlags.Instance | BindingFlags.Public);',
         'var fields = value.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public).OrderBy(f => f.MetadataToken).ToList();',
     ),
-    "inbetween/unity/com.sa.inbetween.sa.timeline/Editor/Gen/GenPlanner.cs": (
+    "inbetween/unity/com.sa.inbetween.sa.timeline/SA.Inbetween.Timeline.Editor/Gen/GenPlanner.cs": (
         'if (type.IsAbstract || type.IsGenericTypeDefinition || type.GetConstructor(Type.EmptyTypes) == null) continue;',
         'if (!type.IsAbstract && type.GetConstructor(Type.EmptyTypes) != null)',
     ),
-    "inbetween/unity/com.sa.inbetween.sa.timeline/Tests/Editor/ChainTests.cs": (
+    "inbetween/unity/com.sa.inbetween.sa.timeline/SA.Inbetween.Timeline.Tests/ChainTests.cs": (
         'var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;',
         'var handled = (System.Collections.IEnumerable)editor.GetType("UnityEditor.Timeline.TypeUtility").GetMethod("GetPlayableAssetsHandledByTrack", flags).Invoke(null, new object[] { typeof(ChainTrack) });',
         'var fieldType = editor.GetType("UnityEditor.Timeline.ObjectReferenceField");',
@@ -84,9 +84,11 @@ def editor_only(path):
 def portable(relative):
     parts = relative.parts
     return (parts[0] == "src" or parts[:2] == ("inbetween", "src")
-            or parts[:5] == ("inbetween", "unity", "com.sa.inbetween", "Runtime", "Portable")
-            or len(parts) >= 4 and parts[0] == "packages" and parts[2] == "Runtime" and parts[3] in {
-                "SA.Motion", "SA.Animation", "SA.Animation.Content", "SA.Shape", "SA.Humanoid", "SA.Balance"})
+            or len(parts) >= 4 and parts[:3] == ("inbetween", "unity", "com.sa.inbetween") and parts[3] in {
+                "SA.Inbetween.Soma", "SA.Inbetween.Contract", "SA.Inbetween.Engine", "SA.Inbetween.Generators"}
+            or len(parts) >= 3 and parts[0] == "packages" and parts[2] in {
+                "SA.Motion", "SA.Animation", "SA.Animation.Content", "SA.Shape", "SA.Soma",
+                "SA.Humanoid", "SA.Balance", "SA.Balance.Abstractions", "SA.Balance.Arms"})
 
 
 def ships_to_people(relative):

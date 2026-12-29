@@ -45,7 +45,7 @@ and pick a file. With Studio Authoring installed, **SA rig and animation setting
 keys stable across model renames, give clips explicit names in **Resolved animations**.
 When two source clips share a name, give each a distinct key before exporting.
 
-[ThreeBoneRig.json](Tests/Editor/ThreeBoneRig.json) shows version 1. The rig name identifies
+[ThreeBoneRig.json](SA.Tests/ThreeBoneRig.json) shows version 1. The rig name identifies
 the binding. The first `rigClipCount` entries of `clips` are the rig's resolved slots in bake
 order. Additional entries supply explicit Shared Family clips. Bind autoplay, motion rows,
 database entries and reactions by `key`. Each clip records seconds, loop, effective in-place,

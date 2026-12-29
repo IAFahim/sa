@@ -3,7 +3,7 @@ The measurements below are historical v0.2 results. The 0.3 shared-asset refacto
 Benchmark
 =========
 
-Measured with the explicit tests in `Tests/Editor/Benchmarks.cs`: a Kyle-sized rig (49 bones, 5 clips, four synced override states plus one masked additive state) per character, SA's real systems, 200 frames after 60 warm-up frames, the GPU synchronized by reading back one skin matrix.
+Measured with the explicit tests in `SA.Tests/Benchmarks.cs`: a Kyle-sized rig (49 bones, 5 clips, four synced override states plus one masked additive state) per character, SA's real systems, 200 frames after 60 warm-up frames, the GPU synchronized by reading back one skin matrix.
 
 Machine: Intel Core i9-14900K, Mesa Intel Graphics (RPL-S), OpenGLCore, Linux.
 
