@@ -273,6 +273,94 @@ namespace SA.Animation.Tests
             NormalizedPhase = time
         };
 
+        [Theory]
+        [InlineData(0.997f, 0.997f)]
+        [InlineData(0.997f, 0.996f)]
+        [InlineData(0.999f, 0.999f)]
+        public void MotionWarpDoesNotCorrectWithoutForwardAlphaProgress(float previous, float next)
+        {
+            var window = new MotionWarpWindow
+            {
+                TargetPosition = new Float3(2f, 1f, 3f),
+                TargetRotation = Quaternion.AxisAngle(new Float3(0f, 1f, 0f), Scalar.Pi * 0.5f),
+                StartPhase = 0f,
+                EndPhase = 1f,
+                WarpTranslation = 1,
+                WarpRotation = 1
+            };
+            var delta = new Float3(.125f, -.25f, .5f);
+            var step = MotionWarp.EvaluateStep(Float3.Zero, Quaternion.Identity, previous, next, window, delta);
+            Assert.Equal(delta, step.DeltaPosition);
+            Assert.Equal(Quaternion.Identity, step.NewRotation);
+            var pose = Pose.Identity;
+            for (int i = 0; i < 4; i++)
+                pose = MotionWarp.WarpPoseWorld(pose, previous, previous, window);
+            Assert.Equal(Float3.Zero, pose.Position);
+            Assert.Equal(Quaternion.Identity, pose.Rotation);
+        }
+
+        [Fact]
+        public void MotionWarpWaitsForRoundedAlphaToAdvanceNearTheEnd()
+        {
+            var previous = .997f;
+            var next = BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(previous) + 1);
+            var target = new Float3(2f, 1f, 3f);
+            var rotation = Quaternion.AxisAngle(new Float3(0f, 1f, 0f), Scalar.Pi * 0.5f);
+            var window = new MotionWarpWindow
+            {
+                TargetPosition = target,
+                TargetRotation = rotation,
+                StartPhase = 0f,
+                EndPhase = 1f,
+                WarpTranslation = 1,
+                WarpRotation = 1
+            };
+            var alpha = MotionWarp.SmoothAlpha(previous, window.StartPhase, window.EndPhase);
+            Assert.True(next > previous);
+            Assert.True(alpha < 1f && 1f - alpha <= 1e-4f);
+            Assert.Equal(alpha, MotionWarp.SmoothAlpha(next, window.StartPhase, window.EndPhase));
+
+            var held = MotionWarp.WarpPoseWorld(Pose.Identity, previous, next, window);
+            Assert.Equal(Float3.Zero, held.Position);
+            Assert.Equal(Quaternion.Identity, held.Rotation);
+            var finished = MotionWarp.WarpPoseWorld(held, next, 1f, window);
+            Assert.Equal(target, finished.Position);
+            Assert.True(Scalar.Abs(Quaternion.Dot(rotation, finished.Rotation)) > .99999f);
+        }
+
+        [Fact]
+        public void MotionWarpPausedFramesKeepPoseAcrossWindowBoundariesAndCaps()
+        {
+            var window = new MotionWarpWindow
+            {
+                TargetPosition = new Float3(2f, 1f, 3f),
+                TargetRotation = Quaternion.AxisAngle(new Float3(0f, 1f, 0f), Scalar.Pi * 0.5f),
+                StartPhase = .2f,
+                EndPhase = .8f,
+                WarpTranslation = 1,
+                WarpRotation = 1
+            };
+            int nearEnd = 0;
+            for (int i = 0; i <= 4096; i++)
+            {
+                float phase = i / 4096f;
+                var alpha = MotionWarp.SmoothAlpha(phase, window.StartPhase, window.EndPhase);
+                if (alpha < 1f && 1f - alpha <= 1e-4f) nearEnd++;
+                foreach (float cap in new[] { 0f, .01f })
+                {
+                    window.MaxTranslationPerStep = cap;
+                    var pose = MotionWarp.WarpPoseWorld(Pose.Identity, phase, phase, window);
+                    Assert.Equal(Float3.Zero, pose.Position);
+                    Assert.Equal(Quaternion.Identity, pose.Rotation);
+                }
+            }
+            Assert.True(nearEnd > 0);
+            window.MaxTranslationPerStep = 0f;
+            var end = MotionWarp.WarpPoseWorld(Pose.Identity, .799f, .8f, window);
+            Assert.Equal(window.TargetPosition, end.Position);
+            Assert.True(Scalar.Abs(Quaternion.Dot(window.TargetRotation, end.Rotation)) > .99999f);
+        }
+
         [Fact]
         public void MotionWarpConvergesExactlyToTargetTransformAtWindowEnd()
         {
