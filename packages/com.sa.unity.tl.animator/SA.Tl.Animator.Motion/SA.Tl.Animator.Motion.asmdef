@@ -1,0 +1,8 @@
+{
+  "name": "SA.Tl.Animator.Motion",
+  "references": ["SA.Tl", "SA.Tl.Animator", "SA.Runtime", "SA.Animation", "SA.Motion", "Tl.Core", "Tl.Unity", "Tl.Unity.Tracks", "Unity.Mathematics"],
+  "versionDefines": [
+    { "name": "com.sa.motion.unity", "expression": "", "define": "SA_TL_MOTION" }
+  ],
+  "defineConstraints": ["SA_TL_MOTION"]
+}

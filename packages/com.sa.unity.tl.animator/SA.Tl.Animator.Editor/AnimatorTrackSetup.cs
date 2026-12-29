@@ -20,7 +20,7 @@ namespace SA.Tl.Editor
             }
             var count = Import(player, timeline);
             if (count == 0)
-                Debug.LogWarning($"{player.name}: assign an AnimationClip on an SA Play Clip or Scrub Clip and bind its Tl track to an Animator GameObject.", player);
+                Debug.LogWarning($"{player.name}: assign an AnimationClip on an SA Play Clip, Scrub Clip or Play Layer and bind its Tl track to a GameObject with an Animator.", player);
             else
                 Debug.Log($"{player.name}: bound {count} animation clips. Scrub Timeline to preview and save the scene for playback.", player);
         }
@@ -40,6 +40,10 @@ namespace SA.Tl.Editor
                         count += Bind<AnimatorPlayClip, PlayClip>(player, track, play.Clip);
                     if (clip.Data is SA_Tl_ScrubClip_TlData scrub)
                         count += Bind<AnimatorScrubClip, ScrubClip>(player, track, scrub.Clip);
+#if SA_TL_MOTION
+                    if (clip.Data is SA_Tl_LayeredClip_TlData layer)
+                        count += Bind<AnimatorPlayLayer, LayeredClip>(player, track, layer.Clip);
+#endif
                 }
             }
             if (count > 0)
