@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using SA.Motion.Numerics;
 
@@ -69,24 +70,9 @@ namespace SA.Animation
 
             var remaining = 1f - prevAlpha;
             var stepFraction = remaining > 1e-4f ? Clamp01((nextAlpha - prevAlpha) / remaining) : 1f;
-            var finalDelta = safeDelta;
-
-            if (window.WarpTranslation != 0 && window.TargetPosition.IsFinite)
-            {
-                var predictedPos = safePos + safeDelta;
-                var error = window.TargetPosition - predictedPos;
-                if (window.PreserveVerticalOffset != 0)
-                    error.Y = 0f;
-                var correction = error * stepFraction;
-                if (Scalar.IsFinite(window.MaxTranslationPerStep) && window.MaxTranslationPerStep > 0f)
-                {
-                    var lenSq = correction.LengthSquared;
-                    var maxSq = window.MaxTranslationPerStep * window.MaxTranslationPerStep;
-                    if (lenSq > maxSq && lenSq > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
-                        correction = correction * (window.MaxTranslationPerStep / (float)Math.Sqrt(lenSq));
-                }
-                finalDelta = finalDelta + correction;
-            }
+            var finalDelta = window.WarpTranslation != 0 && window.TargetPosition.IsFinite
+                ? TranslationDelta(safePos, safeDelta, window, stepFraction)
+                : safeDelta;
 
             var nextRot = safeRot;
             if (window.WarpRotation != 0 && window.TargetRotation.IsValidRotation)
@@ -103,6 +89,51 @@ namespace SA.Animation
                 Active = 1
             };
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Float3 TranslationDelta(Float3 position, Float3 delta, in MotionWarpWindow window, float fraction)
+        {
+            var error = window.TargetPosition - (position + delta);
+            if (window.PreserveVerticalOffset != 0)
+                error.Y = 0f;
+            var correction = error * fraction;
+            var cap = Scalar.Finite(window.MaxTranslationPerStep);
+            if (cap > 0f)
+            {
+                var lengthSquared = correction.LengthSquared;
+                if (!Scalar.IsFinite(lengthSquared))
+                    return WideTranslationDelta(position, delta, window, fraction, cap);
+                var capSquared = cap * cap;
+                if (lengthSquared > capSquared && lengthSquared > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
+                    correction = correction * (cap / (float)Math.Sqrt(lengthSquared));
+            }
+            var corrected = delta + correction;
+            return corrected.IsFinite ? corrected : WideTranslationDelta(position, delta, window, fraction, cap);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static Float3 WideTranslationDelta(Float3 position, Float3 delta, in MotionWarpWindow window, float fraction, float cap)
+        {
+            var target = window.TargetPosition;
+            var x = ((double)target.X - position.X - delta.X) * fraction;
+            var y = window.PreserveVerticalOffset == 0 ? ((double)target.Y - position.Y - delta.Y) * fraction : 0d;
+            var z = ((double)target.Z - position.Z - delta.Z) * fraction;
+            var scale = 1d;
+            if (cap > 0f)
+            {
+                var length = Math.Sqrt(x * x + y * y + z * z);
+                if (length > cap)
+                    scale = cap / length;
+            }
+            scale = Math.Min(scale, RepresentableCorrectionScale(x, delta.X));
+            scale = Math.Min(scale, RepresentableCorrectionScale(y, delta.Y));
+            scale = Math.Min(scale, RepresentableCorrectionScale(z, delta.Z));
+            return new Float3((float)(delta.X + x * scale), (float)(delta.Y + y * scale), (float)(delta.Z + z * scale));
+        }
+
+        static double RepresentableCorrectionScale(double correction, float delta) => correction > 0d
+            ? ((double)float.MaxValue - delta) / correction
+            : correction < 0d ? ((double)float.MaxValue + delta) / -correction : 1d;
 
         public static Pose WarpPoseWorld(in Pose currentPose, float previousPhase, float nextPhase, in MotionWarpWindow window)
         {
