@@ -127,7 +127,7 @@ namespace SA.Tl
             if (!mixGraph.IsValid())
                 BeginGraph();
             ref var slot = ref slots[request.Layer];
-            var mode = (byte)request.BlendMode;
+            var mode = request.BlendModeValue;
             var fade = Math.Max(0f, request.BlendSeconds);
             if (fade > 0 && slot.current.playable.IsValid() &&
                 (slot.mask != request.MaskMode || slot.mode != mode || slot.previous.playable.IsValid()))
