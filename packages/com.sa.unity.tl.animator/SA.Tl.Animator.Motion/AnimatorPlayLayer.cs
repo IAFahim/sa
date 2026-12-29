@@ -4,6 +4,11 @@ using Tl.Unity;
 using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
+#if SA_TL_ECS
+using LayerBlend = SA.ClipMode;
+#else
+using LayerBlend = SA.Animation.ClipMode;
+#endif
 #if UNITY_EDITOR
 using UnityEditor.SceneManagement;
 using UnityEngine.SceneManagement;
@@ -54,7 +59,7 @@ namespace SA.Tl
             public Voice current;
             public Voice previous;
             public LayerMaskMode mask;
-            public byte mode;
+            public LayerBlend mode;
             public int stopTick;
             public int fadeTick;
             public float fadeSeconds;
@@ -127,7 +132,7 @@ namespace SA.Tl
             if (!mixGraph.IsValid())
                 BeginGraph();
             ref var slot = ref slots[request.Layer];
-            var mode = (byte)request.BlendMode;
+            var mode = request.BlendMode;
             var fade = Math.Max(0f, request.BlendSeconds);
             if (fade > 0 && slot.current.playable.IsValid() &&
                 (slot.mask != request.MaskMode || slot.mode != mode || slot.previous.playable.IsValid()))
@@ -180,7 +185,7 @@ namespace SA.Tl
                 mask = FullBodyMask();
             if (mask != null)
                 mixer.SetLayerMaskFromAvatarMask(request.Layer, mask);
-            mixer.SetLayerAdditive(request.Layer, mode == 1);
+            mixer.SetLayerAdditive(request.Layer, mode == LayerBlend.Additive);
             slot.mask = request.MaskMode;
             slot.mode = mode;
         }
