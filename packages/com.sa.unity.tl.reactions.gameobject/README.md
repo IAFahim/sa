@@ -2,7 +2,7 @@
 
 Install this package to drive an existing GameObject physics rig from **SA/Reaction Drive**. It uses Unity's built-in 3D Physics module and the SA Timeline Clips package. It works in a project without the SA Motion package, Entities or DOTS Physics.
 
-The installed Tl Unity revision must contain **Tl #867**, commit `2059bf13dac27f4cd320944d93e1675722d96290` or later, which provides `TlDirector.IsLiveForwardPlayback`. Select that revision explicitly when adding Tl Unity from Git or from a local checkout. Older builds can carry the same package version.
+The installed Tl Unity revision must contain **Tl #867**, commit `2ceb4a9e6b945e8dd0c4f6080b5bedbf75bdd88c` or later, which provides `TlDirector.IsLiveForwardPlayback` with the native pause and rewind handling used by Reaction Drive. Select that revision explicitly when adding Tl Unity from Git or from a local checkout. Older builds can carry the same package version.
 
 ## Bind an existing rig
 
