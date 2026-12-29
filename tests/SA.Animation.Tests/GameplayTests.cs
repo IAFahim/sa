@@ -300,6 +300,28 @@ namespace SA.Animation.Tests
         }
 
         [Fact]
+        public void MotionWarpOrdinaryPauseKeepsTheIncomingRotationBits()
+        {
+            var original = Pose.Identity;
+            original.Position = new Float3(1f, -2f, 3f);
+            original.Rotation = new Quaternion(0f, BitConverter.Int32BitsToSingle(0x3ba30632), 0f, BitConverter.Int32BitsToSingle(0x3f7fff30));
+            Assert.NotEqual(original.Rotation, Quaternion.Normalize(original.Rotation));
+            var window = new MotionWarpWindow
+            {
+                TargetPosition = new Float3(4f, 5f, 6f), TargetRotation = Quaternion.Identity,
+                EndPhase = 1f, WarpTranslation = 1, WarpRotation = 1
+            };
+
+            var pose = original;
+            for (var frame = 0; frame < 512; frame++)
+            {
+                pose = MotionWarp.WarpPoseWorld(pose, .5f, .5f, window);
+                Assert.Equal(original.Position, pose.Position);
+                Assert.Equal(original.Rotation, pose.Rotation);
+            }
+        }
+
+        [Fact]
         public void MotionWarpWithoutAlphaProgressReturnsOnlyFiniteRootMotionAndNormalizesRotation()
         {
             var position = new Float3(-float.MaxValue, 1f, 2f);
