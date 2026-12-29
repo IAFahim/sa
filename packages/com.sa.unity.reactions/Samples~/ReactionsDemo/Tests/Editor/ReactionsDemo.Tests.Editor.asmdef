@@ -8,6 +8,7 @@
     "ReactionsDemo.Editor",
     "SA.Editor",
     "Unity.Entities",
+    "Unity.Mathematics",
     "Unity.Physics",
     "SA.Reactions.Character"
   ],

@@ -1,0 +1,9 @@
+{
+  "name": "SA.Tl.Reactions.GameObject.Tests",
+  "references": ["SA.Tl", "SA.Tl.Reactions.GameObject", "Tl.Core", "Tl.Unity", "Tl.Unity.Tracks", "Tl.Unity.Tracks.Editor", "Unity.Timeline", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+  "includePlatforms": ["Editor"],
+  "overrideReferences": true,
+  "precompiledReferences": ["nunit.framework.dll"],
+  "autoReferenced": false,
+  "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}

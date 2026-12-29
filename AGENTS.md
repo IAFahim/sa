@@ -24,7 +24,7 @@ Default to `src/`. Move code to `packages/` only when it cannot compile without 
 
 ## Shared portable source
 
-The active repository is [IAFahim/sa](https://github.com/IAFahim/sa), checked out at `libs/sa` in Studio. Keep engine-free code in `src/` and Inbetween's portable code in `inbetween/src/`. After editing a mirrored assembly run `tools/sync-unity.sh`, then `tools/sync-unity.sh --check`. Commit both sides. The generator owns `Runtime/<assembly>/` for SA.Motion, SA.Animation, SA.Animation.Content and SA.Shape in com.sa.motion.unity and SA.Humanoid and SA.Balance in com.sa.unity.reactions. It regenerates those folders from source, including metadata and assembly references. Put host adapters outside them. Use explicit asmdef references to portable assemblies. Keep NuGet binaries under build output. Run `python3 tests/test_unity_sync.py` when changing the mirror contract.
+The active repository is [IAFahim/sa](https://github.com/IAFahim/sa), checked out at `libs/sa` in Studio. Keep engine-free code in `src/` and Inbetween's portable code in `inbetween/src/`. After editing a mirrored assembly run `tools/sync-unity.sh`, then `tools/sync-unity.sh --check`. Commit both sides. The generator owns `<assembly>/` for SA.Motion, SA.Animation, SA.Animation.Content, SA.Shape and SA.Soma in com.sa.motion.unity and SA.Humanoid, SA.Balance, SA.Balance.Abstractions and SA.Balance.Arms in com.sa.unity.reactions. It regenerates those source files from `src/` while preserving Unity-generated `.meta` files. Put host adapters outside them. Use explicit asmdef references to portable assemblies. Keep NuGet binaries under build output. Run `python3 tests/test_unity_sync.py` when changing the mirror contract.
 
 ## Build it for a person
 
