@@ -364,6 +364,20 @@ namespace SA.Animation.Tests
         }
 
         [Fact]
+        public void AdvancingUncappedWarpPreservesDirectionWhenSaturatingTheDelta()
+        {
+            var position = new Float3(-float.MaxValue, 0f, 0f);
+            var window = new MotionWarpWindow
+            {
+                TargetPosition = new Float3(float.MaxValue, float.MaxValue, 0f), EndPhase = 1f, WarpTranslation = 1
+            };
+
+            var step = MotionWarp.EvaluateStep(position, Quaternion.Identity, 0f, 1f, window, Float3.Zero);
+
+            Assert.Equal(new Float3(float.MaxValue, float.MaxValue * .5f, 0f), step.DeltaPosition);
+        }
+
+        [Fact]
         public void AdvancingWarpPreservesVerticalMotionAndHandlesAnOverflowingPredictedPosition()
         {
             var position = new Float3(float.MaxValue, -float.MaxValue, 0f);
@@ -394,6 +408,23 @@ namespace SA.Animation.Tests
             var step = MotionWarp.EvaluateStep(position, Quaternion.Identity, 0f, .5f, window, delta);
 
             Assert.Equal(delta, step.DeltaPosition);
+        }
+
+        [Theory]
+        [InlineData(0f, 7f, 6f)]
+        [InlineData(5f, 4f, 2f)]
+        public void AdvancingWarpPreservesOrdinaryFloatCorrection(float cap, float expectedX, float expectedY)
+        {
+            var position = new Float3(2f, -7f, 3f);
+            var delta = new Float3(1f, -2f, 1f);
+            var window = new MotionWarpWindow
+            {
+                TargetPosition = new Float3(15f, 7f, 4f), EndPhase = 1f, WarpTranslation = 1, MaxTranslationPerStep = cap
+            };
+
+            var step = MotionWarp.EvaluateStep(position, Quaternion.Identity, 0f, .5f, window, delta);
+
+            Assert.Equal(new Float3(expectedX, expectedY, 1f), step.DeltaPosition);
         }
 
         [Fact]
