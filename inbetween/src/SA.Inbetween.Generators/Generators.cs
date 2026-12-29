@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -376,8 +377,10 @@ public sealed class PortedGenerator : IMotionGenerator
             var context = request.Request.Context;
             var count = request.Request.Targets.Length;
             var results = new GenerationResult[count];
+            var wantTiming = request.Request.Config.WantTiming;
             for (var k = 0; k < count; k++)
             {
+                var started = wantTiming ? Stopwatch.GetTimestamp() : 0L;
                 var encoded = EngineEncoder.Encode(request, k, context);
                 if (encoded.TryGetFault(out var encodeFault))
                 {
@@ -385,7 +388,9 @@ public sealed class PortedGenerator : IMotionGenerator
                 }
 
                 encoded.TryGetValue(out var inputs);
+                var networkStarted = wantTiming ? Stopwatch.GetTimestamp() : 0L;
                 var run = await Network.RunAsync(inputs, cancellationToken).ConfigureAwait(false);
+                var networkFinished = wantTiming ? Stopwatch.GetTimestamp() : 0L;
                 if (run.TryGetFault(out var runFault))
                 {
                     return Result.Error<Block<GenerationResult>, Fault>(runFault);
@@ -404,8 +409,22 @@ public sealed class PortedGenerator : IMotionGenerator
                 }
 
                 decoded.TryGetValue(out var result);
-                results[k] = result;
                 context = EngineDecoder.NextContext(result);
+                if (wantTiming)
+                {
+                    var finished = Stopwatch.GetTimestamp();
+                    var timing = new Timing(result.Timing.TokensChosen,
+                        Milliseconds(networkStarted, networkFinished), Milliseconds(started, finished));
+                    var timed = GenerationResults.Parse(result.Frames, result.Contacts, timing);
+                    if (timed.TryGetFault(out var timingFault))
+                    {
+                        return Result.Error<Block<GenerationResult>, Fault>(timingFault);
+                    }
+
+                    timed.TryGetValue(out result);
+                }
+
+                results[k] = result;
             }
 
             return Result.Ok<Block<GenerationResult>, Fault>(new Block<GenerationResult>(results));
@@ -415,4 +434,7 @@ public sealed class PortedGenerator : IMotionGenerator
             return Result.Error<Block<GenerationResult>, Fault>(Faults.Of(FaultCode.Cancelled, 0, 0));
         }
     }
+
+    private static float Milliseconds(long start, long end) =>
+        (float)((end - start) * (1000.0 / Stopwatch.Frequency));
 }
