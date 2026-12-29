@@ -232,6 +232,70 @@ public class RecipeSpec
     }
 
     [Fact]
+    public void Missing_model_digest_cannot_depend_on_destination_bytes()
+    {
+        var recipe = Fixtures.Recipe() with { Model = default };
+        var size = Recipes.CanonicalSize(recipe);
+        var a = Enumerable.Repeat((byte)0xA5, size).ToArray();
+        var b = Enumerable.Repeat((byte)0x5A, size).ToArray();
+        var expected = Faults.Of(FaultCode.Sha256Invalid, 0, 0);
+        Assert.Equal(expected, Ok.Fault(Recipes.WriteCanonical(recipe, a)));
+        Assert.Equal(expected, Ok.Fault(Recipes.WriteCanonical(recipe, b)));
+        Assert.All(a, x => Assert.Equal((byte)0xA5, x));
+        Assert.All(b, x => Assert.Equal((byte)0x5A, x));
+        Assert.Equal(default(Sha256), Recipes.Hash(recipe));
+    }
+
+    [Theory]
+    [InlineData(false, -1)]
+    [InlineData(false, 2)]
+    [InlineData(false, 256)]
+    [InlineData(true, -1)]
+    [InlineData(true, 2)]
+    [InlineData(true, 256)]
+    public void Canonical_recipe_rejects_undefined_header_enums(bool precision, int value)
+    {
+        var recipe = Fixtures.Recipe();
+        var bad = precision ? recipe with { Precision = (Precision)value } : recipe with { Backend = (Backend)value };
+        var buffer = Enumerable.Repeat((byte)0xA5, Recipes.CanonicalSize(bad)).ToArray();
+        Assert.Equal(Faults.Of(FaultCode.WireFieldOutOfRange, precision ? 1 : 0, value), Ok.Fault(Recipes.WriteCanonical(bad, buffer)));
+        Assert.All(buffer, x => Assert.Equal((byte)0xA5, x));
+        Assert.Equal(default(Sha256), Recipes.Hash(bad));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Canonical_recipe_overwrites_the_destination_and_round_trips(bool zeroDigest)
+    {
+        var recipe = Fixtures.Recipe();
+        if (zeroDigest)
+        {
+            recipe = recipe with { Model = Ok.Value(Sha256s.FromBytes(new byte[32])) };
+        }
+
+        var size = Recipes.CanonicalSize(recipe);
+        var a = Enumerable.Repeat((byte)0xA5, size).ToArray();
+        var b = Enumerable.Repeat((byte)0x5A, size).ToArray();
+        Assert.Equal(size, Ok.Value(Recipes.WriteCanonical(recipe, a)));
+        Assert.Equal(size, Ok.Value(Recipes.WriteCanonical(recipe, b)));
+        Assert.Equal(a, b);
+        Assert.Equal(recipe, Ok.Value(Recipes.ReadCanonical(a)));
+        Assert.Equal(Sha256s.Of(a), Recipes.Hash(recipe));
+    }
+
+    [Fact]
+    public void WriteCanonical_preserves_request_and_buffer_fault_precedence()
+    {
+        var r = Fixtures.Recipe() with { Model = default, Backend = (Backend)256, Precision = (Precision)(-1) };
+        var tiny = Enumerable.Repeat((byte)0xA5, 10).ToArray();
+        Assert.Equal(Faults.Of(FaultCode.WireBufferTooSmall, 0, Recipes.CanonicalSize(r)), Ok.Fault(Recipes.WriteCanonical(r, tiny)));
+        var invalid = r with { Inputs = r.Inputs with { Config = r.Inputs.Config with { AllowedTokenMin = 5 } } };
+        Assert.Equal(Faults.Of(FaultCode.AllowedTokenMinOutOfRange, 0, 5), Ok.Fault(Recipes.WriteCanonical(invalid, tiny)));
+        Assert.All(tiny, x => Assert.Equal((byte)0xA5, x));
+    }
+
+    [Fact]
     public void WriteCanonical_reports_required_size_when_buffer_is_small()
     {
         var r = Fixtures.Recipe();

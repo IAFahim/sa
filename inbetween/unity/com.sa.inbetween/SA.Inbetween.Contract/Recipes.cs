@@ -156,6 +156,21 @@ public static class Recipes
             return Result.Error<int, Fault>(Faults.Of(FaultCode.WireBufferTooSmall, 0, size));
         }
 
+        if ((uint)recipe.Backend > (uint)Backend.Ported)
+        {
+            return Result.Error<int, Fault>(Faults.Of(FaultCode.WireFieldOutOfRange, 0, (int)recipe.Backend));
+        }
+
+        if ((uint)recipe.Precision > (uint)Precision.Fp16Mixed)
+        {
+            return Result.Error<int, Fault>(Faults.Of(FaultCode.WireFieldOutOfRange, 1, (int)recipe.Precision));
+        }
+
+        if (recipe.Model.Bytes.Length != Sha256s.ByteCount)
+        {
+            return Result.Error<int, Fault>(Faults.Of(FaultCode.Sha256Invalid, 0, recipe.Model.Bytes.Length));
+        }
+
         var offset = 0;
         destination[offset] = (byte)recipe.Backend;
         offset += 1;
