@@ -383,6 +383,55 @@ namespace SA.Tests
             }
         }
 
+        struct WarpTranslationResult
+        {
+            public int Native;
+            public MotionWarpStep Step;
+        }
+
+        [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Strict)]
+        struct AdvanceWarpJob : IJob
+        {
+            public Float3 Position;
+            public Float3 Target;
+            public NativeArray<WarpTranslationResult> Result;
+
+            [BurstDiscard]
+            static void Managed(ref int native) => native = 0;
+
+            public void Execute()
+            {
+                var result = new WarpTranslationResult { Native = 1 };
+                Managed(ref result.Native);
+                var window = new MotionWarpWindow
+                {
+                    TargetPosition = Target, EndPhase = 1f, WarpTranslation = 1, MaxTranslationPerStep = 10f
+                };
+                result.Step = MotionWarp.EvaluateStep(Position, Quaternion.Identity, 0f, .5f, window, Float3.Zero);
+                Result[0] = result;
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BurstAdvancingWarpCapsLargeMixedAxisCorrection(bool oppositeExtremes)
+        {
+            var position = oppositeExtremes ? new Float3(-.75f * float.MaxValue, -float.MaxValue, 0f) : Float3.Zero;
+            var target = oppositeExtremes
+                ? new Float3(.75f * float.MaxValue, float.MaxValue, 0f)
+                : new Float3(3e20f, 4e20f, 0f);
+            using var results = new NativeArray<WarpTranslationResult>(1, Allocator.TempJob);
+            new AdvanceWarpJob { Position = position, Target = target, Result = results }.Schedule().Complete();
+
+            var result = results[0];
+            Assert.That(result.Native, Is.EqualTo(1));
+            Assert.That(result.Step.Active, Is.EqualTo(1));
+            Assert.That(result.Step.DeltaPosition.IsFinite, Is.True);
+            Assert.That(result.Step.DeltaPosition.X, Is.EqualTo(6f).Within(1e-5f));
+            Assert.That(result.Step.DeltaPosition.Y, Is.EqualTo(8f).Within(1e-5f));
+            Assert.That(result.Step.DeltaPosition.Z, Is.Zero);
+        }
+
         struct RigEpochResult
         {
             public int Native;
