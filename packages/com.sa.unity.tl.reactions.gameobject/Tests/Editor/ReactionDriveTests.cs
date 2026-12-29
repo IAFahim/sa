@@ -44,10 +44,7 @@ namespace SA.Tl.Reactions.Tests
             joint.rotationDriveMode = RotationDriveMode.Slerp;
             joint.slerpDrive = new JointDrive { positionSpring = 80, positionDamper = 6, maximumForce = 100 };
 
-            var receiver = TypeCache.GetTypesDerivedFrom<TlBinding>().SingleOrDefault(type =>
-                typeof(TlBinding<TimelineReactionClip>).IsAssignableFrom(type) && !type.IsAbstract);
-            Assert.That(receiver, Is.Not.Null, "Install the opt-in ordinary Reaction Drive receiver.");
-            using var inspector = new SerializedObject(root.gameObject.AddComponent(receiver));
+            using var inspector = new SerializedObject(root.gameObject.AddComponent<GameObjectReactionDrive>());
             inspector.FindProperty("hitBody").objectReferenceValue = body;
             inspector.FindProperty("hitPoint").objectReferenceValue = point;
             inspector.FindProperty("fullHitImpulse").floatValue = 4f;
@@ -189,6 +186,12 @@ namespace SA.Tl.Reactions.Tests
                 Assert.That(body.linearVelocity.z, Is.EqualTo(-1f).Within(.001f));
                 Assert.That(joint.slerpDrive.positionSpring, Is.EqualTo(60f));
 
+                binding.QueueSample(new ReactionSample { PhysicsWeight = 2f, HitImpulseWeight = 3f }, true);
+                binding.FixedUpdate();
+                physics.Simulate(Time.fixedDeltaTime);
+                Assert.That(body.linearVelocity.z, Is.EqualTo(-3f).Within(.001f));
+                Assert.That(joint.slerpDrive.positionSpring, Is.Zero);
+
                 var sample = new ReactionSample { PhysicsWeight = .5f, HitImpulseWeight = .25f };
                 binding.QueueSample(sample, true);
                 binding.FixedUpdate();
@@ -214,6 +217,43 @@ namespace SA.Tl.Reactions.Tests
             finally
             {
                 Object.DestroyImmediate(actor);
+            }
+            yield return SceneManager.UnloadSceneAsync(stage);
+        }
+
+        [UnityTest]
+        public IEnumerator AnotherActorsBodyIsRejectedBeforeChangingEitherRig()
+        {
+            yield return new EnterPlayMode();
+            var stage = SceneManager.CreateScene("Reaction Owners " + Guid.NewGuid().ToString("N"),
+                new CreateSceneParameters(LocalPhysicsMode.Physics3D));
+            var host = Spawn(stage, "Director");
+            try
+            {
+                var actor = Spawn(stage, "Runner", host.transform);
+                var neighbor = Spawn(stage, "Neighbor", host.transform);
+                var (body, joint) = Rig(stage, actor.transform);
+                var (other, otherJoint) = Rig(stage, neighbor.transform);
+                var binding = actor.GetComponent<GameObjectReactionDrive>();
+                using (var properties = new SerializedObject(binding))
+                {
+                    properties.FindProperty("hitBody").objectReferenceValue = other;
+                    properties.ApplyModifiedPropertiesWithoutUndo();
+                }
+                var director = host.AddComponent<TlDirector>();
+                Assert.That(binding.TryBeginTicks(director, 60), Is.True);
+                binding.QueueSample(new ReactionSample { PhysicsWeight = .5f, HitImpulseWeight = 1f, TriggerRagdoll = true }, true);
+                LogAssert.Expect(LogType.Warning, "Runner: assign this actor's dynamic Hit Body and Hit Point and its existing dynamic Slerp Drives.");
+                binding.FixedUpdate();
+                stage.GetPhysicsScene().Simulate(Time.fixedDeltaTime);
+                Assert.That(body.linearVelocity, Is.EqualTo(Vector3.zero));
+                Assert.That(other.linearVelocity, Is.EqualTo(Vector3.zero));
+                Assert.That(joint.slerpDrive.positionSpring, Is.EqualTo(80f));
+                Assert.That(otherJoint.slerpDrive.positionSpring, Is.EqualTo(80f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
             }
             yield return SceneManager.UnloadSceneAsync(stage);
         }

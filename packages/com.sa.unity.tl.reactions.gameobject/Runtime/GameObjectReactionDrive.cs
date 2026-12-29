@@ -145,7 +145,7 @@ namespace SA.Tl.Reactions
                     if (connected != null && connected.GetComponentInParent<GameObjectReactionDrive>() != this)
                         return false;
                     var drive = joint.slerpDrive;
-                    if (!(drive.positionSpring > 0f || drive.positionDamper > 0f) || !(drive.maximumForce > 0f))
+                    if (!HasStrength(drive))
                         return false;
                     for (var j = 0; j < i; j++)
                         if (bound[j].Joint == joint)
@@ -184,7 +184,11 @@ namespace SA.Tl.Reactions
                     continue;
                 var current = entry.Joint.slerpDrive;
                 if (!entry.Owned)
+                {
+                    if (!HasStrength(current))
+                        continue;
                     entry.Baseline = current;
+                }
                 else if (!SameDrive(current, entry.Written))
                 {
                     entry.Owned = false;
@@ -210,6 +214,11 @@ namespace SA.Tl.Reactions
 
         static bool SameDrive(in JointDrive a, in JointDrive b) =>
             a.positionSpring == b.positionSpring && a.positionDamper == b.positionDamper && a.maximumForce == b.maximumForce;
+
+        static bool HasStrength(in JointDrive drive) =>
+            float.IsFinite(drive.positionSpring) && float.IsFinite(drive.positionDamper) &&
+            drive.positionSpring >= 0f && drive.positionDamper >= 0f &&
+            (drive.positionSpring > 0f || drive.positionDamper > 0f) && drive.maximumForce > 0f;
 
         void ReleaseDrives()
         {
