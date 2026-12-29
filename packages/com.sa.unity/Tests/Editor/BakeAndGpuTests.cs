@@ -3,19 +3,159 @@ using System.IO;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using SA.Editor;
+using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Entities;
+using Unity.Jobs;
 using Unity.Mathematics;
 using Unity.Transforms;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using Hash128 = Unity.Entities.Hash128;
 
 namespace SA.Tests
 {
     public class BakeAndGpuTests
     {
+        struct NativeMotionResult
+        {
+            public int Native;
+            public int Count;
+            public float Left;
+            public float Right;
+            public float Phase;
+            public float ReversePhase;
+            public float X;
+        }
+
+        [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Strict)]
+        struct NativeMotionJob : IJob
+        {
+            public BlobAssetReference<RigBlob> Rig;
+            [ReadOnly] public NativeArray<ClipAsset> Clips;
+            [ReadOnly] public NativeArray<MaskAsset> Masks;
+            [ReadOnly] public NativeArray<float> Phases;
+            public DynamicBuffer<ClipState> States;
+            public NativeArray<NativeMotionResult> Result;
+            public NativeArray<float2> Wrapped;
+            public bool Reverse;
+
+            [BurstDiscard]
+            static void Managed(ref int native) => native = 0;
+
+            public void Execute()
+            {
+                var result = new NativeMotionResult { Native = 1 };
+                Managed(ref result.Native);
+                var clips = Clips.AsReadOnlySpan();
+                var masks = Masks.AsReadOnlySpan();
+                var options = PlayOptions.Default;
+                if (Reverse)
+                {
+                    for (var i = 0; i < Phases.Length; i++)
+                        Wrapped[i] = new float2(Sampling.Shape(Phases[i], Wrap.Loop), Sampling.Wrapped(Phases[i], Wrap.Loop));
+                    Playback.Play(ref States, new ClipId(1), options.WithSpeed(-1f));
+                    Playback.Step(ref States, clips, 1e-8f);
+                    result.ReversePhase = States[0].Phase;
+                    Playback.Step(ref States, clips, 0f);
+                    result.Phase = Playback.NormalizedTime(States, 0, new ClipId(1));
+                }
+                else
+                {
+                    System.Span<LinearMotionClip> candidates = stackalloc LinearMotionClip[2];
+                    candidates[0] = new LinearMotionClip { Clip = new ClipId(0), Threshold = -float.MaxValue, ReferenceSpeed = 1 };
+                    candidates[1] = new LinearMotionClip { Clip = new ClipId(1), Threshold = float.MaxValue, ReferenceSpeed = 1 };
+                    System.Span<ClipId> choices = stackalloc ClipId[2];
+                    System.Span<float> weights = stackalloc float[2];
+                    var motion = new LinearMotion { Value = 0f, Blend = true, Playback = MotionPlayback.Default };
+                    Motions.LinearBlend(motion, candidates, choices, weights);
+                    Playback.Blend(ref States, choices, weights, 0f, options);
+                    result.Left = weights[0];
+                    result.Right = weights[1];
+                }
+                result.Count = States.Length;
+                result.X = Evaluation.Bone(ref Rig.Value, clips, masks, States.AsNativeArray().AsReadOnlySpan(), 0).Position.x;
+                Result[0] = result;
+            }
+        }
+
+        [TestCase(false, TestName = "BurstBakedLinearBlendKeepsBothFiniteThresholds")]
+        [TestCase(true, TestName = "BurstBakedReverseLoopKeepsTheLastPoseAtTheSeam")]
+        public void BurstBakedMotionKeepsPoseAtNumericBounds(bool reverse)
+        {
+            var stage = EditorSceneManager.NewPreviewScene();
+            try
+            {
+                var root = new GameObject("MotionPreview").transform;
+                SceneManager.MoveGameObjectToScene(root.gameObject, stage);
+                Assert.That(root.gameObject.scene, Is.EqualTo(stage));
+                var joint = new GameObject("Joint").transform;
+                SceneManager.MoveGameObjectToScene(joint.gameObject, stage);
+                Assert.That(joint.gameObject.scene, Is.EqualTo(stage));
+                joint.SetParent(root, false);
+                var left = new AnimationClip { name = "Left" };
+                var right = new AnimationClip { name = "Right" };
+                created.Add(left);
+                created.Add(right);
+                left.SetCurve("Joint", typeof(Transform), "m_LocalPosition.x", AnimationCurve.Constant(0, 1, 2));
+                right.SetCurve("Joint", typeof(Transform), "m_LocalPosition.x", AnimationCurve.Linear(0, 4, 1, 11));
+                var errors = new List<string>();
+                var skeleton = RigBuilder.Skeleton(root, new[] { left, right }, System.Array.Empty<SkinAuthoring>(), errors);
+                Assert.That(errors, Is.Empty);
+                var rigId = RigBuilder.RigId(root, skeleton);
+                using var rig = RigBuilder.BuildRig(skeleton, rigId);
+                using var first = RigBuilder.BuildClip(root, skeleton, left, 30f, rigId, RigBuilder.ClipKey(root, left, 30f, rigId));
+                using var second = RigBuilder.BuildClip(root, skeleton, right, 30f, rigId, RigBuilder.ClipKey(root, right, 30f, rigId));
+                using var full = RigBuilder.BuildMask(root, skeleton, null, rigId, default);
+                using var clips = new NativeArray<ClipAsset>(2, Allocator.TempJob);
+                using var masks = new NativeArray<MaskAsset>(1, Allocator.TempJob);
+                clips[0] = new ClipAsset { Value = first };
+                clips[1] = new ClipAsset { Value = second };
+                masks[0] = new MaskAsset { Value = full };
+                using var phases = new NativeArray<float>(new[] { -float.Epsilon, -1e-30f, -1e-8f, -1f, -0f, 0f, float.Epsilon, 0.25f, 0.99999994f, 1f, 2f, 1.25f, -0.25f }, Allocator.TempJob);
+                using var wrapped = new NativeArray<float2>(phases.Length, Allocator.TempJob);
+                using var result = new NativeArray<NativeMotionResult>(1, Allocator.TempJob);
+                using var world = new World("Motion bounds");
+                var states = world.EntityManager.AddBuffer<ClipState>(world.EntityManager.CreateEntity());
+                states.EnsureCapacity(2);
+                new NativeMotionJob
+                {
+                    Rig = rig, Clips = clips, Masks = masks, Phases = phases, States = states,
+                    Result = result, Wrapped = wrapped, Reverse = reverse
+                }.Schedule().Complete();
+                var actual = result[0];
+                Assert.AreEqual(1, actual.Native, "Managed fallback is not native execution.");
+                if (reverse)
+                {
+                    const float end = 0.99999994f;
+                    var expected = new[] { end, end, end, 0f, 0f, 0f, float.Epsilon, 0.25f, end, 0f, 0f, 0.25f, 0.75f };
+                    Assert.AreEqual(1, actual.Count);
+                    Assert.AreEqual(end, actual.ReversePhase);
+                    Assert.AreEqual(end, actual.Phase);
+                    Assert.AreEqual(11, actual.X, 1e-5f);
+                    for (var i = 0; i < expected.Length; i++)
+                    {
+                        Assert.AreEqual(math.asuint(expected[i]), math.asuint(wrapped[i].x), $"Shape at {phases[i]:R}");
+                        Assert.AreEqual(math.asuint(expected[i]), math.asuint(wrapped[i].y), $"Wrapped at {phases[i]:R}");
+                    }
+                }
+                else
+                {
+                    Assert.AreEqual(2, actual.Count);
+                    Assert.AreEqual(0.5f, actual.Left);
+                    Assert.AreEqual(0.5f, actual.Right);
+                    Assert.AreEqual(3, actual.X, 1e-5f);
+                }
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(stage);
+            }
+        }
+
         readonly List<Object> created = new List<Object>();
 
         [TearDown]
