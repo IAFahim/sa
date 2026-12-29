@@ -8,8 +8,6 @@ using LayerBlend = SA.ClipMode;
 using LayerBlend = SA.Animation.ClipMode;
 #endif
 
-[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SA.Tl.Animator.Motion")]
-
 namespace SA.Tl
 {
     [TlClip("SA/Play Layer")]
@@ -60,8 +58,6 @@ namespace SA.Tl
         public bool Mirror;
         public ushort TrackIndex;
         public bool Valid;
-
-        internal readonly byte BlendModeValue => (byte)BlendMode;
     }
 
     public struct LayeredClipTrack : ITlTrack<LayeredClip>
