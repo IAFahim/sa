@@ -21,6 +21,7 @@ namespace SA.Tl
         Animator actor;
         TlDirector owner;
         Transform posed;
+        Transform posedParent;
         Rotation before;
         Rotation after;
         LookAtSample total;
@@ -77,30 +78,44 @@ namespace SA.Tl
             state = default;
         }
 
-        public void RestorePose()
+        public void RestorePose() => RestorePose(null, null);
+
+        void RestorePose(Transform ownedBone, Transform ownedParent)
         {
             if (posed != null && posed.localRotation.Equals(after))
-                posed.localRotation = before;
+            {
+                bool alreadyChecked = ReferenceEquals(posed, ownedBone);
+                if (ReferenceEquals(alreadyChecked ? ownedParent : posed.parent, posedParent) &&
+                    (alreadyChecked || OwnsBone(posed)))
+                    posed.localRotation = before;
+            }
             posed = null;
+            posedParent = null;
         }
+
+        bool OwnsBone(Transform target) => actor != null && target != null && target != transform &&
+            target.GetComponentInParent<Animator>(true) == actor;
 
         public void ApplyPose()
         {
-            RestorePose();
-            if (!state.Active || !isActiveAndEnabled || actor == null || !actor.isActiveAndEnabled ||
-                bone == null || bone == transform || !bone.IsChildOf(transform) || bone.GetComponentInParent<Animator>(true) != actor)
+            var target = state.Active && isActiveAndEnabled && actor != null && actor.isActiveAndEnabled && OwnsBone(bone)
+                ? bone : null;
+            var parent = target != null ? target.parent : null;
+            RestorePose(target, parent);
+            if (target == null)
                 return;
 
             var offset = state.TargetOffset;
-            var direction = transform.TransformPoint(new Vector3(offset.x, offset.y, offset.z)) - bone.position;
-            var rotation = bone.rotation;
+            var direction = transform.TransformPoint(new Vector3(offset.x, offset.y, offset.z)) - target.position;
+            var rotation = target.rotation;
             var aimed = Aim.Solve(new Motion.Numerics.Quaternion(rotation.x, rotation.y, rotation.z, rotation.w),
                 new Float3(forward.x, forward.y, forward.z), new Float3(direction.x, direction.y, direction.z),
                 state.Weight, state.MaxRadians);
-            before = bone.localRotation;
-            bone.rotation = new Rotation(aimed.X, aimed.Y, aimed.Z, aimed.W);
-            after = bone.localRotation;
-            posed = bone;
+            before = target.localRotation;
+            target.rotation = new Rotation(aimed.X, aimed.Y, aimed.Z, aimed.W);
+            after = target.localRotation;
+            posed = target;
+            posedParent = parent;
         }
 
         void LateUpdate()

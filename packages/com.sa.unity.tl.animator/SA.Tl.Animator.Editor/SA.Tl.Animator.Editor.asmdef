@@ -4,6 +4,6 @@
     { "name": "com.sa.unity", "expression": "", "define": "SA_TL_ECS" },
     { "name": "com.sa.motion.unity", "expression": "", "define": "SA_TL_MOTION" }
   ],
-  "references": ["SA.Tl", "SA.Runtime", "SA.Tl.Editor", "SA.Tl.Animator", "Tl.Core", "Tl.Unity", "Tl.Unity.Tracks", "Unity.Timeline"],
+  "references": ["SA.Tl", "SA.Runtime", "SA.Animation", "SA.Tl.Editor", "SA.Tl.Animator", "SA.Tl.Animator.Motion", "Tl.Core", "Tl.Unity", "Tl.Unity.Tracks", "Unity.Timeline"],
   "includePlatforms": ["Editor"]
 }

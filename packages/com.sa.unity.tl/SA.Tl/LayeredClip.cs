@@ -1,19 +1,28 @@
-#if SA_TL_ECS && SA_TL_MOTION
+#if SA_TL_MOTION && (SA_TL_ECS || SA_TL_ANIMATOR)
 using System;
 using SA.Animation;
 using Tl;
+#if SA_TL_ECS
+using LayerBlend = SA.ClipMode;
+#else
+using LayerBlend = SA.Animation.ClipMode;
+#endif
 
 namespace SA.Tl
 {
     [TlClip("SA/Play Layer")]
     public struct LayeredClip
     {
+#if SA_TL_ANIMATOR
+        [System.ComponentModel.Description("Assign a non-legacy scene animation and run Tools > SA > Bind Tl Animator Clips. For a baked rig choose an animation from its animation packs.")]
+#else
         [System.ComponentModel.Description("Choose an animation from this character's Rig Authoring > Animation packs.")]
+#endif
         public AnimationClipRef Clip;
         [System.ComponentModel.Description("Animation layer from 0 to 7. Layer 0 is the base.")]
         public byte Layer;
         [System.ComponentModel.Description("Choose how this layer combines with the pose below it.")]
-        public global::SA.ClipMode BlendMode;
+        public LayerBlend BlendMode;
         [System.ComponentModel.Description("Choose which bones this layer affects. The mask must be available on the rig.")]
         public LayerMaskMode MaskMode;
         [System.ComponentModel.Description("Influence from 0 to 1. Set 1 for full effect or 0 to hide this animation.")]
@@ -37,7 +46,7 @@ namespace SA.Tl
     {
         public AnimationClipRef Clip;
         public byte Layer;
-        public global::SA.ClipMode BlendMode;
+        public LayerBlend BlendMode;
         public LayerMaskMode MaskMode;
         public float Weight;
         public float BlendSeconds;
@@ -106,7 +115,7 @@ namespace SA.Tl
         public AnimationClipRef Clip;
         public AnimationClipRef ActiveClip;
         public ushort ActiveTrackIndex;
-        public global::SA.ClipMode BlendMode;
+        public LayerBlend BlendMode;
         public LayerMaskMode MaskMode;
         public float Weight;
         public float BlendSeconds;

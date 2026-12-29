@@ -9,6 +9,8 @@ using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SA.Tl.Animator.Motion")]
+
 namespace SA.Tl
 {
     public interface IAnimatorPoseModifier
@@ -38,22 +40,28 @@ namespace SA.Tl
         Support support;
         IAnimatorPoseModifier modifier;
         readonly List<Pose> original = new List<Pose>();
+        Animator poseOwner;
         bool reported;
 
         readonly struct Pose
         {
             readonly Transform bone;
+            readonly Transform parent;
             readonly Vector3 position;
             readonly Quaternion rotation;
             readonly Vector3 scale;
 
-            public Pose(Transform item)
+            public Pose(Transform item, bool owned)
             {
                 bone = item;
+                parent = owned ? item.parent : null;
                 position = item.localPosition;
                 rotation = item.localRotation;
                 scale = item.localScale;
             }
+
+            public bool OwnedBy(Animator owner) => owner != null && bone != null &&
+                ReferenceEquals(bone.parent, parent) && bone.GetComponentInParent<Animator>(true) == owner;
 
             public void Blend(float weight)
             {
@@ -244,9 +252,15 @@ namespace SA.Tl
             Release();
         }
 
-        void Capture(Transform bone)
+        internal void CaptureOwnedPose(Animator owner)
         {
-            original.Add(new Pose(bone));
+            poseOwner = owner;
+            Capture(owner.transform);
+        }
+
+        protected void Capture(Transform bone)
+        {
+            original.Add(new Pose(bone, poseOwner != null));
             for (var i = 0; i < bone.childCount; i++)
             {
                 var child = bone.GetChild(i);
@@ -299,8 +313,10 @@ namespace SA.Tl
             EditorSceneManager.sceneSaving -= BeforeSave;
 #endif
             foreach (var pose in original)
-                pose.Restore();
+                if (ReferenceEquals(poseOwner, null) || pose.OwnedBy(poseOwner))
+                    pose.Restore();
             original.Clear();
+            poseOwner = null;
             support = default;
             active = null;
         }

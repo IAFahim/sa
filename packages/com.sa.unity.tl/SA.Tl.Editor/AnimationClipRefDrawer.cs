@@ -1,8 +1,8 @@
+using Tl.Unity;
 using UnityEditor;
 using UnityEngine;
 #if SA_TL_ECS && SA_TL_MOTION
 using System.Collections.Generic;
-using Tl.Unity;
 using UnityEngine.Playables;
 using UnityEngine.Timeline;
 #endif
@@ -26,7 +26,7 @@ namespace SA.Tl.Editor
 #endif
 #if SA_TL_ECS && SA_TL_MOTION && SA_TL_ANIMATOR
         internal const string MissingMixedClip = "Pick a non-legacy animation from Rig Authoring > Animation packs, then run Tools > SA > Bind Tl Animator Clips for the scene Animator.";
-        internal const string UnsupportedAnimatorLayer = "Play Layer requires Rig Authoring and does not run on a scene Animator.";
+        internal const string MissingAnimatorLayer = "Select the Playable Director and run Tools > SA > Bind Tl Animator Clips to install Play Layer on the scene Animator.";
 #endif
 #if (!SA_TL_ECS || !SA_TL_MOTION) && !SA_TL_ANIMATOR
         internal const string MissingHost = "Install com.sa.unity for baked rigs or com.sa.unity.tl.animator for scene Animators to play this clip.";
@@ -85,12 +85,19 @@ namespace SA.Tl.Editor
             return MissingHost;
 #else
             var layer = Sibling(property, nameof(ScrubClip.Layer));
+#if SA_TL_MOTION && SA_TL_ANIMATOR
+            var layered = property.serializedObject.targetObject is TlClip item && item.Data?.ClipType == typeof(LayeredClip);
+            if (layered && layer != null && layer.intValue >= SA.Animation.LayerArbitration.LayerCount)
+                return InvalidRigLayer;
+#elif SA_TL_ANIMATOR
+            const bool layered = false;
+#endif
 #if SA_TL_ECS && SA_TL_MOTION
             var rigs = new List<RigAuthoring>();
             var hosts = InspectTargets(property, rigs);
 #if SA_TL_ANIMATOR
-            if (hosts.HasUnsupportedAnimator && !hosts.HasRig)
-                return UnsupportedAnimatorLayer;
+            if (hosts.NeedsLayerBinding && !hosts.HasRig)
+                return MissingAnimatorLayer;
             var checkRig = hosts.HasRig || !hosts.HasAnimator;
 #endif
             if (clip == null)
@@ -115,13 +122,13 @@ namespace SA.Tl.Editor
                 if (clip.legacy)
                     return MissingAnimatorClip;
                 var mode = Sibling(property, nameof(ScrubClip.BlendMode));
-                if ((layer != null && layer.intValue != 0) || (mode != null && mode.enumValueIndex != 0))
+                if (!layered && ((layer != null && layer.intValue != 0) || (mode != null && mode.enumValueIndex != 0)))
                     return InvalidAnimatorScrub;
             }
             if (checkRig && layer != null && layer.intValue >= SA.Animation.LayerArbitration.LayerCount)
                 return InvalidRigLayer;
-            if (hosts.HasUnsupportedAnimator)
-                return UnsupportedAnimatorLayer;
+            if (hosts.NeedsLayerBinding)
+                return MissingAnimatorLayer;
 #else
             if (layer != null && layer.intValue >= SA.Animation.LayerArbitration.LayerCount)
                 return InvalidRigLayer;
@@ -130,7 +137,7 @@ namespace SA.Tl.Editor
             if (clip == null || clip.legacy)
                 return MissingAnimatorClip;
             var mode = Sibling(property, nameof(ScrubClip.BlendMode));
-            if ((layer != null && layer.intValue != 0) || (mode != null && mode.enumValueIndex != 0))
+            if (!layered && ((layer != null && layer.intValue != 0) || (mode != null && mode.enumValueIndex != 0)))
                 return InvalidAnimatorScrub;
 #endif
             var weight = Sibling(property, nameof(ScrubClip.Weight));
@@ -147,7 +154,7 @@ namespace SA.Tl.Editor
             public bool HasRig;
 #if SA_TL_ANIMATOR
             public bool HasAnimator;
-            public bool HasUnsupportedAnimator;
+            public bool NeedsLayerBinding;
 #endif
         }
 
@@ -208,8 +215,8 @@ namespace SA.Tl.Editor
                         if (actor.TryGetComponent<Animator>(out _) &&
                             (rig == null || (rig.gameObject != actor && director.TryGetComponent<TlDirector>(out _))))
                         {
-                            if (layered)
-                                hosts.HasUnsupportedAnimator = true;
+                            if (layered && !actor.TryGetComponent<TlBinding<LayeredClip>>(out _))
+                                hosts.NeedsLayerBinding = true;
                             else
                                 hosts.HasAnimator = true;
                             continue;

@@ -511,7 +511,7 @@ namespace SA.Tl.Tests
                 Assert.That(AnimationClipRefDrawer.Hint(animRef, null), Is.EqualTo(AnimationClipRefDrawer.MissingAnimatorClip));
                 AnimationClipRefDrawer.Assign(animRef, wave);
                 Assert.That(animBlend.floatValue, Is.EqualTo(0f));
-                Assert.That(AnimationClipRefDrawer.Hint(layeredRef, wave), Is.EqualTo(AnimationClipRefDrawer.UnsupportedAnimatorLayer));
+                Assert.That(AnimationClipRefDrawer.Hint(layeredRef, wave), Is.EqualTo(AnimationClipRefDrawer.MissingAnimatorLayer));
 #else
                 Assert.That(AnimationClipRefDrawer.Hint(animRef, null), Is.EqualTo(AnimationClipRefDrawer.MissingRigClip));
                 AnimationClipRefDrawer.Assign(animRef, wave);
@@ -526,13 +526,13 @@ namespace SA.Tl.Tests
                 anim.transform.SetParent(rig.transform, false);
                 walk.gameObject.AddComponent<TlDirector>();
                 Assert.That(AnimationClipRefDrawer.Hint(animRef, wave), Is.Null);
-                Assert.That(AnimationClipRefDrawer.Hint(layeredRef, wave), Is.EqualTo(AnimationClipRefDrawer.UnsupportedAnimatorLayer));
+                Assert.That(AnimationClipRefDrawer.Hint(layeredRef, wave), Is.EqualTo(AnimationClipRefDrawer.MissingAnimatorLayer));
 #endif
             });
         }
 
         [Test]
-        public void SharedTimelineLayeredClipChecksRigAndFlagsAnimator()
+        public void SharedTimelineLayeredClipChecksRigAndUnboundAnimator()
         {
             WithTimelineAssets(folder =>
             {
@@ -548,7 +548,7 @@ namespace SA.Tl.Tests
                 var animation = data.FindPropertyRelative(nameof(LayeredClip.Clip));
                 var layer = data.FindPropertyRelative(nameof(LayeredClip.Layer));
 #if SA_TL_ANIMATOR
-                Assert.That(AnimationClipRefDrawer.Hint(animation, null), Is.EqualTo(AnimationClipRefDrawer.UnsupportedAnimatorLayer));
+                Assert.That(AnimationClipRefDrawer.Hint(animation, null), Is.EqualTo(AnimationClipRefDrawer.MissingAnimatorLayer));
 #endif
                 var rig = Character("Rig", timeline);
                 AnimationClipRefDrawer.Assign(animation, wave);
@@ -558,7 +558,7 @@ namespace SA.Tl.Tests
                 Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.InvalidRigLayer));
                 layer.intValue = 0;
 #if SA_TL_ANIMATOR
-                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.UnsupportedAnimatorLayer));
+                Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.EqualTo(AnimationClipRefDrawer.MissingAnimatorLayer));
 #else
                 Assert.That(AnimationClipRefDrawer.Hint(animation, wave), Is.Null);
 #endif
