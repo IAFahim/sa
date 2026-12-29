@@ -347,6 +347,39 @@ namespace SA.Animation.Tests
             Assert.Equal((byte)1, step.Active);
         }
 
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(float.Epsilon)]
+        public void AdvancingWideWarpKeepsItsRoundedCorrectionWithinTheCap(float cap)
+        {
+            var window = new MotionWarpWindow
+            {
+                TargetPosition = new Float3(3e20f, 4e20f, 0f), EndPhase = 1f, WarpTranslation = 1, MaxTranslationPerStep = cap
+            };
+
+            var step = MotionWarp.EvaluateStep(Float3.Zero, Quaternion.Identity, 0f, .5f, window, Float3.Zero);
+
+            var delta = step.DeltaPosition;
+            var lengthSquared = (double)delta.X * delta.X + (double)delta.Y * delta.Y + (double)delta.Z * delta.Z;
+            var capSquared = (double)cap * cap;
+            Assert.InRange(lengthSquared, cap == 1f ? .9999998d : 0d, capSquared);
+        }
+
+        [Fact]
+        public void AdvancingWideWarpKeepsTheRoundedChangeToRootDeltaWithinTheCap()
+        {
+            var delta = new Float3(16777216f, .25f, 0f);
+            var window = new MotionWarpWindow
+            {
+                TargetPosition = new Float3(3e20f, 4e20f, 0f), EndPhase = 1f, WarpTranslation = 1,
+                PreserveVerticalOffset = 1, MaxTranslationPerStep = 1.1f
+            };
+
+            var step = MotionWarp.EvaluateStep(Float3.Zero, Quaternion.Identity, 0f, .5f, window, delta);
+
+            Assert.Equal(delta, step.DeltaPosition);
+        }
+
         [Fact]
         public void AdvancingUncappedWarpReturnsTheRepresentablePartOfItsCorrection()
         {
