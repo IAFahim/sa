@@ -57,8 +57,9 @@ namespace SA.Animation
                 || contributions.Overlaps(previousContributions) || layers.Overlaps(previousLayers))
                 return AnimationError.AliasedBuffers;
             var active = state.Initialized != 0 && state.LastFrame.RigEpoch == frame.RigEpoch;
-            if (state.ContributionCount < 0 || state.ContributionCount > previousContributions.Length || state.LayerCount < 0 || state.LayerCount > previousLayers.Length
-                || (active && (state.BoneCount <= 0 || state.BoneCount > bones.Length || state.BoneCount > committedPose.Length)))
+            if (state.ContributionCount < 0 || state.LayerCount < 0
+                || (active && (state.ContributionCount > previousContributions.Length || state.LayerCount > previousLayers.Length
+                    || state.BoneCount <= 0 || state.BoneCount > bones.Length || state.BoneCount > committedPose.Length)))
                 return AnimationError.InvalidFrame;
             var seek = frame.Mode == FrameMode.Seek || frame.Mode == FrameMode.Teleport;
             if (active && frame.Tick == state.LastFrame.Tick && !seek)

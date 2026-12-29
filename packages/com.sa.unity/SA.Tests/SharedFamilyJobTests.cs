@@ -474,6 +474,102 @@ namespace SA.Tests
             }
         }
 
+        struct RigEpochResult
+        {
+            public int Native;
+            public AnimationError Original;
+            public AnimationError SameEpoch;
+            public AnimationError Waiting;
+            public AnimationError Replaced;
+            public FrameAction Action;
+            public uint WaitingEpoch;
+            public uint RigEpoch;
+            public uint HistoryCount;
+            public float OriginalX;
+            public float ReplacementX;
+        }
+
+        [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Strict)]
+        struct ReplaceRigEpochJob : IJob
+        {
+            public NativeArray<RigEpochResult> Result;
+
+            [BurstDiscard]
+            static void Managed(ref int native) => native = 0;
+
+            public void Execute()
+            {
+                var result = new RigEpochResult { Native = 1 };
+                Managed(ref result.Native);
+                Span<ClipContribution> previous = stackalloc ClipContribution[2];
+                Span<ClipContribution> clips = stackalloc ClipContribution[2];
+                Span<LayerInput> previousLayers = stackalloc LayerInput[2];
+                Span<LayerInput> layers = stackalloc LayerInput[2];
+                Span<BoneFrameState> bones = stackalloc BoneFrameState[2];
+                Span<BoneFrameState> scratch = stackalloc BoneFrameState[2];
+                Span<Pose> destination = stackalloc Pose[2];
+                Span<Pose> committed = stackalloc Pose[2];
+                Span<Pose> work = stackalloc Pose[2];
+                clips[0] = new ClipContribution(new ClipHandle(0, 1), 0, 1);
+                clips[1] = new ClipContribution(new ClipHandle(1, 1), 0, 1, 1);
+                layers[0] = new LayerInput(0, SA.Animation.ClipMode.Override, 0, 1);
+                layers[1] = new LayerInput(1, SA.Animation.ClipMode.Override, 1, 1);
+                destination[0] = new Pose { Position = new Float3(2, 0, 0), Rotation = Quaternion.Identity, Scale = Float3.One };
+                destination[1] = Pose.Identity;
+                var oldFrame = new AnimationFrame(4, 1, 1, .04, .01f);
+                var state = default(PoseFrameState);
+                result.Original = TimelinePose.Evaluate(oldFrame, clips, layers, true, destination, default, ref state, bones, scratch,
+                    previous, previousLayers, committed, work, out _);
+
+                var incomingClips = clips.Slice(0, 1);
+                incomingClips[0] = new ClipContribution(new ClipHandle(2, 1), 0, 1);
+                var incomingLayers = layers.Slice(0, 1);
+                var sameEpoch = new AnimationFrame(5, 1, 2, .05, .01f);
+                result.SameEpoch = TimelinePose.Evaluate(sameEpoch, incomingClips, incomingLayers, true, destination, default,
+                    ref state, bones, scratch, previous.Slice(0, 1), previousLayers.Slice(0, 1), committed, work, out _);
+
+                var replacement = new AnimationFrame(0, 2, 1, 0, .01f);
+                var newBones = bones.Slice(0, 1);
+                var newScratch = scratch.Slice(0, 1);
+                var newPrevious = previous.Slice(0, 1);
+                var newPreviousLayers = previousLayers.Slice(0, 1);
+                var newCommitted = committed.Slice(0, 1);
+                var newWork = work.Slice(0, 1);
+                result.Waiting = TimelinePose.Evaluate(replacement, incomingClips, incomingLayers, false, default, default, ref state,
+                    newBones, newScratch, newPrevious, newPreviousLayers, newCommitted, newWork, out _);
+                result.WaitingEpoch = state.LastFrame.RigEpoch;
+                result.OriginalX = newCommitted[0].Position.X;
+
+                var newDestination = destination.Slice(0, 1);
+                newDestination[0] = new Pose { Position = new Float3(9, 0, 0), Rotation = Quaternion.Identity, Scale = Float3.One };
+                result.Replaced = TimelinePose.Evaluate(replacement, incomingClips, incomingLayers, true, newDestination, default, ref state,
+                    newBones, newScratch, newPrevious, newPreviousLayers, newCommitted, newWork, out result.Action);
+                result.RigEpoch = state.LastFrame.RigEpoch;
+                result.ReplacementX = newCommitted[0].Position.X;
+                result.HistoryCount = newBones[0].History.Count;
+                Result[0] = result;
+            }
+        }
+
+        [Test]
+        public void BurstTimelinePoseReplacesLargerHistoryOnANewRigEpoch()
+        {
+            using var result = new NativeArray<RigEpochResult>(1, Allocator.TempJob);
+            new ReplaceRigEpochJob { Result = result }.Schedule().Complete();
+            var actual = result[0];
+            Assert.AreEqual(1, actual.Native);
+            Assert.AreEqual(AnimationError.None, actual.Original);
+            Assert.AreEqual(AnimationError.InvalidFrame, actual.SameEpoch);
+            Assert.AreEqual(AnimationError.NeedsData, actual.Waiting);
+            Assert.AreEqual(1u, actual.WaitingEpoch);
+            Assert.AreEqual(2f, actual.OriginalX);
+            Assert.AreEqual(AnimationError.None, actual.Replaced);
+            Assert.AreEqual(FrameAction.Initialized, actual.Action);
+            Assert.AreEqual(2u, actual.RigEpoch);
+            Assert.AreEqual(9f, actual.ReplacementX);
+            Assert.AreEqual(1u, actual.HistoryCount);
+        }
+
         [Test]
         public void WorkerPosesMatchTheCurrentMainThreadLawsBitForBit()
         {

@@ -38,7 +38,9 @@ namespace SA.Animation
                 weights[below] = 1f;
                 return;
             }
-            var towardAbove = (input - thresholds[below]) / span;
+            var towardAbove = Scalar.IsFinite(span)
+                ? (input - thresholds[below]) / span
+                : (float)(((double)input - thresholds[below]) / ((double)thresholds[above] - thresholds[below]));
             weights[below] = 1f - towardAbove;
             weights[above] = towardAbove;
         }

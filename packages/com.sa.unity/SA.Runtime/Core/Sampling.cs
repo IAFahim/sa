@@ -1,4 +1,6 @@
 using Unity.Mathematics;
+using PortablePhase = SA.Animation.Phase;
+using PortableWrap = SA.Animation.Wrap;
 
 namespace SA
 {
@@ -6,14 +8,14 @@ namespace SA
     {
         public static float Shape(float phase, Wrap wrap) => wrap switch
         {
-            Wrap.Loop => math.frac(phase),
+            Wrap.Loop => PortablePhase.Shape(phase, PortableWrap.Loop),
             Wrap.Clamp => math.saturate(phase),
             _ => 1f - math.abs(2f * math.frac(phase * 0.5f) - 1f)
         };
 
         public static float Wrapped(float phase, Wrap wrap) => wrap switch
         {
-            Wrap.Loop => math.frac(phase),
+            Wrap.Loop => PortablePhase.Wrapped(phase, PortableWrap.Loop),
             Wrap.Clamp => math.saturate(phase),
             _ => phase - 2f * math.floor(phase * 0.5f)
         };

@@ -375,6 +375,83 @@ namespace SA.Layers.Tests
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void MotionWarpNearEndWaitsForAlphaBeforeConverging(bool advanceWithinRoundedAlpha)
+        {
+            BuildSharedRigAndClips(4, 1, 1, out var skeleton, out var clips, out var masks, out var skin);
+            using var world = new World("SA.Layers.Tests.PausedWarp");
+            try
+            {
+                var manager = world.EntityManager;
+                var system = CreateWarpSystem(world);
+                var clip = Names.ClipAt(clips, 0);
+                var actor = manager.CreateEntity(typeof(LocalTransform), typeof(MotionWarpTarget));
+                var original = LocalTransform.FromPosition(new float3(-1f, 0.5f, 1f));
+                var destination = new float3(2f, 1f, 3f);
+                var rotation = quaternion.RotateY(math.PI * 0.5f);
+                manager.SetComponentData(actor, original);
+                manager.SetComponentData(actor, new MotionWarpTarget
+                {
+                    TargetPosition = destination,
+                    TargetRotation = rotation,
+                    WatchLayer = 1,
+                    WatchClip = clip,
+                    StartPhase = 0f,
+                    EndPhase = 1f,
+                    WarpTranslation = 1,
+                    WarpRotation = 1
+                });
+                var states = manager.AddBuffer<ClipState>(actor);
+                const float nearEnd = .997f;
+                states.Add(new ClipState
+                {
+                    Clip = clip, Layer = 1, Wrap = global::SA.Wrap.Clamp, Phase = nearEnd, Weight = 1f, Fade = 1f
+                });
+
+                void Step(int tick)
+                {
+                    world.SetTime(new TimeData(tick / 60d, 1f / 60f));
+                    system.Update(world.Unmanaged);
+                    manager.CompleteAllTrackedJobs();
+                }
+
+                void SetPhase(float phase)
+                {
+                    var current = manager.GetBuffer<ClipState>(actor);
+                    var slot = current[0];
+                    slot.Phase = phase;
+                    current[0] = slot;
+                }
+
+                Step(1);
+                if (advanceWithinRoundedAlpha)
+                {
+                    var next = math.asfloat(math.asuint(nearEnd) + 1u);
+                    Assert.That(next, Is.GreaterThan(nearEnd));
+                    Assert.That(MotionWarp.SmoothAlpha(next, 0f, 1f), Is.EqualTo(MotionWarp.SmoothAlpha(nearEnd, 0f, 1f)));
+                    SetPhase(next);
+                }
+                for (var tick = 2; tick <= 5; tick++)
+                {
+                    Step(tick);
+                    var held = manager.GetComponentData<LocalTransform>(actor);
+                    Assert.That(held.Position, Is.EqualTo(original.Position));
+                    Assert.That(held.Rotation.value, Is.EqualTo(original.Rotation.value));
+                }
+
+                SetPhase(1f);
+                Step(6);
+                var finished = manager.GetComponentData<LocalTransform>(actor);
+                Assert.That(math.distance(finished.Position, destination), Is.LessThan(1e-5f));
+                Assert.That(math.abs(math.dot(finished.Rotation, rotation)), Is.GreaterThan(0.99999f));
+            }
+            finally
+            {
+                DisposeAssets(skeleton, clips, masks, skin);
+            }
+        }
+
         [Test]
         public void MotionWarpSystemConvergesTransformToTargetAcrossPhaseWindow()
         {
