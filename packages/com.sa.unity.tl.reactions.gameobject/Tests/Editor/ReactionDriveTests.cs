@@ -39,6 +39,8 @@ namespace SA.Tl.Reactions.Tests
             var point = Spawn(scene, "Hit point", body.transform).transform;
             point.localPosition = Vector3.up;
             var joint = body.gameObject.AddComponent<ConfigurableJoint>();
+            joint.xMotion = joint.yMotion = joint.zMotion = ConfigurableJointMotion.Free;
+            joint.angularXMotion = joint.angularYMotion = joint.angularZMotion = ConfigurableJointMotion.Free;
             joint.rotationDriveMode = RotationDriveMode.Slerp;
             joint.slerpDrive = new JointDrive { positionSpring = 80, positionDamper = 6, maximumForce = 100 };
 
@@ -153,6 +155,65 @@ namespace SA.Tl.Reactions.Tests
             {
                 Object.DestroyImmediate(host);
                 Object.DestroyImmediate(timeline);
+            }
+            yield return SceneManager.UnloadSceneAsync(stage);
+        }
+
+        [UnityTest]
+        public IEnumerator TheLatestSampleIsConsumedOnceAndTheWarmReceiverDoesNotAllocate()
+        {
+            yield return new EnterPlayMode();
+            var stage = SceneManager.CreateScene("Reaction Queue " + Guid.NewGuid().ToString("N"),
+                new CreateSceneParameters(LocalPhysicsMode.Physics3D));
+            var actor = Spawn(stage, "Runner");
+            try
+            {
+                var (body, joint) = Rig(stage, actor.transform);
+                var binding = actor.GetComponent<GameObjectReactionDrive>();
+                var owner = actor.AddComponent<TlDirector>();
+                Assert.That(binding.TryBeginTicks(owner, 60), Is.True);
+                var physics = stage.GetPhysicsScene();
+                binding.QueueSample(new ReactionSample { HitImpulseWeight = .25f }, true);
+                binding.QueueSample(new ReactionSample { HitImpulseWeight = .5f }, true);
+                binding.FixedUpdate();
+                physics.Simulate(Time.fixedDeltaTime);
+                Assert.That(body.linearVelocity.z, Is.EqualTo(-1f).Within(.001f));
+                binding.FixedUpdate();
+                physics.Simulate(Time.fixedDeltaTime);
+                Assert.That(body.linearVelocity.z, Is.EqualTo(-1f).Within(.001f));
+
+                binding.QueueSample(new ReactionSample { HitImpulseWeight = 1f }, true);
+                binding.QueueSample(new ReactionSample { PhysicsWeight = .25f, HitImpulseWeight = 1f, TriggerRagdoll = true }, false);
+                binding.FixedUpdate();
+                physics.Simulate(Time.fixedDeltaTime);
+                Assert.That(body.linearVelocity.z, Is.EqualTo(-1f).Within(.001f));
+                Assert.That(joint.slerpDrive.positionSpring, Is.EqualTo(60f));
+
+                var sample = new ReactionSample { PhysicsWeight = .5f, HitImpulseWeight = .25f };
+                binding.QueueSample(sample, true);
+                binding.FixedUpdate();
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                for (var i = 0; i < 64; i++)
+                {
+                    binding.QueueSample(sample, true);
+                    binding.FixedUpdate();
+                }
+                Assert.That(GC.GetAllocatedBytesForCurrentThread() - start, Is.Zero);
+                physics.Simulate(Time.fixedDeltaTime);
+                var velocity = body.linearVelocity;
+                var external = joint.slerpDrive;
+                external.positionSpring = 123f;
+                joint.slerpDrive = external;
+                binding.QueueSample(new ReactionSample { PhysicsWeight = 1f, HitImpulseWeight = 1f }, true);
+                binding.ReleaseTicks(owner);
+                binding.FixedUpdate();
+                physics.Simulate(Time.fixedDeltaTime);
+                Assert.That(body.linearVelocity, Is.EqualTo(velocity));
+                Assert.That(joint.slerpDrive.positionSpring, Is.EqualTo(123f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(actor);
             }
             yield return SceneManager.UnloadSceneAsync(stage);
         }

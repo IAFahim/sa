@@ -1,0 +1,22 @@
+# SA Timeline GameObject Reactions
+
+Install this package to drive an existing GameObject physics rig from **SA/Reaction Drive**. It uses Unity's built-in 3D Physics module and the SA Timeline Clips package. It works in a project without the SA Motion package, Entities or DOTS Physics.
+
+The installed Tl Unity revision must contain **Tl #867**, commit `2059bf13dac27f4cd320944d93e1675722d96290` or later, which provides `TlDirector.IsLiveForwardPlayback`. Select that revision explicitly when adding Tl Unity from Git or from a local checkout. Older builds can carry the same package version.
+
+## Bind an existing rig
+
+1. On the actor's GameObject add **Tl > SA > Reaction Drive**. Assign the actor's dynamic pelvis or other intended **Hit Body**, and a child transform at the **Hit Point**. The impulse travels opposite the actor's forward direction. **Full Hit Impulse** is the impulse in newton-seconds at weight 1.
+2. Assign the actor's existing dynamic **Drives**. Set those Configurable Joints to **Slerp** with working drive gains. Use joints and bodies owned by this actor. Attach a separate Animator or another pose driver as required by the rig to supply its joint targets.
+3. Add **SA/Reaction Drive** from Tl's track menu and bind it to the actor. Set **Physics Weight**, **Hit Impulse Weight**, **Trigger Ragdoll** and the optional **Envelope** in the clip Inspector. Use separate tracks for simultaneous windows. Overlapping tracks contribute their maximum physics and hit weights, and any active ragdoll request.
+4. To move a track to another actor while playing, change the Playable Director binding and rebuild its graph. Choose **Tl > Export** to export the track's target and clip fields. The physics references are saved on the scene actor or its prefab.
+
+**Physics Weight** reduces the configured springs, dampers and torque limits while a window contributes. Gaps, disable and stop release strength the receiver still owns. If gameplay changes a drive's strength while the track controls it, that drive is left under gameplay control until the window releases. Edit Mode preview leaves physics alone.
+
+**Hit Impulse Weight** and **Trigger Ragdoll** run only during live forward playback. Each physics step consumes its latest available Timeline sample once. Playback initialization, seeking, reversing, loop wrap and Editor preview send no hit or limp request. A previously accepted live sample can still reach the next physics step if an evaluation produces no logical tick. Stop, rewind reconstruction, graph release and disable discard pending samples.
+
+**Trigger Ragdoll** releases the authored drives and leaves the rig limp when the clip ends or the director stops. The rig owner can call `RestoreControl()` or choose **Restore Reaction Drives** on the component to restore its drive settings. Disabling the component also relinquishes those settings. Existing physical movement remains in the simulation.
+
+This receiver expects an already dynamic, driven rig. An Animator alone, a kinematic-only ragdoll, or a joint bound outside the actor needs a different setup. The receiver changes the assigned joint strengths and applies a built-in Physics impulse to the assigned body. Simulation and recovery belong to the authored rig.
+
+Run **SA.Tl.Reactions.GameObject.Tests** in Edit Mode with this package in the project's `testables`. The fixture also enters Play Mode to exercise the actual native body, stop and rebinding.
