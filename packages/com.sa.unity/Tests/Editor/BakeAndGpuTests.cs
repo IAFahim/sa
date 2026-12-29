@@ -110,11 +110,12 @@ namespace SA.Tests
                 using var first = RigBuilder.BuildClip(root, skeleton, left, 30f, rigId, RigBuilder.ClipKey(root, left, 30f, rigId));
                 using var second = RigBuilder.BuildClip(root, skeleton, right, 30f, rigId, RigBuilder.ClipKey(root, right, 30f, rigId));
                 using var full = RigBuilder.BuildMask(root, skeleton, null, rigId, default);
-                using var clips = new NativeArray<ClipAsset>(2, Allocator.TempJob);
-                using var masks = new NativeArray<MaskAsset>(1, Allocator.TempJob);
-                clips[0] = new ClipAsset { Value = first };
-                clips[1] = new ClipAsset { Value = second };
-                masks[0] = new MaskAsset { Value = full };
+                using var clips = new NativeArray<ClipAsset>(new[]
+                {
+                    new ClipAsset { Value = first },
+                    new ClipAsset { Value = second }
+                }, Allocator.TempJob);
+                using var masks = new NativeArray<MaskAsset>(new[] { new MaskAsset { Value = full } }, Allocator.TempJob);
                 using var phases = new NativeArray<float>(new[] { -float.Epsilon, -1e-30f, -1e-8f, -1f, -0f, 0f, float.Epsilon, 0.25f, 0.99999994f, 1f, 2f, 1.25f, -0.25f }, Allocator.TempJob);
                 using var wrapped = new NativeArray<float2>(phases.Length, Allocator.TempJob);
                 using var result = new NativeArray<NativeMotionResult>(1, Allocator.TempJob);
