@@ -28,6 +28,8 @@ namespace SA.Animation
 
     public static class MotionWarp
     {
+        const float FullStepRemainingAlpha = 1e-4f;
+
         public static float SmoothAlpha(float phase, float startPhase, float endPhase)
         {
             if (!Scalar.IsFinite(phase) || !Scalar.IsFinite(startPhase) || !Scalar.IsFinite(endPhase))
@@ -58,17 +60,19 @@ namespace SA.Animation
 
             if (!inWindow || nextAlpha <= prevAlpha)
             {
+                var heldRotation = inWindow && window.WarpRotation != 0 && 1f - prevAlpha > FullStepRemainingAlpha
+                    && window.TargetRotation.IsValidRotation ? Quaternion.Normalize(safeRot) : safeRot;
                 return new MotionWarpStep
                 {
                     DeltaPosition = safeDelta,
-                    NewRotation = safeRot,
+                    NewRotation = heldRotation,
                     Alpha = nextAlpha,
                     Active = inWindow ? (byte)1 : (byte)0
                 };
             }
 
             var remaining = 1f - prevAlpha;
-            var stepFraction = remaining > 1e-4f ? Clamp01((nextAlpha - prevAlpha) / remaining) : 1f;
+            var stepFraction = remaining > FullStepRemainingAlpha ? Clamp01((nextAlpha - prevAlpha) / remaining) : 1f;
             var finalDelta = safeDelta;
 
             if (window.WarpTranslation != 0 && window.TargetPosition.IsFinite)
