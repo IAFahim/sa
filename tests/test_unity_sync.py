@@ -137,6 +137,7 @@ class UnitySourceTests(unittest.TestCase):
             "packages/com.sa.unity.layers",
             "packages/com.sa.unity.reactions",
             "packages/com.sa.unity.tl",
+            "packages/com.sa.unity.tl.reactions.gameobject",
             "inbetween/unity/com.sa.inbetween",
             "inbetween/unity/com.sa.inbetween.install",
             "inbetween/unity/com.sa.inbetween.sa",
@@ -156,7 +157,7 @@ class UnitySourceTests(unittest.TestCase):
                     target = directory / package.name
                     shutil.copytree(package, target)
                     check_assets(directory)
-                    folder = target / "Runtime" if (target / "Runtime").is_dir() else target / "Editor"
+                    folder = next(p.parent for p in sorted(target.glob("*/*.asmdef")))
                     for asset in (folder, next(folder.rglob("*.cs"))):
                         meta = asset.with_name(asset.name + ".meta")
                         meta.unlink()
