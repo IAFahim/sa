@@ -56,11 +56,11 @@ class ValidatePackageTests(unittest.TestCase):
         self.assertEqual(self.errors(), [])
 
     def test_a_file_without_meta_is_flagged(self):
-        self.write("Runtime/Stray.cs", "class Stray { }\n")
+        self.write("SA.Runtime/Stray.cs", "class Stray { }\n")
         self.assertFlags("Stray.cs: no .meta")
 
     def test_a_folder_without_meta_is_flagged(self):
-        os.makedirs(self.path("Runtime", "Empty"))
+        os.makedirs(self.path("SA.Runtime", "Empty"))
         self.assertFlags("Empty: no .meta")
 
     def test_tilde_and_hidden_entries_need_no_meta(self):
@@ -73,7 +73,7 @@ class ValidatePackageTests(unittest.TestCase):
         self.write("SA.gen.csproj", "")
         self.write("SA.Analyzers.gen.props", "")
         self.assertEqual(self.errors(), [])
-        self.write("Runtime/SA.gen.cs", "")
+        self.write("SA.Runtime/SA.gen.cs", "")
         self.assertFlags("SA.gen.cs: no .meta")
 
     def test_an_orphan_meta_is_flagged(self):
@@ -101,15 +101,15 @@ class ValidatePackageTests(unittest.TestCase):
         self.assertEqual(self.errors(), [])
 
     def test_a_runtime_assembly_referencing_an_editor_one_is_flagged(self):
-        self.edit_json("Runtime/SA.Runtime.asmdef", lambda d: d["references"].append("SA.Editor"))
+        self.edit_json("SA.Runtime/SA.Runtime.asmdef", lambda d: d["references"].append("SA.Editor"))
         self.assertFlags("runtime assembly references Editor-only SA.Editor")
 
     def test_an_unknown_reference_is_flagged(self):
-        self.edit_json("Runtime/SA.Runtime.asmdef", lambda d: d["references"].append("TL.Runtime"))
+        self.edit_json("SA.Runtime/SA.Runtime.asmdef", lambda d: d["references"].append("TL.Runtime"))
         self.assertFlags("reference TL.Runtime is neither in this package nor a known dependency")
 
     def test_studio_requires_the_optional_editor_boundary(self):
-        adapter = "Editor/Studio/SA.Studio.Editor.asmdef"
+        adapter = "SA.Studio.Editor/SA.Studio.Editor.asmdef"
         for change in (dict(includePlatforms=[]), dict(autoReferenced=True), dict(defineConstraints=[]),
                        dict(versionDefines=[{"name": vp.STUDIO_PACKAGE, "expression": "0.0.1", "define": "STUDIO_AUTHORING"}])):
             with self.subTest(change=change):
@@ -125,14 +125,14 @@ class ValidatePackageTests(unittest.TestCase):
         self.assertFlags("must remain optional")
 
     def test_only_the_adapter_may_reference_studio(self):
-        self.edit_json("Runtime/SA.Runtime.asmdef", lambda d: d["references"].append(vp.STUDIO_API))
-        self.edit_json("Editor/SA.Editor.asmdef", lambda d: d["references"].append(vp.STUDIO_ADAPTER))
+        self.edit_json("SA.Runtime/SA.Runtime.asmdef", lambda d: d["references"].append(vp.STUDIO_API))
+        self.edit_json("SA.Editor/SA.Editor.asmdef", lambda d: d["references"].append(vp.STUDIO_ADAPTER))
         errors = self.errors()
         for name in ("SA.Runtime", "SA.Editor"):
             self.assertTrue(any(f"{name}.asmdef: Studio references belong only" in error for error in errors))
 
     def test_a_guid_reference_is_flagged(self):
-        self.edit_json("Runtime/SA.Runtime.asmdef", lambda d: d["references"].append("GUID:0123"))
+        self.edit_json("SA.Runtime/SA.Runtime.asmdef", lambda d: d["references"].append("GUID:0123"))
         self.assertFlags("reference GUID:0123 by GUID")
 
     def test_portable_assemblies_require_the_bridge_package(self):
@@ -145,7 +145,7 @@ class ValidatePackageTests(unittest.TestCase):
         self.assertFlags("source assemblies require com.sa.motion.unity 0.1.4 or later")
 
     def test_a_legacy_portable_plugin_is_flagged(self):
-        self.edit_json("Runtime/SA.Runtime.asmdef", lambda d: d["precompiledReferences"].append("SA.Motion.dll"))
+        self.edit_json("SA.Runtime/SA.Runtime.asmdef", lambda d: d["precompiledReferences"].append("SA.Motion.dll"))
         self.assertFlags("precompiled SA.Motion.dll comes from no known dependency")
 
     def test_a_dll_from_a_dropped_dependency_is_flagged(self):
@@ -153,11 +153,11 @@ class ValidatePackageTests(unittest.TestCase):
         self.assertFlags("uses Newtonsoft.Json.dll but package.json does not depend on com.unity.nuget.newtonsoft-json")
 
     def test_an_unknown_dll_is_flagged(self):
-        self.edit_json("Runtime/SA.Runtime.asmdef", lambda d: d["precompiledReferences"].append("TL.dll"))
+        self.edit_json("SA.Runtime/SA.Runtime.asmdef", lambda d: d["precompiledReferences"].append("TL.dll"))
         self.assertFlags("precompiled TL.dll comes from no known dependency")
 
     def test_a_test_assembly_without_the_test_define_is_flagged(self):
-        self.edit_json("Tests/Editor/SA.Tests.asmdef", lambda d: d.update(defineConstraints=[]))
+        self.edit_json("SA.Tests/SA.Tests.asmdef", lambda d: d.update(defineConstraints=[]))
         self.assertFlags("without the UNITY_INCLUDE_TESTS define constraint")
 
     def test_a_monobehaviour_in_a_file_of_another_name_is_flagged(self):
@@ -165,11 +165,11 @@ class ValidatePackageTests(unittest.TestCase):
         self.assertFlags("MonoBehaviour Crowd must live in Crowd.cs")
 
     def test_a_qualified_scriptable_object_is_flagged(self):
-        self.write("Runtime/Extra.cs", "namespace SA { public class Other : UnityEngine.ScriptableObject { } }\n")
+        self.write("SA.Runtime/Extra.cs", "namespace SA { public class Other : UnityEngine.ScriptableObject { } }\n")
         self.assertFlags("ScriptableObject Other must live in Other.cs")
 
     def test_a_class_named_in_a_comment_or_string_is_not_flagged(self):
-        self.write("Runtime/Extra.cs", "// class Other : MonoBehaviour {\nclass Extra { string s = \"class X : MonoBehaviour {\"; }\n")
+        self.write("SA.Runtime/Extra.cs", "// class Other : MonoBehaviour {\nclass Extra { string s = \"class X : MonoBehaviour {\"; }\n")
         errors = [e for e in self.errors() if "must live in" in e]
         self.assertEqual(errors, [])
 

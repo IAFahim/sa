@@ -26,7 +26,7 @@ for path in source.rglob('*'):
         shutil.copyfile(path, target)
 fixture = destination / 'Resources/SA.Motion.Player/PackageSmoke.json'
 fixture.parent.mkdir(parents=True, exist_ok=True)
-shutil.copyfile(root / 'packages/com.sa.motion.unity/Tests/Resources/SA.Motion/PackageSmoke.json', fixture)
+shutil.copyfile(root / 'packages/com.sa.motion.unity/SA.Motion.Unity.Tests/Resources/SA.Motion/PackageSmoke.json', fixture)
 inputs = {
     'CurrentPosition': [1, 2, 3], 'CurrentRotation': [0, math.sin(0.5), 0, math.cos(0.5)], 'CurrentScale': [2, 3, 4],
     'HistoryInterval': 0.02, 'Duration': 1, 'Elapsed': 0.5,
