@@ -44,7 +44,14 @@ namespace SA.Tl.Reactions.Tests
             joint.rotationDriveMode = RotationDriveMode.Slerp;
             joint.slerpDrive = new JointDrive { positionSpring = 80, positionDamper = 6, maximumForce = 100 };
 
-            using var inspector = new SerializedObject(root.gameObject.AddComponent<GameObjectReactionDrive>());
+            Bind(root.gameObject, body, point, joint);
+            return (body, joint);
+        }
+
+        static GameObjectReactionDrive Bind(GameObject actor, Rigidbody body, Transform point, ConfigurableJoint joint)
+        {
+            var receiver = actor.AddComponent<GameObjectReactionDrive>();
+            using var inspector = new SerializedObject(receiver);
             inspector.FindProperty("hitBody").objectReferenceValue = body;
             inspector.FindProperty("hitPoint").objectReferenceValue = point;
             inspector.FindProperty("fullHitImpulse").floatValue = 4f;
@@ -52,7 +59,7 @@ namespace SA.Tl.Reactions.Tests
             joints.arraySize = 1;
             joints.GetArrayElementAtIndex(0).objectReferenceValue = joint;
             inspector.ApplyModifiedPropertiesWithoutUndo();
-            return (body, joint);
+            return receiver;
         }
 
         static (PlayableDirector player, TlDirector director) Director(GameObject host, TimelineAsset timeline)
@@ -256,6 +263,168 @@ namespace SA.Tl.Reactions.Tests
                 Object.DestroyImmediate(host);
             }
             yield return SceneManager.UnloadSceneAsync(stage);
+        }
+
+        [UnityTest]
+        public IEnumerator NestedReceiverTakesTheRigBeforeTheOuterReceiverTicks() => NestedReceiverTakesAndReturnsTheRig(true);
+
+        [UnityTest]
+        public IEnumerator NestedReceiverTakesTheRigAfterTheOuterReceiverTicks() => NestedReceiverTakesAndReturnsTheRig(false);
+
+        static IEnumerator NestedReceiverTakesAndReturnsTheRig(bool nestedFirst)
+        {
+            yield return new EnterPlayMode();
+            var stage = SceneManager.CreateScene("Reaction Handoff " + Guid.NewGuid().ToString("N"),
+                new CreateSceneParameters(LocalPhysicsMode.Physics3D));
+            var host = Spawn(stage, "Director");
+            AsyncOperation unload = null;
+            try
+            {
+                var actor = Spawn(stage, "Runner", host.transform);
+                var neighbor = Spawn(stage, "Neighbor", host.transform);
+                var nested = Spawn(stage, "Nested Actor", actor.transform);
+                var (body, joint) = Rig(stage, actor.transform);
+                var point = body.transform.Find("Hit point");
+                var (neighborBody, neighborJoint) = Rig(stage, neighbor.transform);
+                var owner = host.AddComponent<TlDirector>();
+                var outer = actor.GetComponent<GameObjectReactionDrive>();
+                Assert.That(outer.TryBeginTicks(owner, 60), Is.True);
+                outer.QueueSample(new ReactionSample { PhysicsWeight = .5f }, true);
+                outer.FixedUpdate();
+                Assert.That(joint.slerpDrive.positionSpring, Is.EqualTo(40f));
+
+                body.transform.SetParent(nested.transform);
+                var inner = Bind(nested, body, point, joint);
+                Assert.That(inner.TryBeginTicks(owner, 60), Is.True);
+                outer.QueueSample(new ReactionSample { PhysicsWeight = .75f, HitImpulseWeight = .5f }, true);
+                inner.QueueSample(new ReactionSample { PhysicsWeight = .25f, HitImpulseWeight = .5f }, true);
+
+                if (nestedFirst)
+                    inner.FixedUpdate();
+                else
+                    LogAssert.Expect(LogType.Warning, "Runner: assign this actor's dynamic Hit Body and Hit Point and its existing dynamic Slerp Drives.");
+                outer.FixedUpdate();
+                if (!nestedFirst)
+                    inner.FixedUpdate();
+
+                var physics = stage.GetPhysicsScene();
+                physics.Simulate(Time.fixedDeltaTime);
+                Assert.That(joint.slerpDrive.positionSpring, Is.EqualTo(60f));
+                Assert.That(body.linearVelocity.z, Is.EqualTo(-1f).Within(.001f));
+                Assert.That(neighborJoint.slerpDrive.positionSpring, Is.EqualTo(80f));
+                Assert.That(neighborBody.linearVelocity, Is.EqualTo(Vector3.zero));
+
+                var gameplayDrive = joint.slerpDrive;
+                gameplayDrive.positionSpring = 120f;
+                joint.slerpDrive = gameplayDrive;
+                outer.ReleaseTicks(owner);
+                Assert.That(joint.slerpDrive.positionSpring, Is.EqualTo(120f));
+                inner.QueueSample(new ReactionSample { HitImpulseWeight = 1f }, true);
+                inner.enabled = false;
+                Assert.That(joint.slerpDrive.positionSpring, Is.EqualTo(120f));
+                inner.FixedUpdate();
+
+                Assert.That(outer.TryBeginTicks(owner, 60), Is.True);
+                outer.QueueSample(new ReactionSample { PhysicsWeight = .5f }, true);
+                outer.FixedUpdate();
+                Assert.That(joint.slerpDrive.positionSpring, Is.EqualTo(60f));
+                outer.ReleaseTicks(owner);
+                Assert.That(joint.slerpDrive.positionSpring, Is.EqualTo(120f));
+                physics.Simulate(Time.fixedDeltaTime);
+                Assert.That(body.linearVelocity.z, Is.EqualTo(-1f).Within(.001f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+                unload = SceneManager.UnloadSceneAsync(stage);
+            }
+            yield return unload;
+        }
+
+        [UnityTest]
+        public IEnumerator RestoringBeforeAnUnrelatedMovePreservesTheAuthoredDriveBaseline()
+        {
+            yield return new EnterPlayMode();
+            var stage = SceneManager.CreateScene("Reaction Move " + Guid.NewGuid().ToString("N"),
+                new CreateSceneParameters(LocalPhysicsMode.Physics3D));
+            var host = Spawn(stage, "Director");
+            AsyncOperation unload = null;
+            try
+            {
+                var first = Spawn(stage, "Runner", host.transform);
+                var second = Spawn(stage, "Receiver", host.transform);
+                var (body, joint) = Rig(stage, first.transform);
+                var owner = host.AddComponent<TlDirector>();
+                var oldReceiver = first.GetComponent<GameObjectReactionDrive>();
+                Assert.That(oldReceiver.TryBeginTicks(owner, 60), Is.True);
+                oldReceiver.QueueSample(new ReactionSample { PhysicsWeight = 1f, HitImpulseWeight = 1f }, true);
+                oldReceiver.FixedUpdate();
+                stage.GetPhysicsScene().Simulate(Time.fixedDeltaTime);
+                Assert.That(joint.slerpDrive.positionSpring, Is.Zero);
+                Assert.That(body.linearVelocity.z, Is.EqualTo(-2f).Within(.001f));
+
+                oldReceiver.QueueSample(new ReactionSample { PhysicsWeight = 1f, HitImpulseWeight = 1f }, true);
+                oldReceiver.RestoreControl();
+                Assert.That(joint.slerpDrive.positionSpring, Is.EqualTo(80f));
+                body.transform.SetParent(second.transform);
+                var newReceiver = Bind(second, body, body.transform.Find("Hit point"), joint);
+                Assert.That(newReceiver.TryBeginTicks(owner, 60), Is.True);
+                newReceiver.QueueSample(new ReactionSample { PhysicsWeight = .25f }, true);
+                newReceiver.FixedUpdate();
+                oldReceiver.FixedUpdate();
+                oldReceiver.ReleaseTicks(owner);
+                stage.GetPhysicsScene().Simulate(Time.fixedDeltaTime);
+                Assert.That(joint.slerpDrive.positionSpring, Is.EqualTo(60f));
+                Assert.That(body.linearVelocity.z, Is.EqualTo(-2f).Within(.001f));
+                newReceiver.ReleaseTicks(owner);
+                Assert.That(joint.slerpDrive.positionSpring, Is.EqualTo(80f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+                unload = SceneManager.UnloadSceneAsync(stage);
+            }
+            yield return unload;
+        }
+
+        [UnityTest]
+        public IEnumerator AnOverflowingTorqueDoesNotDeliverEvenTheFinitePartOfTheImpulse()
+        {
+            yield return new EnterPlayMode();
+            var stage = SceneManager.CreateScene("Reaction Torque " + Guid.NewGuid().ToString("N"),
+                new CreateSceneParameters(LocalPhysicsMode.Physics3D));
+            var actor = Spawn(stage, "Runner");
+            AsyncOperation unload = null;
+            try
+            {
+                var (body, _) = Rig(stage, actor.transform);
+                var point = body.transform.Find("Hit point");
+                var receiver = actor.GetComponent<GameObjectReactionDrive>();
+                Assert.That(receiver.TryBeginTicks(actor.AddComponent<TlDirector>(), 60), Is.True);
+                var request = new ReactionSample { HitImpulseWeight = 1f };
+                var physics = stage.GetPhysicsScene();
+                point.localPosition = Vector3.up * 1e38f;
+                Assert.That(point.position.y, Is.EqualTo(1e38f));
+                Assert.That(float.IsInfinity(Vector3.Cross(point.position - body.worldCenterOfMass, Vector3.back * 4f).x), Is.True);
+                receiver.QueueSample(request, true);
+                receiver.FixedUpdate();
+                physics.Simulate(Time.fixedDeltaTime);
+                Assert.That(body.linearVelocity, Is.EqualTo(Vector3.zero));
+                Assert.That(body.angularVelocity, Is.EqualTo(Vector3.zero));
+
+                point.localPosition = Vector3.up;
+                receiver.QueueSample(request, true);
+                receiver.FixedUpdate();
+                physics.Simulate(Time.fixedDeltaTime);
+                Assert.That(body.linearVelocity.z, Is.EqualTo(-2f).Within(.001f));
+                Assert.That(body.angularVelocity.x, Is.LessThan(0f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(actor);
+                unload = SceneManager.UnloadSceneAsync(stage);
+            }
+            yield return unload;
         }
 
         [Test]
