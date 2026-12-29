@@ -1,6 +1,12 @@
 # Animate a scene character in Timeline
 
-In Unity 7, open Package Manager, choose **Install package from disk** and select `packages/com.sa.unity.animator/package.json`. This Editor tool needs Unity Timeline. A player uses Unity's own Playable Director and Animator.
+In Unity 7, open **Window > Package Manager > + > Install package from git URL** and enter this tested package URL.
+
+```text
+https://github.com/IAFahim/sa.git?path=/packages/com.sa.unity.animator#2a2e689680d7bba7b4ad8e12379436e37a5f2354
+```
+
+For a local SA checkout, select `packages/com.sa.unity.animator/package.json` with **Install package from disk**. This Editor tool uses Unity Timeline. A player uses Unity's own Playable Director and Animator.
 
 1. Drag your character into the Hierarchy. Select the scene object with its Animator or a bone under it. Exit Play mode and Prefab Mode first.
 2. Choose **Tools > SA > Set Up Animator Timeline**. The Timeline window opens the sequence. The Console names the Animation Track and its director.
@@ -11,7 +17,7 @@ Setup opens the first Animation Track already bound to the character in its scen
 
 With no suitable director, setup adds a separate root object in the same scene. New assets use a unique `Assets/Animator Timeline.playable` path. Undo reverses scene and track edits. The project asset can be reused or deleted separately. To remove playback later, stop the director, remove the binding and delete the dedicated director object if you created one. Keep shared tracks needed by other directors.
 
-Use Unity's **Animation Track** for an Animator. The **SA/Play Clip** and **SA/Scrub Clip** menu items in [SA Timeline Clips](../com.sa.unity.tl/README.md) use a baked SA rig and Entities. Inbetween tracks generate motion.
+This setup opens a native Unity **Animation Track**. To route **SA/Play Clip** or **SA/Scrub Clip** to a scene Animator, install the separate [SA Tl Animator packages](../com.sa.unity.tl.animator/README.md). A baked SA rig uses the [Entities setup](../com.sa.unity.tl/README.md#install).
 
 ## Edit Mode checks
 
