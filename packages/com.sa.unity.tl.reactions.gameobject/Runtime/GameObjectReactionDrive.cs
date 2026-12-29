@@ -10,7 +10,7 @@ namespace SA.Tl.Reactions
     [DisallowMultipleComponent, AddComponentMenu("Tl/SA/Reaction Drive")]
     public sealed class GameObjectReactionDrive : TlBinding<TimelineReactionClip>, ITlTickEnd
     {
-        [SerializeField, Tooltip("Dynamic pelvis or other hit body belonging to this actor.")]
+        [SerializeField, Tooltip("Dynamic pelvis or other hit body belonging to this actor. Use Restore Reaction Drives before moving the rig to an unrelated actor.")]
         Rigidbody hitBody;
         [SerializeField, Tooltip("World-space hit point from this transform. The hit travels opposite the bound actor's forward axis.")]
         Transform hitPoint;
@@ -117,59 +117,102 @@ namespace SA.Tl.Reactions
             var magnitude = fullHitImpulse * state.HitImpulseWeight;
             var force = -transform.forward * magnitude;
             var position = point.position;
-            if (magnitude > 0f && Finite(force) && Finite(position))
+            if (magnitude <= 0f || !Finite(force) || !Finite(position))
+                return;
+            var lever = position - body.worldCenterOfMass;
+            if (Finite(lever) && Finite(Vector3.Cross(lever, force)))
                 body.AddForceAtPosition(force, position, ForceMode.Impulse);
         }
 
         bool Prepare()
         {
             if (!Dynamic(hitBody) || hitPoint == null || !hitPoint.gameObject.activeInHierarchy || drives == null ||
-                drives.Length == 0 || !float.IsFinite(fullHitImpulse) || fullHitImpulse < 0f)
+                drives.Length == 0 || !float.IsFinite(fullHitImpulse) || fullHitImpulse < 0f ||
+                NearestReceiver(hitBody) != this || NearestReceiver(hitPoint) != this)
                 return false;
             if (!prepared)
-            {
-                if (hitBody.GetComponentInParent<GameObjectReactionDrive>() != this ||
-                    hitPoint.GetComponentInParent<GameObjectReactionDrive>() != this)
-                    return false;
-                if (bound.Length != drives.Length)
-                    bound = new Drive[drives.Length];
-                for (var i = 0; i < drives.Length; i++)
-                {
-                    var joint = drives[i];
-                    if (joint == null || joint.GetComponentInParent<GameObjectReactionDrive>() != this)
-                        return false;
-                    var jointBody = joint.GetComponent<Rigidbody>();
-                    if (!Dynamic(jointBody) || joint.rotationDriveMode != RotationDriveMode.Slerp)
-                        return false;
-                    var connected = joint.connectedBody;
-                    if (connected != null && connected.GetComponentInParent<GameObjectReactionDrive>() != this)
-                        return false;
-                    var drive = joint.slerpDrive;
-                    if (!HasStrength(drive))
-                        return false;
-                    for (var j = 0; j < i; j++)
-                        if (bound[j].Joint == joint)
-                            return false;
-                    bound[i] = new Drive { Joint = joint, Body = jointBody, Connected = connected };
-                }
-                body = hitBody;
-                point = hitPoint;
-                prepared = true;
-            }
-            if (body != hitBody || point != hitPoint || bound.Length != drives.Length ||
-                !body.transform.IsChildOf(transform) || !point.IsChildOf(transform))
+                return PrepareDrives();
+            if (body != hitBody || point != hitPoint || bound.Length != drives.Length)
                 return false;
             for (var i = 0; i < bound.Length; i++)
             {
                 ref var drive = ref bound[i];
                 if (drive.Joint == null || drive.Joint != drives[i] || !Dynamic(drive.Body) ||
-                    drive.Joint.rotationDriveMode != RotationDriveMode.Slerp || !drive.Joint.transform.IsChildOf(transform))
+                    drive.Joint.rotationDriveMode != RotationDriveMode.Slerp ||
+                    (drive.Body != body && NearestReceiver(drive.Joint) != this))
                     return false;
                 var connected = drive.Connected;
-                if (drive.Joint.connectedBody != connected || (connected != null && !connected.transform.IsChildOf(transform)))
+                if (drive.Joint.connectedBody != connected ||
+                    (connected != null && connected != body && NearestReceiver(connected) != this))
                     return false;
             }
             return true;
+        }
+
+        bool PrepareDrives()
+        {
+            if (bound.Length != drives.Length)
+                bound = new Drive[drives.Length];
+            for (var i = 0; i < drives.Length; i++)
+            {
+                var joint = drives[i];
+                if (joint == null || NearestReceiver(joint) != this)
+                    return false;
+                var jointBody = joint.GetComponent<Rigidbody>();
+                if (!Dynamic(jointBody) || joint.rotationDriveMode != RotationDriveMode.Slerp)
+                    return false;
+                var connected = joint.connectedBody;
+                if (connected != null && connected != hitBody && NearestReceiver(connected) != this)
+                    return false;
+                for (var j = 0; j < i; j++)
+                    if (bound[j].Joint == joint)
+                        return false;
+                bound[i] = new Drive { Joint = joint, Body = jointBody, Connected = connected };
+            }
+
+            for (var parent = transform.parent; parent != null;)
+            {
+                var enclosing = NearestReceiver(parent);
+                if (enclosing == null)
+                    break;
+                if (enclosing.prepared && enclosing.HasTargetsOwnedBy(this))
+                    enclosing.RestoreControl();
+                parent = enclosing.transform.parent;
+            }
+
+            for (var i = 0; i < bound.Length; i++)
+                if (!HasStrength(bound[i].Joint.slerpDrive))
+                    return false;
+            body = hitBody;
+            point = hitPoint;
+            prepared = true;
+            return true;
+        }
+
+        bool HasTargetsOwnedBy(GameObjectReactionDrive receiver)
+        {
+            if ((body != null && NearestReceiver(body) == receiver) ||
+                (point != null && NearestReceiver(point) == receiver))
+                return true;
+            for (var i = 0; i < bound.Length; i++)
+            {
+                ref var drive = ref bound[i];
+                if ((drive.Joint != null && NearestReceiver(drive.Joint) == receiver) ||
+                    (drive.Connected != null && NearestReceiver(drive.Connected) == receiver))
+                    return true;
+            }
+            return false;
+        }
+
+        static GameObjectReactionDrive NearestReceiver(Component target)
+        {
+            var receiver = target.GetComponentInParent<GameObjectReactionDrive>();
+            while (receiver != null && !receiver.isActiveAndEnabled)
+            {
+                var parent = receiver.transform.parent;
+                receiver = parent == null ? null : parent.GetComponentInParent<GameObjectReactionDrive>();
+            }
+            return receiver;
         }
 
         static bool Dynamic(Rigidbody target) => target != null && !target.isKinematic && target.gameObject.activeInHierarchy;
