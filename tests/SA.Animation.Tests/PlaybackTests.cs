@@ -536,6 +536,176 @@ public class PlaybackTests
         Assert.InRange(rate.Value(), -.250001f, -.249999f);
     }
 
+    [Theory]
+    [InlineData(1, 1f)]
+    [InlineData(1, -1f)]
+    [InlineData(2, 1f)]
+    [InlineData(2, -1f)]
+    [InlineData(8, 1f)]
+    [InlineData(8, -1f)]
+    public void UniformFiniteWeightScalingDoesNotFreezeSyncedPlayback(int members, float speed)
+    {
+        var clips = new ClipIndex[members];
+        var durations = new float[members];
+        var ordinaryWeights = new float[members];
+        var largeWeights = new float[members];
+        for (var i = 0; i < members; i++)
+        {
+            clips[i] = new ClipIndex((ushort)i);
+            durations[i] = members == 1 || i % 2 != 0 ? 2f : 1f;
+            ordinaryWeights[i] = 1f;
+            largeWeights[i] = 2e38f;
+        }
+        var ordinary = new ClipState[members];
+        var large = new ClipState[members];
+        var ordinaryCount = 0;
+        var largeCount = 0;
+        Playback.Blend(ordinary, ref ordinaryCount, clips, ordinaryWeights, 0f, Plain.WithSpeed(speed));
+        Playback.Blend(large, ref largeCount, clips, largeWeights, 0f, Plain.WithSpeed(speed));
+        Assert.Equal(members, ordinaryCount);
+        Assert.Equal(members, largeCount);
+        Assert.All(large, state =>
+        {
+            Assert.Equal((byte)1, state.Synced);
+            Assert.Equal(1f, state.Fade);
+            Assert.Equal(2e38f, state.Weight);
+        });
+        var expected = speed * (members == 1 ? .5f : 2f / 3f);
+        Assert.Equal(PlaybackChecks.Bits(expected), PlaybackChecks.Bits(Playback.SyncedRate(durations, ordinary, ordinaryCount, 0)));
+        Assert.InRange(Math.Abs(Playback.SyncedRate(durations, large, largeCount, 0) - expected), 0f, 1e-6f);
+        Playback.Step(ordinary, ref ordinaryCount, durations, .25f);
+        Playback.Step(large, ref largeCount, durations, .25f);
+        Assert.Equal(members, largeCount);
+        var phase = Phase.Wrapped(expected * .25f, Wrap.Loop);
+        for (var i = 0; i < members; i++)
+        {
+            Assert.Equal(PlaybackChecks.Bits(phase), PlaybackChecks.Bits(ordinary[i].Phase));
+            Assert.InRange(Math.Abs(large[i].Phase - phase), 0f, 1e-6f);
+        }
+    }
+
+    [Fact]
+    public void MixedDirectionOverflowGroupsKeepRelativeWeightsAndRepeatedExactTies()
+    {
+        var mixed = new SynchronizedRate(true);
+        mixed.Add(1f, 2e38f);
+        mixed.Add(1f, 2e38f);
+        mixed.Add(-1.5f, 2e38f);
+        Assert.InRange(mixed.Value(), .166665f, .166668f);
+        mixed.Add(-1.5f, 2e38f);
+        Assert.InRange(mixed.Value(), -.250001f, -.249999f);
+
+        var ties = new SynchronizedRate(true);
+        for (var i = 0; i < 1024; i++)
+        {
+            ties.Add(1f, 2e38f);
+            Assert.InRange(Math.Abs(ties.Value() - 1f / (2 * i + 1)), 0f, 1e-6f);
+            ties.Add(-1f, 2e38f);
+            Assert.Equal(0f, ties.Value());
+        }
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(-1f)]
+    public void TinyFiniteRatesSurviveHugeFiniteWeights(float sign)
+    {
+        var rate = new SynchronizedRate(true);
+        rate.Add(sign * float.Epsilon, 2e38f);
+        Assert.Equal(PlaybackChecks.Bits(sign * float.Epsilon), PlaybackChecks.Bits(rate.Value()));
+        rate.Add(sign * float.Epsilon, 2e38f);
+        Assert.Equal(PlaybackChecks.Bits(sign * float.Epsilon), PlaybackChecks.Bits(rate.Value()));
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(-1f)]
+    public void RoundedScaledCycleRateAtTheFiniteMaximumDoesNotBecomeZero(float sign)
+    {
+        var first = sign * BitConverter.Int32BitsToSingle(0x7f7ffffe);
+        var second = sign * BitConverter.Int32BitsToSingle(0x7f7fffff);
+        var firstWeight = BitConverter.Int32BitsToSingle(0x7f0f6011);
+        var secondWeight = BitConverter.Int32BitsToSingle(0x7f028026);
+        var ordinary = new SynchronizedRate(true);
+        ordinary.Add(first, BitConverter.Int32BitsToSingle(0x3f8f6011));
+        ordinary.Add(second, BitConverter.Int32BitsToSingle(0x3f828026));
+        var scaled = new SynchronizedRate(true);
+        scaled.Add(first, firstWeight);
+        scaled.Add(second, secondWeight);
+        var expected = ((double)firstWeight + secondWeight) / ((double)firstWeight / first + (double)secondWeight / second);
+        Assert.True(float.IsFinite(scaled.Value()) && sign * scaled.Value() > 0f);
+        Assert.InRange(Math.Abs(scaled.Value() / expected - 1d), 0d, 1e-6d);
+        Assert.InRange(Math.Abs((double)scaled.Value() / ordinary.Value() - 1d), 0d, 1e-6d);
+        scaled.Add(-sign * float.MaxValue, 2e38f);
+        var combined = (((double)firstWeight + secondWeight) * expected - sign * (double)float.MaxValue * 2e38f)
+            / ((double)firstWeight + secondWeight + 2e38f);
+        Assert.True(float.IsFinite(scaled.Value()));
+        Assert.InRange(Math.Abs(scaled.Value() / combined - 1d), 0d, 1e-6d);
+    }
+
+    [Fact]
+    public void FreshTinyWeightsInvalidInputsAndArithmeticModeKeepTheirPriorBehavior()
+    {
+        var untouched = default(SynchronizedRate);
+        Assert.Equal(0f, untouched.Value());
+        untouched.Add(1f, 2f);
+        untouched.Add(-.5f, 1f);
+        Assert.Equal(PlaybackChecks.Bits(.5f), PlaybackChecks.Bits(untouched.Value()));
+        foreach (var sign in new[] { -1f, 1f })
+        {
+            var tiny = new SynchronizedRate(true);
+            tiny.Add(0f, 1f);
+            tiny.Add(float.NaN, 1f);
+            tiny.Add(1f, float.NaN);
+            tiny.Add(1f, -1f);
+            tiny.Add(1f, 0f);
+            Assert.Equal(0f, tiny.Value());
+            tiny.Add(sign * 2f, float.Epsilon);
+            Assert.Equal(PlaybackChecks.Bits(sign * 2f), PlaybackChecks.Bits(tiny.Value()));
+        }
+        var invalid = new SynchronizedRate(true);
+        invalid.Add(1f, float.PositiveInfinity);
+        Assert.Equal(0f, invalid.Value());
+        Assert.Equal(44, Marshal.SizeOf<SynchronizedRate>());
+    }
+
+    [Fact]
+    public void OrdinaryDirectionalRateRetainsTheOriginalFloatEvaluationOrder()
+    {
+        var random = new Random(6012026);
+        for (var trial = 0; trial < 4096; trial++)
+        {
+            var rate = new SynchronizedRate(true);
+            var forwardWeight = 0f;
+            var reverseWeight = 0f;
+            var forwardCycles = 0f;
+            var reverseCycles = 0f;
+            for (var i = 0; i < 16; i++)
+            {
+                var speed = .125f + Next(random, 8f);
+                if (random.Next(2) == 0) speed = -speed;
+                var weight = Next(random, 4f);
+                rate.Add(speed, weight);
+                if (!(weight > 0f)) continue;
+                if (speed > 0)
+                {
+                    forwardWeight += weight;
+                    forwardCycles += weight / speed;
+                }
+                else
+                {
+                    reverseWeight += weight;
+                    reverseCycles += weight / speed;
+                }
+            }
+            var forwardRate = forwardWeight == 0f ? 0f : forwardWeight / forwardCycles;
+            var reverseRate = reverseWeight == 0f ? 0f : reverseWeight / reverseCycles;
+            var expected = reverseWeight == 0f ? forwardRate : forwardWeight == 0f ? reverseRate
+                : (forwardWeight * forwardRate + reverseWeight * reverseRate) / (forwardWeight + reverseWeight);
+            Assert.Equal(PlaybackChecks.Bits(expected), PlaybackChecks.Bits(rate.Value()));
+        }
+    }
+
     [Fact]
     public void ReverseClampStartsAtTheEndAndSpeedChangesKeepPhase()
     {
