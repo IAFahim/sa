@@ -49,33 +49,33 @@ namespace SA.Inbetween.Clips.Editor
         public static string ScenePath => Folder + "/" + SceneName + ".unity";
         public static string RecipePath => Folder + "/" + RecipeName + ".asset";
 
-        const string ProjectAssets = "Assets";
-        const string HumanoidClips = "Packages/com.humanoid.clips";
+        const string InstalledHumanoidModels = "Packages/com.humanoid.clips/Models";
 
-        public static DemoPicks Find()
-        {
-            try
-            {
-                var local = Search(new[] { ProjectAssets }, false);
-                if (local.Ready || !AssetDatabase.IsValidFolder(HumanoidClips)) return local;
-                var mixed = Search(new[] { ProjectAssets, HumanoidClips }, true);
-                if (mixed.Ready) return mixed;
-                var installed = Search(new[] { HumanoidClips }, false);
-                return installed.Ready ? installed : local;
-            }
-            finally
-            {
-                EditorUtility.ClearProgressBar();
-            }
-        }
+        public static DemoPicks Find() => Find("Assets", true);
 
-        public static DemoPicks Find(string root)
+        public static DemoPicks Find(string root) => Find(root, false);
+
+        static DemoPicks Find(string root, bool useInstalledHumanoids)
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(root) || !AssetDatabase.IsValidFolder(root))
                     return new DemoPicks { Problem = "Search folder not found: " + root };
-                return Search(new[] { root }, false);
+                var repairs = new List<string>();
+                ReadModels(root, repairs, out var takes, out var characters);
+                repairs.Sort(StringComparer.Ordinal);
+                var project = Pick(characters, takes, repairs);
+                if (project.Ready || !useInstalledHumanoids || !AssetDatabase.IsValidFolder(InstalledHumanoidModels))
+                    return project;
+
+                ReadModels(InstalledHumanoidModels, repairs, out var installedTakes, out var installedCharacters);
+                var mixed = characters.Count > 0
+                    ? Pick(characters, installedTakes, repairs, installedCharacters)
+                    : Pick(installedCharacters, takes, repairs);
+                if (mixed.Ready) return mixed;
+
+                var installed = Pick(installedCharacters, installedTakes, repairs);
+                return installed.Ready ? installed : project;
             }
             finally
             {
@@ -83,20 +83,13 @@ namespace SA.Inbetween.Clips.Editor
             }
         }
 
-        static bool IsProjectAsset(string path) =>
-            path != null && path.StartsWith(ProjectAssets + "/", StringComparison.Ordinal)
-            && path.IndexOf('\\') < 0 && path.IndexOf("/../", StringComparison.Ordinal) < 0
-            && !path.EndsWith("/..", StringComparison.Ordinal);
-
-        static int PreferProjectAssets(string a, string b) =>
-            IsProjectAsset(b).CompareTo(IsProjectAsset(a));
-
-        static DemoPicks Search(string[] roots, bool preferProjectAssets)
+        static void ReadModels(string root, List<string> repairs,
+            out List<(AnimationClip Clip, GameObject Model, string Path, Avatar Source)> humanClips,
+            out List<(GameObject Model, int Clips)> characters)
         {
-            var picks = new DemoPicks();
-            var humanClips = new List<(AnimationClip Clip, GameObject Model, string Path, Avatar Source)>();
-            var characters = new List<(GameObject Model, int Clips)>();
-            var models = AssetDatabase.FindAssets("t:Model", roots);
+            humanClips = new List<(AnimationClip Clip, GameObject Model, string Path, Avatar Source)>();
+            characters = new List<(GameObject Model, int Clips)>();
+            var models = AssetDatabase.FindAssets("t:Model", new[] { root });
             for (var m = 0; m < models.Length; m++)
             {
                 var path = AssetDatabase.GUIDToAssetPath(models[m]);
@@ -110,7 +103,7 @@ namespace SA.Inbetween.Clips.Editor
                 if (importer.animationType != ModelImporterAnimationType.Human)
                 {
                     var exported = AssetDatabase.GetMainAssetTypeAtPath(Path.ChangeExtension(path, ".asset")) == typeof(InbetweenRecipe);
-                    if ((clips.Count > 0 || skinned) && !exported && IsProjectAsset(path)) picks.NotHumanoid.Add(path);
+                    if ((clips.Count > 0 || skinned) && !exported && IsProjectAsset(path)) repairs.Add(path);
                     continue;
                 }
 
@@ -121,14 +114,15 @@ namespace SA.Inbetween.Clips.Editor
             }
 
             humanClips.Sort((a, b) => string.CompareOrdinal(a.Path + "/" + a.Clip.name, b.Path + "/" + b.Clip.name));
-            characters.Sort((a, b) =>
-            {
-                var pathA = AssetDatabase.GetAssetPath(a.Model);
-                var pathB = AssetDatabase.GetAssetPath(b.Model);
-                var preferred = preferProjectAssets ? PreferProjectAssets(pathA, pathB) : 0;
-                if (preferred != 0) return preferred;
-                return a.Clips != b.Clips ? a.Clips.CompareTo(b.Clips) : string.CompareOrdinal(pathA, pathB);
-            });
+            characters.Sort((a, b) => a.Clips != b.Clips ? a.Clips.CompareTo(b.Clips) : string.CompareOrdinal(AssetDatabase.GetAssetPath(a.Model), AssetDatabase.GetAssetPath(b.Model)));
+        }
+
+        static DemoPicks Pick(List<(GameObject Model, int Clips)> characters,
+            List<(AnimationClip Clip, GameObject Model, string Path, Avatar Source)> humanClips,
+            List<string> repairs, List<(GameObject Model, int Clips)> installedSourceCharacters = null)
+        {
+            var picks = new DemoPicks();
+            picks.NotHumanoid.AddRange(repairs);
             if (characters.Count == 0)
             {
                 picks.Problem = picks.NotHumanoid.Count > 0
@@ -146,15 +140,15 @@ namespace SA.Inbetween.Clips.Editor
                 return picks;
             }
 
+            var sourceCharacters = installedSourceCharacters != null && installedSourceCharacters.Count != 0
+                ? installedSourceCharacters : characters;
             var jumps = new List<int>();
             for (var i = 0; i < humanClips.Count; i++)
                 if (Named(Label(humanClips[i].Clip, humanClips[i].Path), JumpWords)) jumps.Add(i);
             jumps.Sort((a, b) =>
             {
-                var preferred = preferProjectAssets ? PreferProjectAssets(humanClips[a].Path, humanClips[b].Path) : 0;
-                if (preferred != 0) return preferred;
                 var length = humanClips[b].Clip.length.CompareTo(humanClips[a].Clip.length);
-                return preferProjectAssets && length == 0 ? a.CompareTo(b) : length;
+                return installedSourceCharacters != null && length == 0 ? a.CompareTo(b) : length;
             });
             var chosen = jumps.Count > 0 ? jumps[0] : 0;
             var apex = 0;
@@ -165,7 +159,7 @@ namespace SA.Inbetween.Clips.Editor
             {
                 var index = jumps.Count > 0 ? jumps[k] : 0;
                 var candidate = humanClips[index];
-                var model = candidate.Model != null ? candidate.Model : CharacterFor(null, candidate.Source, characters);
+                var model = candidate.Model != null ? candidate.Model : CharacterFor(null, candidate.Source, sourceCharacters);
                 if (!TryApex(model, candidate.Clip, out var top, out var up, out var failed))
                 {
                     if (!measured) error = FailureAdvice.ForConversion(candidate.Clip.name, model.name, failed);
@@ -191,11 +185,10 @@ namespace SA.Inbetween.Clips.Editor
             }
 
             var start = humanClips[chosen];
-            var startCharacter = CharacterFor(start.Model, start.Source, characters);
-            picks.Character = preferProjectAssets && IsProjectAsset(AssetDatabase.GetAssetPath(characters[0].Model))
-                ? characters[0].Model : startCharacter;
+            picks.Character = CharacterFor(installedSourceCharacters != null ? null : start.Model, start.Source, characters);
             picks.Start = start.Clip;
-            picks.StartModel = start.Model != null ? start.Model : startCharacter;
+            picks.StartModel = start.Model != null ? start.Model
+                : installedSourceCharacters != null ? CharacterFor(null, start.Source, sourceCharacters) : picks.Character;
             picks.Jumps = jumps.Count;
             var goal = -1;
             var near = Path.GetDirectoryName(start.Path);
@@ -213,7 +206,7 @@ namespace SA.Inbetween.Clips.Editor
             var end = goal < 0 ? start : humanClips[goal];
             picks.Goal = end.Clip;
             picks.GoalModel = end.Model != null ? end.Model
-                : preferProjectAssets ? CharacterFor(null, end.Source, characters) : picks.Character;
+                : installedSourceCharacters != null ? CharacterFor(null, end.Source, sourceCharacters) : picks.Character;
             picks.Height = height;
             picks.MidAir = jumps.Count > 0 && height >= MinJumpMetres;
             var seconds = picks.MidAir ? apex / Rate : picks.Start.length * 0.5f;
@@ -290,13 +283,18 @@ namespace SA.Inbetween.Clips.Editor
             }
         }
 
+        static bool IsProjectAsset(string path) =>
+            path != null && path.StartsWith("Assets/", StringComparison.Ordinal)
+            && path.IndexOf('\\') < 0 && path.IndexOf("/../", StringComparison.Ordinal) < 0
+            && !path.EndsWith("/..", StringComparison.Ordinal);
+
         public static int SetHumanoid(IEnumerable<string> modelPaths)
         {
             var changed = 0;
             foreach (var path in modelPaths)
             {
-                if (!IsProjectAsset(path) || !(AssetImporter.GetAtPath(path) is ModelImporter importer)
-                    || !IsProjectAsset(importer.assetPath) || importer.animationType == ModelImporterAnimationType.Human) continue;
+                if (!IsProjectAsset(path) || !(AssetImporter.GetAtPath(path) is ModelImporter importer) ||
+                    !IsProjectAsset(importer.assetPath) || importer.animationType == ModelImporterAnimationType.Human) continue;
                 importer.animationType = ModelImporterAnimationType.Human;
                 importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
                 importer.SaveAndReimport();

@@ -51,7 +51,11 @@ namespace SA.Inbetween.Timeline.Editor
 
             Selection.activeObject = director.gameObject;
             EditorApplication.ExecuteMenuItem("Window/Sequencing/Timeline");
-            EditorUtility.DisplayDialog("Generation demo", "The timeline '" + Landing + "' is open: the jump, the Generate clip that lands it and the landing clip, with a Retarget / Bake and an Export clip under them.\n\nSelect the Generate clip and press Bake Timeline in the Inspector (about 10 seconds), then press Play in the Timeline window.", "OK");
+            var tools = InbetweenSettings.Tools();
+            var next = tools.Complete
+                ? "Select the Generate clip and press Bake Timeline in the Inspector (about 10 seconds), then press Play in the Timeline window."
+                : "The playback track will be empty until the bridge is baked. Set up the Inbetween tools, then select the Generate clip and press Bake Timeline.\n\n" + InbetweenSettings.SetupAdvice(tools);
+            EditorUtility.DisplayDialog("Generation demo", "The timeline '" + Landing + "' is open with the source clips, Generate, Retarget / Bake and Export.\n\n" + next, "OK");
         }
 
         [MenuItem("SA/Inbetween/Open Three Takes", false, 22)]

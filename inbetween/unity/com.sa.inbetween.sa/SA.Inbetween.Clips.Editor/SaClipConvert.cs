@@ -42,8 +42,7 @@ namespace SA.Inbetween.Clips.Editor
                 return;
             }
 
-            var folder = Path.GetDirectoryName(AssetDatabase.GetAssetPath(motion))?.Replace('\\', '/') ?? "Assets";
-            var path = AssetDatabase.GenerateUniqueAssetPath(folder + "/" + BridgeMenu.TakeName(motion) + ".saclip");
+            var path = AssetDatabase.GenerateUniqueAssetPath(OutputPath(motion));
             if (!TryConvert(character, motion, out var bytes, out var error))
             {
                 EditorUtility.DisplayDialog("Convert to .saclip", error, "OK");
@@ -55,6 +54,14 @@ namespace SA.Inbetween.Clips.Editor
             var asset = AssetDatabase.LoadAssetAtPath<SaClipAsset>(path);
             Selection.activeObject = asset;
             EditorGUIUtility.PingObject(asset);
+        }
+
+        internal static string OutputPath(AnimationClip motion)
+        {
+            var folder = Path.GetDirectoryName(AssetDatabase.GetAssetPath(motion))?.Replace('\\', '/') ?? "Assets";
+            if (folder != "Assets" && !folder.StartsWith("Assets/", System.StringComparison.Ordinal))
+                folder = "Assets";
+            return folder + "/" + BridgeMenu.TakeName(motion) + ".saclip";
         }
 
         [MenuItem("Assets/SA/Convert to .saclip", true)]

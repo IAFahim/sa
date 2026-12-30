@@ -49,6 +49,74 @@ namespace SA.Inbetween.Timeline.Tests
             }
         }
 
+        [Test, Explicit("Requires a fresh batch project with the installed Humanoid Clips package")]
+        public void Installed_sources_bind_both_generation_timelines_after_scene_reload_without_tools()
+        {
+            Assert.IsTrue(Application.isBatchMode);
+            var tools = InbetweenSettings.Tools();
+            Assert.IsFalse(tools.Complete, "Use a consumer project without the generator.");
+            Assert.IsEmpty(tools.Model, "Use a consumer project without the model.");
+            Assert.IsFalse(AssetDatabase.IsValidFolder(GenDemo.Folder), "The generation demo already exists.");
+            Assert.IsFalse(DemoScene.Find("Assets").Ready, "Use a fresh project without a local character and take pair.");
+            var picks = DemoScene.Find();
+            Assert.IsTrue(picks.Ready, picks.Problem);
+            var character = AssetIdentity(picks.Character);
+            var start = AssetIdentity(picks.Start);
+            var goal = AssetIdentity(picks.Goal);
+            Assert.AreEqual(1, SceneManager.sceneCount);
+            Assert.IsFalse(SceneManager.GetActiveScene().isDirty);
+            try
+            {
+                Assert.IsNotNull(GenDemo.Create(picks, NewSceneMode.Single, out _, out _, out var error), error);
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                var scene = EditorSceneManager.OpenScene(GenDemo.ScenePath, OpenSceneMode.Single);
+                Assert.IsFalse(scene.isDirty);
+                var model = scene.GetRootGameObjects().Single(root => root.name == GenDemo.CharacterName);
+                Assert.AreEqual(character, AssetIdentity(PrefabUtility.GetCorrespondingObjectFromOriginalSource(model)));
+                var animator = model.GetComponentInChildren<Animator>(true);
+                Assert.IsTrue(animator != null && animator.isHuman);
+                Assert.IsNotNull(model.GetComponentInChildren<SkinnedMeshRenderer>(true));
+                foreach (var name in new[] { GenDemo.Landing, GenDemo.Takes })
+                {
+                    var main = name == GenDemo.Landing;
+                    var director = scene.GetRootGameObjects().Single(root => root.name == (main ? GenDemo.DirectorName : GenDemo.TakesDirectorName)).GetComponent<PlayableDirector>();
+                    var timeline = AssetDatabase.LoadAssetAtPath<TimelineAsset>(GenDemo.TimelinePath(name));
+                    Assert.IsNotNull(timeline);
+                    Assert.IsNotNull(director);
+                    Assert.AreEqual(GenDemo.TimelinePath(name), AssetDatabase.GetAssetPath(director.playableAsset));
+                    Assert.AreEqual(main, director.playOnAwake);
+                    foreach (var track in timeline.GetOutputTracks())
+                        Assert.AreEqual(animator, director.GetGenericBinding(track), track.name);
+
+                    var plan = GenPlanner.Plan(timeline, director);
+                    Assert.That(plan.Faults, Is.Empty, string.Join("\n", plan.Faults.Select(fault => fault.Message)));
+                    Assert.AreEqual(main ? 1 : 3, plan.Jobs.Single().Variants.Count);
+                    var sources = timeline.GetOutputTracks().OfType<GenTrack>().SelectMany(track => track.GetClips())
+                        .OrderBy(clip => clip.start).Select(clip => clip.asset).OfType<SourceClip>().ToArray();
+                    Assert.AreEqual(2, sources.Length);
+                    Assert.AreEqual(start, AssetIdentity(sources[0].Payload.Motion));
+                    Assert.AreEqual(goal, AssetIdentity(sources[1].Payload.Motion));
+                    Assert.That(GenOutputs.Track(timeline, false).GetClips(), Is.Empty, "No animation track output exists before generation.");
+                    TestContext.WriteLine("Installed timeline bindings and plan survived reload: " + name);
+                }
+            }
+            finally
+            {
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                if (AssetDatabase.IsValidFolder(GenDemo.Folder)) AssetDatabase.DeleteAsset(GenDemo.Folder);
+            }
+        }
+
+        static (string Guid, long LocalId) AssetIdentity(UnityEngine.Object asset)
+        {
+            Assert.IsTrue(asset != null);
+            StringAssert.StartsWith("Packages/com.humanoid.clips/Models/", AssetDatabase.GetAssetPath(asset));
+            Assert.IsTrue(AssetDatabase.TryGetGUIDAndLocalFileIdentifier(asset, out string guid, out long localId));
+            Assert.IsNotEmpty(guid);
+            Assert.AreNotEqual(0L, localId);
+            return (guid, localId);
+        }
+
         [UnityTest, Category("RealAssets")]
         public IEnumerator The_generation_demo_lays_out_two_timelines_and_bakes_in_its_scene()
         {
