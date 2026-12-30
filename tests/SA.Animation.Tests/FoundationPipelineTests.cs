@@ -131,6 +131,45 @@ public class FoundationPipelineTests
         Assert.Equal(AnimationError.InvalidTable, RetargetFile.Load(bytes, SharedCodecTests.Family, target, SharedCodecTests.Parents, reference, out _, out _));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PayloadIdentityRejectsTheSameNonIdentityAdditiveRootAsTheEncoder(bool rotated)
+    {
+        var samples = SharedCodecTests.Reference();
+        var reference = SharedCodecTests.Reference();
+        if (rotated) reference[0].Rotation = RotationVector.Exp(new Float3(0, .1f, 0));
+        else reference[0].Position = new Float3(.01f, 0, 0);
+        var root = new[] { RigidPose.Identity };
+        Assert.Equal(AnimationError.InvalidFrame, SharedClipEncoder.Encode(SharedCodecTests.Family, SharedCodecTests.Parents, samples, samples, 1, 0,
+            false, RootPolicy.None, root, reference, [], [], false, CompressionLimits.Default, out var bytes, out _));
+        Assert.Empty(bytes);
+        Assert.Equal(AnimationError.InvalidFrame, ContentIdentity.Motion(SharedCodecTests.Family, samples, 4, 1, 0, false, RootPolicy.None,
+            root, reference, [], out var id));
+        Assert.True(id.IsEmpty);
+    }
+
+    [Fact]
+    public void ValidAdditiveReferenceIdentityAndQuaternionSignRemainStable()
+    {
+        var samples = SharedCodecTests.Reference();
+        var reference = SharedCodecTests.Reference();
+        var root = new[] { RigidPose.Identity };
+        Assert.Equal(AnimationError.None, ContentIdentity.Motion(SharedCodecTests.Family, samples, 4, 1, 0, false, RootPolicy.None, root, [], [], out var none));
+        Assert.Equal(AnimationError.None, ContentIdentity.Motion(SharedCodecTests.Family, samples, 4, 1, 0, false, RootPolicy.None, root, reference, [], out var identity));
+        Assert.NotEqual(none, identity);
+        reference[0].Rotation = -Quaternion.Identity;
+        Assert.Equal(AnimationError.None, ContentIdentity.Motion(SharedCodecTests.Family, samples, 4, 1, 0, false, RootPolicy.None, root, reference, [], out var flipped));
+        Assert.Equal(identity, flipped);
+        reference[0].Position = new Float3(.0000005f, 0, 0);
+        reference[2].Position.X += .1f;
+        Assert.Equal(AnimationError.None, ContentIdentity.Motion(SharedCodecTests.Family, samples, 4, 1, 0, false, RootPolicy.None, root, reference, [], out var near));
+        Assert.NotEqual(identity, near);
+        Assert.Equal(AnimationError.None, SharedClipEncoder.Encode(SharedCodecTests.Family, SharedCodecTests.Parents, samples, samples, 1, 0,
+            false, RootPolicy.None, root, reference, [], [], false, CompressionLimits.Default, out var bytes, out _));
+        Assert.Equal(AnimationError.None, SharedClipReader.Load(bytes, SharedCodecTests.Family, samples, out _));
+    }
+
     [Fact]
     public void PayloadIdentityIgnoresQuaternionSignsButIncludesRootAndContactSemantics()
     {

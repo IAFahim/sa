@@ -43,7 +43,7 @@ namespace SA.Animation.Content
                 || (reference.Length != 0 && reference.Length != bones) || (contacts.Length != 0 && contacts.Length != (long)sampleCount * 4))
                 return AnimationError.InvalidFrame;
             for (var i = 0; i < samples.Length; i++) if (!RigidMath.UnitPose(samples[i]) || (i % bones == 0 && !SharedClipReader.RootIdentity(new RigidPose(samples[i].Position, samples[i].Rotation)))) return AnimationError.InvalidFrame;
-            for (var i = 0; i < reference.Length; i++) if (!RigidMath.UnitPose(reference[i])) return AnimationError.InvalidFrame;
+            for (var i = 0; i < reference.Length; i++) if (!RigidMath.UnitPose(reference[i]) || (i == 0 && !SharedClipReader.RootIdentity(new RigidPose(reference[i].Position, reference[i].Rotation)))) return AnimationError.InvalidFrame;
             for (var i = 0; i < root.Length; i++) if (!SharedClipReader.ValidRoot(root[i], rootPolicy) || (i == 0 && !SharedClipReader.RootIdentity(root[i]))) return AnimationError.InvalidFrame;
             for (var i = 0; i < contacts.Length; i++) if (!Scalar.IsFinite(contacts[i]) || contacts[i] < 0 || contacts[i] > 1) return AnimationError.InvalidFrame;
             using var bytes = new MemoryStream();
