@@ -61,7 +61,8 @@ namespace SA
             Speed = entry.Speed,
             Weight = entry.Weight,
             Fade = entry.Fade,
-            FadeRate = entry.FadeRate
+            FadeRate = entry.FadeRate,
+            MirrorFlag = entry.Mirror ? 1u : 0u
         };
 
         public bool Mirrored(in ClipState entry) => entry.Mirror;
