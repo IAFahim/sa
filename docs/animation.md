@@ -19,7 +19,13 @@ Playback.Step(states, ref count, durations, deltaTime);
 
 When a command must add a state and `count` equals the capacity, it replaces the live state with the smallest `Weight * Fade`. The lowest index wins a tie, and a product that is not finite counts as 0. The new state is written into the replaced slot, so the others keep their order. A state that the same command already placed or reused is never replaced, so a `Blend` cannot evict its own members. If nothing can be replaced, that clip is skipped. With an empty span every command does nothing.
 
-A command that reuses an existing state (the same clip, layer, mode, mask and synced flag, playing or fading) adds nothing and evicts nothing.
+A command that reuses an existing state (the same clip, layer, mode, mask, synced flag and runtime mirror identity, playing or fading) adds nothing and evicts nothing.
+
+## Runtime mirror identity
+
+The portable `ClipState.MirrorFlag` is a 32-bit word: 0 uses the clip's authored orientation, 1 flips it at runtime. It travels with each state when playback steps, fades, compacts or copies rows. A mirrored row and an unmirrored row of the same clip and layer are distinct playback identities. Existing portable commands, including `Play` and `PlaySynced`, still select the unmirrored identity; a timed crossfade may retain the outgoing mirrored row until it fades out. This adds no new portable mirror command or changes to `PlayOptions` or transition membership.
+
+The portable row ABI grows from 28 to 32 bytes, with `MirrorFlag` at byte offset 28 and all earlier field offsets unchanged. Rebuild dependent binaries together; old raw 28-byte row snapshots are not compatible with the new stride. The native Unity `SA.ClipState` layout is unchanged; its existing runtime mirror boolean is mapped into the portable word.
 
 ## Seek
 
