@@ -54,7 +54,7 @@ namespace SA.Animation.Content
                 MemoryMarshal.AsBytes(samples.Slice(0, samples.Length - bones)));
             for (var frame = 0; frame < sampleCount; frame++)
             {
-                if (!SharedClipReader.ValidRoot(root[frame], rootPolicy) || (frame == 0 && !SharedClipReader.RootIdentity(root[frame])))
+                if (!SharedClipReader.EncodableRoot(root[frame], rootPolicy, frame == 0))
                     return AnimationError.InvalidFrame;
                 if (repeatedLocals && frame != 0) continue;
                 for (var bone = 0; bone < bones; bone++)
