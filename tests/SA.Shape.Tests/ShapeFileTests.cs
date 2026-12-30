@@ -263,6 +263,67 @@ public class ShapeFileTests
         Assert.Equal(AnimationError.InvalidTable, ShapeFile.Parse(Utf8(golden), BoneNames, [], default, BaseOffsets(), out _));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CanonicalBoneAliasesAreRejectedBeforeNameResolution(bool reverse)
+    {
+        string[] bones = (string[])BoneNames.Clone();
+        bones[2] = reverse ? "e\u0301" : "\u00e9";
+        bones[5] = reverse ? "\u00e9" : "e\u0301";
+        byte[] document = Utf8(Doc("\"channels\": [{\"id\": 1, \"min\": -1, \"max\": 1}], \"offsetEffects\": [{\"channel\": 0, \"bone\": \"\\u00e9\", \"logLength\": 0.1}]"));
+        Assert.Equal(AnimationError.InvalidTable, ShapeFile.Parse(document, bones, [], default, BaseOffsets(), out ShapeAsset? asset));
+        Assert.Null(asset);
+    }
+
+    [Theory]
+    [InlineData("\u00e9", "e\u0301")]
+    [InlineData("e\u0301", "\u00e9")]
+    [InlineData("\u00e9", "\u00e9")]
+    [InlineData("e\u0301", "e\u0301")]
+    public void UniqueCanonicalBoneNamesMatchNumericReferences(string tableName, string referenceName)
+    {
+        string[] bones = (string[])BoneNames.Clone();
+        bones[2] = tableName;
+        string prefix = "\"channels\": [{\"id\": 1, \"min\": -1, \"max\": 1}], \"offsetEffects\": [{\"channel\": 0, \"bone\": ";
+        string suffix = ", \"logLength\": 0.1}]";
+        Assert.Equal(AnimationError.None, ShapeFile.Parse(Utf8(Doc(prefix + "\"" + referenceName + "\"" + suffix)), bones, [], default, BaseOffsets(), out ShapeAsset? named));
+        Assert.Equal(AnimationError.None, ShapeFile.Parse(Utf8(Doc(prefix + "2" + suffix)), bones, [], default, BaseOffsets(), out ShapeAsset? numeric));
+        Assert.NotNull(named);
+        Assert.NotNull(numeric);
+        Assert.Equal(2, named.Offsets[0].Bone);
+        Assert.Equal(numeric.Definition, named.Definition);
+        Assert.Equal(AnimationError.None, ShapeFile.CanonicalBytes(named, out byte[] a));
+        Assert.Equal(AnimationError.None, ShapeFile.CanonicalBytes(numeric, out byte[] b));
+        Assert.Equal(a, b);
+    }
+
+    [Theory]
+    [InlineData("\uac01", "\u1100\u1161\u11a8", AnimationError.InvalidTable)]
+    [InlineData("q\u0301\u0327", "q\u0327\u0301", AnimationError.InvalidTable)]
+    [InlineData("Arm", "Arm", AnimationError.InvalidTable)]
+    [InlineData("Arm", "arm", AnimationError.None)]
+    [InlineData("fi", "\ufb01", AnimationError.None)]
+    public void NumericFileChecksUnusedBoneNamesByOrdinalNfc(string first, string second, AnimationError expected)
+    {
+        byte[] json = File.ReadAllBytes(FixturePath("shape-free.sashape"));
+        string[] bones = (string[])BoneNames.Clone();
+        bones[1] = first;
+        bones[6] = second;
+        Assert.Equal(expected, ShapeFile.Load(json, bones, [], ShapeFixture.TargetId, BaseOffsets(), out ShapeAsset? asset));
+        Assert.Equal(expected == AnimationError.None, asset != null);
+    }
+
+    [Fact]
+    public void MalformedUtf16BoneNameReturnsInvalidTable()
+    {
+        byte[] json = File.ReadAllBytes(FixturePath("shape-free.sashape"));
+        string[] bones = (string[])BoneNames.Clone();
+        bones[1] = "\ud800";
+        Assert.Equal(AnimationError.InvalidTable, ShapeFile.Load(json, bones, [], ShapeFixture.TargetId, BaseOffsets(), out ShapeAsset? asset));
+        Assert.Null(asset);
+    }
+
     [Fact]
     public void BadChannelsReturnInvalidFrame()
     {

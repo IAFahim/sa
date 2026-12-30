@@ -120,6 +120,14 @@ namespace SA.Animation.Content
                 {
                     return AnimationError.InvalidTable;
                 }
+                try
+                {
+                    candidate = candidate.Normalize(NormalizationForm.FormC);
+                }
+                catch (ArgumentException)
+                {
+                    return AnimationError.InvalidTable;
+                }
                 for (int j = 0; j < i; j++)
                 {
                     if (bones[j].Equals(candidate, StringComparison.Ordinal))
@@ -761,11 +769,7 @@ namespace SA.Animation.Content
             {
                 Text = text;
                 Bones = bones;
-                NormBones = new string[bones.Length];
-                for (int i = 0; i < bones.Length; i++)
-                {
-                    NormBones[i] = bones[i].Normalize(NormalizationForm.FormC);
-                }
+                NormBones = bones;
                 NormMesh = new string[mesh.Length];
                 for (int i = 0; i < mesh.Length; i++)
                 {
