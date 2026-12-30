@@ -313,8 +313,6 @@ namespace SA.Tests
             Assert.AreEqual(-sign * .5f, result, 1e-6f);
         }
 
-        }
-
         [TestCase(false)]
         [TestCase(true)]
         public void NativeClipStateProjectionPreservesRuntimeMirror(bool mirrored)
@@ -329,15 +327,19 @@ namespace SA.Tests
             var access = new ClipStateAccess();
             Assert.AreEqual(mirrored, access.Mirrored(native));
             var projected = access.Read(native);
-            var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(
-                System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref projected, 1));
-            uint flag = bytes.Length >= 32
-                ? System.Runtime.InteropServices.MemoryMarshal.Read<uint>(bytes.Slice(28, 4))
-                : 0u;
-            Assert.AreEqual(mirrored ? 1u : 0u, flag);
+            var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref projected, 1));
+            int mirrorOffset = Marshal.OffsetOf<SA.Animation.ClipState>(nameof(SA.Animation.ClipState.FadeRate)).ToInt32()
+                + sizeof(float);
+            Assert.That(bytes.Length - mirrorOffset, Is.EqualTo(0).Or.EqualTo(sizeof(uint)));
+            uint flag = bytes.Length == mirrorOffset
+                ? 0u
+                : MemoryMarshal.Read<uint>(bytes.Slice(mirrorOffset, sizeof(uint)));
+            Assert.AreEqual(mirrored ? 1u : 0u, flag, "Portable mirror flag");
             var restored = default(ClipState);
             access.Write(ref restored, projected, flag != 0u);
             Assert.AreEqual(native, restored);
+        }
+
         [Test]
         public void BlendGrowthKeepsMirroredIdentityAndStableRemovalPastThePortableLimit()
         {
