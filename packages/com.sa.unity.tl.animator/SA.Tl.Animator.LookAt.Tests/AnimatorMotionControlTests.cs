@@ -20,6 +20,7 @@ namespace SA.Tl.Tests
         enum StopMode { Continue, Evaluated, Queued, RootMotion, Disabled, Inactive, ActionOnly, Reentrant, Rebind, RebindControl }
 
         Scene stage;
+        AsyncOperation stageUnload;
 
         static AnimationClip Pose(string folder, string label, float offset)
         {
@@ -102,6 +103,7 @@ namespace SA.Tl.Tests
         IEnumerator RunMatching(StopMode stop)
         {
             var original = new AimSceneSnapshot();
+            stageUnload = null;
             stage = SceneManager.CreateScene("Matching" + Guid.NewGuid().ToString("N"));
             var folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "SAController" + Guid.NewGuid().ToString("N")));
             Assert.That(folder, Is.Not.Empty);
@@ -316,17 +318,38 @@ namespace SA.Tl.Tests
                 Object.DestroyImmediate(host);
                 Assert.That(AssetDatabase.DeleteAsset(folder), Is.True);
             }
-            yield return SceneManager.UnloadSceneAsync(stage);
+            yield return CloseFixtureScene();
+            Assert.That(FixtureSceneRemoved(), Is.True, "The fixture scene did not finish unloading.");
             original.AssertUnchanged();
+        }
+
+        bool FixtureSceneRemoved()
+        {
+            if (stageUnload != null && !stageUnload.isDone)
+                return false;
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+                if (SceneManager.GetSceneAt(i) == stage)
+                    return false;
+            return true;
+        }
+
+        IEnumerator CloseFixtureScene()
+        {
+            if (stageUnload == null && stage.IsValid() && stage.isLoaded)
+                stageUnload = SceneManager.UnloadSceneAsync(stage);
+            double deadline = Time.realtimeSinceStartupAsDouble + 10d;
+            while (!FixtureSceneRemoved() && Time.realtimeSinceStartupAsDouble < deadline)
+                yield return null;
         }
 
         [UnityTearDown]
         public IEnumerator LeavePlayMode()
         {
-            if (stage.IsValid() && stage.isLoaded)
-                yield return SceneManager.UnloadSceneAsync(stage);
+            yield return CloseFixtureScene();
+            bool removed = FixtureSceneRemoved();
             if (Application.isPlaying)
                 yield return new ExitPlayMode();
+            Assert.That(removed, Is.True, "The fixture scene did not finish unloading before leaving Play Mode.");
         }
     }
 }
