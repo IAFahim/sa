@@ -65,7 +65,7 @@ namespace SA.Animation.Content
                 }
             }
             for (var i = 0; i < additiveReference.Length; i++)
-                if (!RigidMath.UnitPose(additiveReference[i]) || (i == 0 && !SharedClipReader.RootIdentity(new RigidPose(additiveReference[i].Position, additiveReference[i].Rotation))))
+                if (!RigidMath.UnitPose(additiveReference[i]) || (i == 0 && !SharedClipReader.EncodableAdditiveRoot(additiveReference[i])))
                     return AnimationError.InvalidFrame;
             for (var i = 0; i < contactWeights.Length; i++)
                 if (!Scalar.IsFinite(contactWeights[i]) || contactWeights[i] < 0f || contactWeights[i] > 1f)

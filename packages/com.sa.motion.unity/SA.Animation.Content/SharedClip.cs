@@ -229,6 +229,10 @@ namespace SA.Animation.Content
         internal static bool RootIdentity(in RigidPose pose) => pose.Position.IsFinite && pose.Position.LengthSquared <= 1e-12f
             && RigidMath.UnitRotation(pose.Rotation) && Math.Abs(pose.Rotation.W) >= .999999f;
 
+        internal static bool EncodableAdditiveRoot(in Pose pose) =>
+            RootIdentity(new RigidPose(pose.Position, pose.Rotation))
+            && RootIdentity(new RigidPose(pose.Position, Quaternion.Canonical(pose.Rotation)));
+
         internal static bool ValidRoot(in RigidPose pose, RootPolicy policy) => pose.Position.IsFinite && RigidMath.UnitRotation(pose.Rotation)
             && (policy != RootPolicy.None || RootIdentity(pose))
             && (policy != RootPolicy.Planar || Math.Abs(pose.Position.Y) <= 1e-6f && Math.Abs(pose.Rotation.X) <= 1e-6f && Math.Abs(pose.Rotation.Z) <= 1e-6f);
