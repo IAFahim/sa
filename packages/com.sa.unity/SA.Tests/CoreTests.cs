@@ -208,6 +208,31 @@ namespace SA.Tests
                 Assert.AreEqual(0.25f, state.Phase, 1e-5f);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void NativeClipStateProjectionPreservesRuntimeMirror(bool mirrored)
+        {
+            var states = States();
+            Playback.Play(ref states, TestRigs.Clip(rig, 0), PlayOptions.Default.WithLayer(3)
+                .WithWrap(Wrap.PingPong).WithSpeed(0.5f).WithMirror(mirrored));
+            Playback.Step(ref states, rig.Clips, 0.25f);
+            Assert.AreEqual(1, states.Length);
+            var native = states[0];
+            Assert.AreEqual(mirrored, native.Mirror);
+            var access = new ClipStateAccess();
+            Assert.AreEqual(mirrored, access.Mirrored(native));
+            var projected = access.Read(native);
+            var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(
+                System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref projected, 1));
+            uint flag = bytes.Length >= 32
+                ? System.Runtime.InteropServices.MemoryMarshal.Read<uint>(bytes.Slice(28, 4))
+                : 0u;
+            Assert.AreEqual(mirrored ? 1u : 0u, flag);
+            var restored = default(ClipState);
+            access.Write(ref restored, projected, flag != 0u);
+            Assert.AreEqual(native, restored);
+        }
+
         [Test]
         public void BlendGrowthKeepsMirroredIdentityAndStableRemovalPastThePortableLimit()
         {
