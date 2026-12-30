@@ -149,6 +149,26 @@ public class FoundationPipelineTests
         Assert.True(id.IsEmpty);
     }
 
+    [Theory]
+    [InlineData(.0015f, .999999f)]
+    [InlineData(-.02f, -1f)]
+    public void AdditiveRootMustStillBeIdentityAfterEncoding(float x, float w)
+    {
+        var samples = SharedCodecTests.Reference();
+        var reference = SharedCodecTests.Reference();
+        reference[0].Rotation = new Quaternion(x, 0, 0, w);
+        var root = new[] { RigidPose.Identity };
+        Assert.True(RigidMath.UnitPose(reference[0]));
+        Assert.True(MathF.Abs(w) >= .999999f);
+        Assert.True(Quaternion.Canonical(reference[0].Rotation).W < .999999f);
+        Assert.Equal(AnimationError.InvalidFrame, ContentIdentity.Motion(SharedCodecTests.Family, samples, 4, 1, 0, false, RootPolicy.None,
+            root, reference, [], out var id));
+        Assert.True(id.IsEmpty);
+        Assert.Equal(AnimationError.InvalidFrame, SharedClipEncoder.Encode(SharedCodecTests.Family, SharedCodecTests.Parents, samples, samples, 1, 0,
+            false, RootPolicy.None, root, reference, [], [], false, CompressionLimits.Default, out var bytes, out _));
+        Assert.Empty(bytes);
+    }
+
     [Fact]
     public void ValidAdditiveReferenceIdentityAndQuaternionSignRemainStable()
     {
