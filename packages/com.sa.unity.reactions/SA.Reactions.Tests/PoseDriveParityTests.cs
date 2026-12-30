@@ -4,6 +4,8 @@ using SA.Motion.Mechanics;
 using SA.Motion.Unity;
 using Unity.Burst;
 using Unity.Mathematics;
+using MotionFloat3 = SA.Motion.Numerics.Float3;
+using MotionQuaternion = SA.Motion.Numerics.Quaternion;
 
 namespace SA.Reactions.Tests
 {
@@ -76,6 +78,35 @@ namespace SA.Reactions.Tests
         }
     }
 
+    [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.High)]
+    public static unsafe class SoftLimitBurstProbe
+    {
+        public struct Input
+        {
+            public MotionQuaternion Deviation;
+            public MotionFloat3 Velocity;
+            public ConeTwistLimit Limit;
+            public LimitGains Gains;
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void Kernel(Input* input, MotionFloat3* torque, int* result);
+
+        [BurstDiscard]
+        static void MarkManaged(ref int result) => result = 0;
+
+        [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.High)]
+        [AOT.MonoPInvokeCallback(typeof(Kernel))]
+        public static void Execute(Input* input, MotionFloat3* torque, int* result)
+        {
+            var native = 1;
+            MarkManaged(ref native);
+            *torque = SoftLimits.ConeTwistTorque(input->Deviation, MotionQuaternion.Identity, new MotionFloat3(0f, 1f, 0f),
+                input->Velocity, input->Limit, input->Gains);
+            *result = native;
+        }
+    }
+
     public unsafe class PoseDriveParityTests
     {
         [Test]
@@ -95,6 +126,74 @@ namespace SA.Reactions.Tests
                 int result;
                 pointer.Invoke(&input, &result);
                 Assert.AreEqual(1, result, "case " + i);
+            }
+        }
+
+        [Test]
+        public void BurstConeRestoreSurvivesThePerpendicularHalfTurn()
+        {
+            var pointer = BurstCompiler.CompileFunctionPointer<SoftLimitBurstProbe.Kernel>(SoftLimitBurstProbe.Execute);
+            var axis = new MotionFloat3(1f, 0f, 0f);
+            foreach (var sign in new[] { -1f, 1f })
+            foreach (var angle in new[] { .3f, .7f, math.PI - 1e-4f, math.PI - 1e-6f, math.PI })
+            foreach (var cap in new[] { 20f, 1000f })
+            {
+                var deviation = angle == math.PI ? new MotionQuaternion(1f, 0f, 0f, 0f) : MotionQuaternion.AxisAngle(axis, angle);
+                if (sign < 0f) deviation = -deviation;
+                var input = new SoftLimitBurstProbe.Input
+                {
+                    Deviation = deviation,
+                    Velocity = axis,
+                    Limit = new ConeTwistLimit { ConeAngle = .5f, TwistMin = -.2f, TwistMax = .2f },
+                    Gains = new LimitGains { Stiffness = 100f, Damping = 6f, MaxTorque = cap }
+                };
+                MotionFloat3 torque;
+                int result;
+                pointer.Invoke(&input, &torque, &result);
+                Assert.AreEqual(1, result);
+                var magnitude = angle <= input.Limit.ConeAngle ? 0f
+                    : math.min(cap, input.Gains.Stiffness * (angle - input.Limit.ConeAngle) + input.Gains.Damping);
+                Assert.LessOrEqual((torque + axis * magnitude).Length, 1e-3f);
+                input.Limit.ConeAngle = math.PI;
+                if (angle == math.PI)
+                {
+                    input.Limit.TwistMin = .2f;
+                    input.Limit.TwistMax = .4f;
+                }
+                pointer.Invoke(&input, &torque, &result);
+                Assert.AreEqual(1, result);
+                Assert.AreEqual(MotionFloat3.Zero, torque);
+            }
+        }
+
+        [Test]
+        public void BurstConeAndTwistRestoreWithTinyDefinedComponents()
+        {
+            var pointer = BurstCompiler.CompileFunctionPointer<SoftLimitBurstProbe.Kernel>(SoftLimitBurstProbe.Execute);
+            foreach (var sign in new[] { -1f, 1f })
+            foreach (var direction in new[] { -1f, 1f })
+            foreach (var zeroScalar in new[] { false, true })
+            {
+                const float component = 1e-7f;
+                var axis = zeroScalar ? new MotionFloat3(0f, 0f, -direction)
+                    : new MotionFloat3(1f, 0f, -direction) * math.rsqrt(2f);
+                var deviation = new MotionQuaternion(1f, direction * component, 0f, zeroScalar ? 0f : component);
+                if (sign < 0f) deviation = -deviation;
+                var swing = (float)(2.0 * System.Math.Atan2(1.0, (zeroScalar ? 1.0 : System.Math.Sqrt(2.0)) * component));
+                var twist = zeroScalar ? math.PI : math.PI * .5f;
+                var input = new SoftLimitBurstProbe.Input
+                {
+                    Deviation = deviation,
+                    Limit = new ConeTwistLimit { ConeAngle = .5f, TwistMin = -.2f, TwistMax = .2f },
+                    Gains = new LimitGains { Stiffness = 100f, MaxTorque = 1000f }
+                };
+                var expected = axis * (-100f * (swing - input.Limit.ConeAngle))
+                    + new MotionFloat3(0f, -direction * 100f * (twist - input.Limit.TwistMax), 0f);
+                MotionFloat3 torque;
+                int result;
+                pointer.Invoke(&input, &torque, &result);
+                Assert.AreEqual(1, result);
+                Assert.LessOrEqual((torque - expected).Length, 1e-3f);
             }
         }
 
