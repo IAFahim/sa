@@ -14,8 +14,12 @@ namespace SA.Animation
     readonly struct ClipStateAccess : IPlaybackState<ClipState>
     {
         public ClipState Read(in ClipState entry) => entry;
-        public bool Mirrored(in ClipState entry) => false;
-        public void Write(ref ClipState entry, in ClipState state, bool mirrored) => entry = state;
+        public bool Mirrored(in ClipState entry) => entry.MirrorFlag != 0;
+        public void Write(ref ClipState entry, in ClipState state, bool mirrored)
+        {
+            entry = state;
+            entry.MirrorFlag = mirrored ? 1u : 0u;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
