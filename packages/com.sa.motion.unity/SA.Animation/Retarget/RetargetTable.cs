@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using SA.Motion.Numerics;
 
@@ -155,22 +156,66 @@ namespace SA.Animation
         {
             var count = Math.Min(rows.Length, Math.Min(targetModel.Length, targetLocal.Length));
             var canonicalCount = Math.Min(canonicalParents.Length, Math.Min(canonicalLocal.Length, Math.Min(canonicalReference.Length, canonicalModel.Length)));
+            var hips = binding.TargetHips;
+            var hipParent = hips > 0 && hips < count ? rows[hips].Parent : -1;
+            var correction = hipParent > 0 && hipParent < hips
+                ? HipAncestorCorrection(hipParent, rows, binding, canonicalParents, canonicalLocal, canonicalReference,
+                    canonicalModel, targetModel, targetLocal, count, canonicalCount)
+                : Float3.Zero;
             for (var i = 1; i < count; i++)
+                if (TryNonHipTranslation(i, rows[i], binding, canonicalParents, canonicalLocal, canonicalReference,
+                    canonicalModel, targetModel, count, canonicalCount, out var translation))
+                    targetLocal[i].Position = targetLocal[i].Position + translation;
+            if (correction.X != 0f || correction.Y != 0f || correction.Z != 0f)
             {
-                ref readonly var row = ref rows[i];
-                var source = row.Source;
-                if (source <= 0 || source >= canonicalCount || i == binding.TargetHips || source == binding.SourceHips)
-                    continue;
-                var offset = canonicalLocal[source].Position - canonicalReference[source].Position;
-                if (!offset.IsFinite || offset.LengthSquared <= 1e-14f)
-                    continue;
-                var canonicalParentIndex = canonicalParents[source];
-                if (canonicalParentIndex >= canonicalModel.Length)
-                    continue;
-                var canonicalParent = canonicalParentIndex < 0 ? Quaternion.Identity : canonicalModel[canonicalParentIndex].Rotation;
-                var targetParent = row.Parent < 0 || row.Parent >= count ? Quaternion.Identity : targetModel[row.Parent].Rotation;
-                targetLocal[i].Position = targetLocal[i].Position + ToTargetTranslation(targetParent, canonicalParent, offset, binding.HeightRatio);
+                var position = targetLocal[hips].Position - correction;
+                if (position.IsFinite) targetLocal[hips].Position = position;
             }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static bool TryNonHipTranslation(int bone, in RetargetRow row, in RetargetBinding binding, ReadOnlySpan<int> canonicalParents,
+            ReadOnlySpan<Pose> canonicalLocal, ReadOnlySpan<Pose> canonicalReference, ReadOnlySpan<RigidPose> canonicalModel,
+            ReadOnlySpan<RigidPose> targetModel, int count, int canonicalCount, out Float3 translation)
+        {
+            translation = Float3.Zero;
+            var source = row.Source;
+            if (source <= 0 || source >= canonicalCount || bone == binding.TargetHips || source == binding.SourceHips)
+                return false;
+            var offset = canonicalLocal[source].Position - canonicalReference[source].Position;
+            if (!offset.IsFinite || offset.LengthSquared <= 1e-14f)
+                return false;
+            var canonicalParentIndex = canonicalParents[source];
+            if (canonicalParentIndex >= canonicalModel.Length)
+                return false;
+            var canonicalParent = canonicalParentIndex < 0 ? Quaternion.Identity : canonicalModel[canonicalParentIndex].Rotation;
+            var targetParent = row.Parent < 0 || row.Parent >= count ? Quaternion.Identity : targetModel[row.Parent].Rotation;
+            translation = ToTargetTranslation(targetParent, canonicalParent, offset, binding.HeightRatio);
+            return true;
+        }
+
+        static Float3 HipAncestorCorrection(int hipParent, ReadOnlySpan<RetargetRow> rows, in RetargetBinding binding,
+            ReadOnlySpan<int> canonicalParents, ReadOnlySpan<Pose> canonicalLocal, ReadOnlySpan<Pose> canonicalReference,
+            ReadOnlySpan<RigidPose> canonicalModel, ReadOnlySpan<RigidPose> targetModel, ReadOnlySpan<Pose> targetLocal,
+            int count, int canonicalCount)
+        {
+            var shift = Float3.Zero;
+            for (var ancestor = hipParent; ancestor > 0; ancestor = rows[ancestor].Parent)
+            {
+                ref readonly var row = ref rows[ancestor];
+                if (row.Parent < 0 || row.Parent >= ancestor)
+                    return Float3.Zero;
+                if (!TryNonHipTranslation(ancestor, row, binding, canonicalParents, canonicalLocal, canonicalReference,
+                    canonicalModel, targetModel, count, canonicalCount, out var translation))
+                    continue;
+                var before = targetLocal[ancestor].Position;
+                var delta = (before + translation) - before;
+                shift += Quaternion.Rotate(Quaternion.Normalize(targetModel[row.Parent].Rotation), delta);
+            }
+            if (!shift.IsFinite || (shift.X == 0f && shift.Y == 0f && shift.Z == 0f))
+                return Float3.Zero;
+            var correction = Quaternion.Rotate(Quaternion.InverseUnit(Quaternion.Normalize(targetModel[hipParent].Rotation)), shift);
+            return correction.IsFinite ? correction : Float3.Zero;
         }
 
         public static AnimationError ApplyReference(AssetId clipFamily, in RetargetBinding binding, ReadOnlySpan<int> canonicalParents, ReadOnlySpan<Pose> canonicalLocal,
