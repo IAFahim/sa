@@ -6,6 +6,7 @@ permissions:
   contents: read
 jobs:
   ecs-package:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dot/sa84-mac-arm-allocation'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -17,6 +18,7 @@ jobs:
       - run: python3 -B -m unittest test_validate_package
         working-directory: packages/com.sa.unity/Tools~
   portable:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dot/sa84-mac-arm-allocation'
     name: ${{ matrix.os == 'ubuntu-latest' && 'portable' || format('portable ({0})', matrix.os) }}
     strategy:
       fail-fast: false
@@ -50,4 +52,67 @@ jobs:
         with:
           name: verify-${{ matrix.os }}
           path: artifacts/verify
+          if-no-files-found: error
+  sa84-arm64-allocation-diagnostic:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/sa84-mac-arm-allocation' && github.repository == 'IAFahim/sa'
+    runs-on: macos-26
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      PYTHONUTF8: '1'
+      SA_VERIFY_PYTHON: python
+    steps:
+      - name: Verify exact branch, ARM64 runner and capacity
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/sa84-diagnostic-receipts"
+          mkdir -p "$out"
+          {
+            printf 'event=%s ref=%s repository=%s runner=%s arch=%s image=%s version=%s\n' "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$GITHUB_REPOSITORY" "$RUNNER_OS" "$RUNNER_ARCH" "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
+            uname -a
+            df -h "$RUNNER_TEMP"
+            test "$GITHUB_EVENT_NAME" = push
+            test "$GITHUB_REF" = refs/heads/dot/sa84-mac-arm-allocation
+            test "$RUNNER_OS" = macOS
+            test "$RUNNER_ARCH" = ARM64
+            test "$(uname -m)" = arm64
+            test "${ImageVersion:-missing}" = 20261215.0569.1
+            test "$(sw_vers -productVersion)" = 26.7.3
+            test "$(sw_vers -buildVersion)" = 25G342
+            test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 6291456
+          } 2>&1 | tee "$out/preflight.log"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: validation
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 6e571bcd0068124f8fb3ec06856c189214c4587a
+          path: stock
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: eaf7ec144fd7e85e38da586b84df237347b09e43
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-dotnet@v4
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/sa84-sdk
+        with:
+          dotnet-version: '10.0.401'
+      - name: One paired strict and instrumented diagnostic
+        shell: bash
+        run: python "$GITHUB_WORKSPACE/validation/eng/diagnostics/sa84_mac_arm.py"
+      - if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sa84-arm64-allocation-diagnostic
+          path: ${{ runner.temp }}/sa84-diagnostic-receipts
           if-no-files-found: error

@@ -1,0 +1,152 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using SA.Animation.Content;
+using SA.Motion.Numerics;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace SA.Animation.Tests;
+
+public sealed class WarmSampleManyPhaseDiagnostic
+{
+    readonly ITestOutputHelper receipt;
+
+    public WarmSampleManyPhaseDiagnostic(ITestOutputHelper receipt) => this.receipt = receipt;
+
+    const int Bones = 23;
+
+    static Pose[] Reference()
+    {
+        var reference = new Pose[Bones];
+        reference[0] = Pose.Identity;
+        for (var bone = 1; bone < Bones; bone++)
+            reference[bone] = SharedCodecTests.At(new Float3(bone % 2 == 0 ? -.07f : .09f, .1f + bone * .003f, .01f * (bone % 3)));
+        return reference;
+    }
+
+    static SharedClip Load(int count, bool packed, bool loop)
+    {
+        var reference = Reference();
+        var parents = new int[Bones];
+        parents[0] = -1;
+        for (var bone = 1; bone < Bones; bone++)
+            parents[bone] = (bone - 1) / 2;
+        var samples = new Pose[count * Bones];
+        var root = new RigidPose[count];
+        var random = new Random(20261219);
+        var axes = new Float3[Bones];
+        for (var bone = 0; bone < Bones; bone++)
+            axes[bone] = new Float3((float)random.NextDouble() * 4 - 2, (float)random.NextDouble() * 4 - 2, (float)random.NextDouble() * 4 - 2);
+        for (var frame = 0; frame < count; frame++)
+        {
+            var t = count == 1 ? 0f : frame / (float)(count - 1);
+            reference.CopyTo(samples, frame * Bones);
+            root[frame] = new RigidPose(new Float3(0, 0, 1.5f * t), Quaternion.Identity);
+            for (var bone = 1; bone < Bones; bone++)
+            {
+                ref var pose = ref samples[frame * Bones + bone];
+                if (bone % 4 == 1)
+                    continue;
+                if (bone % 4 == 2)
+                {
+                    pose.Rotation = RotationVector.Exp(axes[bone]);
+                    continue;
+                }
+                pose.Position.X += .05f * MathF.Sin(t * 5 + bone);
+                pose.Rotation = RotationVector.Exp(axes[bone] * MathF.Cos(t * 3 + bone * .7f));
+            }
+        }
+        Assert.Equal(AnimationError.None, SharedClipEncoder.Encode(SharedCodecTests.Family, parents, reference, samples, count, count == 1 ? 0 : 1.25,
+            loop, RootPolicy.Planar, root, [], [], [], packed, CompressionLimits.Default, out var bytes, out _));
+        Assert.Equal(AnimationError.None, SharedClipReader.Load(bytes, SharedCodecTests.Family, reference, out var clip));
+        return clip!;
+    }
+
+    static string FileHash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+
+    void ReportIdentity(string name, string path, string framework, string expectedFramework)
+    {
+        receipt.WriteLine($"SA84|assembly|{name}|{framework}|{FileHash(path)}|{path}");
+        Assert.Equal(expectedFramework, framework);
+    }
+
+    void ReportAssembly(Type type, string expectedFramework)
+    {
+        var assembly = type.Assembly;
+        var framework = assembly.GetCustomAttributes(typeof(TargetFrameworkAttribute), false).Cast<TargetFrameworkAttribute>().Single().FrameworkName;
+        ReportIdentity(assembly.GetName().Name!, assembly.Location, framework, expectedFramework);
+    }
+
+    void ReportShapeIfAlreadyLoaded()
+    {
+        var assembly = AppDomain.CurrentDomain.GetAssemblies().SingleOrDefault(item => item.GetName().Name == "SA.Shape");
+        if (assembly == null)
+        {
+            receipt.WriteLine("SA84|not-loaded|SA.Shape");
+            return;
+        }
+        var framework = assembly.GetCustomAttributes(typeof(TargetFrameworkAttribute), false).Cast<TargetFrameworkAttribute>().Single().FrameworkName;
+        ReportIdentity("SA.Shape", assembly.Location, framework, ".NETStandard,Version=v2.1");
+    }
+
+    [Fact]
+    public void CaptureExactWarmWindowDeltas()
+    {
+        var clip = Load(100, true, true);
+        var reference = Reference();
+        const int characters = 64;
+        var seconds = new double[characters];
+        var output = new Pose[characters * Bones];
+        var keys = new Pose[clip.KeyScratchLength];
+        var pending = new int[characters];
+        var fills = new long[60];
+        var calls = new long[60];
+        var statuses = new AnimationError[60];
+        for (var frame = 0; frame < 200; frame++)
+        {
+            for (var i = 0; i < characters; i++)
+                seconds[i] = i * .173 + frame / 60.0;
+            Assert.Equal(AnimationError.None, clip.SampleMany(seconds, reference, output, keys, pending));
+        }
+        var threadBefore = Environment.CurrentManagedThreadId;
+        var tickBefore = Stopwatch.GetTimestamp();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var frame = 200; frame < 260; frame++)
+        {
+            var fillBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < characters; i++)
+                seconds[i] = i * .173 + frame / 60.0;
+            var fillAfter = GC.GetAllocatedBytesForCurrentThread();
+            var result = clip.SampleMany(seconds, reference, output, keys, pending);
+            var callAfter = GC.GetAllocatedBytesForCurrentThread();
+            fills[frame - 200] = fillAfter - fillBefore;
+            calls[frame - 200] = callAfter - fillAfter;
+            statuses[frame - 200] = result;
+        }
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        var tickAfter = Stopwatch.GetTimestamp();
+        var threadAfter = Environment.CurrentManagedThreadId;
+        long fillTotal = 0, callTotal = 0;
+        for (var i = 0; i < fills.Length; i++)
+        {
+            fillTotal += fills[i];
+            callTotal += calls[i];
+            receipt.WriteLine($"SA84|frame|{i + 200}|{fills[i]}|{calls[i]}|{(int)statuses[i]}");
+        }
+        receipt.WriteLine($"SA84|aggregate|{allocated}|{fillTotal}|{callTotal}|{allocated - fillTotal - callTotal}");
+        receipt.WriteLine($"SA84|runtime|{Environment.Version}|{RuntimeInformation.ProcessArchitecture}|{threadBefore}|{threadAfter}|{tickBefore}|{tickAfter}|{Stopwatch.Frequency}");
+        receipt.WriteLine($"SA84|digest|{Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(output.AsSpan()))).ToLowerInvariant()}");
+        ReportAssembly(typeof(SampleLocator), ".NETStandard,Version=v2.1");
+        ReportAssembly(typeof(SharedClip), ".NETStandard,Version=v2.1");
+        ReportAssembly(typeof(Pose), ".NETStandard,Version=v2.1");
+        ReportAssembly(typeof(WarmSampleManyPhaseDiagnostic), ".NETCoreApp,Version=v10.0");
+        ReportShapeIfAlreadyLoaded();
+        Assert.Equal("10.0.16", Environment.Version.ToString());
+        Assert.Equal(Architecture.Arm64, RuntimeInformation.ProcessArchitecture);
+        Assert.Equal(threadBefore, threadAfter);
+        Assert.All(statuses, result => Assert.Equal(AnimationError.None, result));
+        Assert.Equal(0L, allocated);
+    }
+}

@@ -1,6 +1,10 @@
 name: Inbetween
 on:
   push:
+    branches-ignore:
+      - 'dot/sa84-mac-arm-allocation'
+    tags:
+      - '**'
   pull_request:
 
 permissions:
