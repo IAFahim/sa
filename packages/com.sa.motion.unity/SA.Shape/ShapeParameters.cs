@@ -53,6 +53,7 @@ namespace SA.Shape
                 var spring = CriticalSpring.Step(new SpringState { Value = previous.Value, Velocity = previous.Velocity }, goal, channel.HalfLife, deltaSeconds);
                 var value = Clamp(spring.Value, channel.Minimum, channel.Maximum);
                 var velocity = value == spring.Value ? spring.Velocity : 0f;
+                if (value == channel.Minimum && velocity < 0f || value == channel.Maximum && velocity > 0f) velocity = 0f;
                 if (Math.Abs(value - goal) <= 1e-5f && Math.Abs(velocity) <= 1e-4f) { value = goal; velocity = 0f; }
                 output[i] = new ShapeParameter(value, velocity);
             }

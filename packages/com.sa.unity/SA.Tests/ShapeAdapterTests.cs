@@ -292,6 +292,56 @@ namespace SA.Tests
             Assert.AreEqual(0f, next[0].Velocity, 1e-4f);
         }
 
+        [TestCase(-1)]
+        [TestCase(1)]
+        public void ExactBoundClearsOutwardVelocityInTheUnityPackage(int sign)
+        {
+            var channels = new[] { new ShapeChannel(1, -1, 1, 0, .2f) };
+            var current = new[] { new ShapeParameter(sign * .98f, sign * .5f) };
+            var requested = new[] { (float)sign };
+            var output = new ShapeParameter[1];
+            var seed = new SpringState { Value = current[0].Value, Velocity = current[0].Velocity };
+            var low = BitConverter.SingleToInt32Bits(.01f);
+            var high = BitConverter.SingleToInt32Bits(.056f);
+            Assert.Less(sign * CriticalSpring.Step(seed, sign, .2f, BitConverter.Int32BitsToSingle(low)).Value, 1f);
+            Assert.Greater(sign * CriticalSpring.Step(seed, sign, .2f, BitConverter.Int32BitsToSingle(high)).Value, 1f);
+            while (high - low > 1)
+            {
+                var middle = low + (high - low) / 2;
+                var sample = CriticalSpring.Step(seed, sign, .2f, BitConverter.Int32BitsToSingle(middle));
+                if (sign * sample.Value < 1f) low = middle;
+                else high = middle;
+            }
+            var interior = BitConverter.Int32BitsToSingle(low);
+            var crossing = BitConverter.Int32BitsToSingle(high);
+            var spring = CriticalSpring.Step(seed, sign, .2f, interior);
+            Assert.AreEqual(BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(1f) - 1), sign * spring.Value);
+            Assert.Greater(sign * spring.Velocity, 0f);
+            Assert.AreEqual(AnimationError.None, ShapeParameters.Step(channels, requested, current, interior, output));
+            Assert.AreEqual(spring.Value, output[0].Value);
+            Assert.AreEqual(spring.Velocity, output[0].Velocity);
+
+            spring = CriticalSpring.Step(seed, sign, .2f, crossing);
+            Assert.AreEqual((float)sign, spring.Value);
+            Assert.Greater(sign * spring.Velocity, .2f);
+            Assert.AreEqual(AnimationError.None, ShapeParameters.Step(channels, requested, current, crossing, output));
+            Assert.AreEqual((float)sign, output[0].Value);
+            Assert.AreEqual(0f, output[0].Velocity);
+
+            current[0] = new ShapeParameter(sign, -.5f * sign);
+            spring = CriticalSpring.Step(new SpringState { Value = sign, Velocity = current[0].Velocity }, sign, .2f, 1e-9f);
+            Assert.AreEqual((float)sign, spring.Value);
+            Assert.Less(sign * spring.Velocity, 0f);
+            Assert.AreEqual(AnimationError.None, ShapeParameters.Step(channels, requested, current, 1e-9f, output));
+            Assert.AreEqual(spring.Value, output[0].Value);
+            Assert.AreEqual(spring.Velocity, output[0].Velocity);
+
+            current[0] = new ShapeParameter(sign, .5f * sign);
+            Assert.AreEqual(AnimationError.None, ShapeParameters.Step(channels, requested, current, 0f, output));
+            Assert.AreEqual(current[0].Value, output[0].Value);
+            Assert.AreEqual(current[0].Velocity, output[0].Velocity);
+        }
+
         [Test]
         public void MissingDefinitionReportsActionableError()
         {
