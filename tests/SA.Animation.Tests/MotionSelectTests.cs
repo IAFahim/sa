@@ -114,12 +114,14 @@ public class MotionSelectTests
     }
 
     [Fact]
-    public void PlaybackStateMatchesTheUnityLayoutByteForByte()
+    public void PortablePlaybackStateRetainsFieldOffsetsAndAddsAnExplicitMirrorWord()
     {
         Assert.Equal(2, Marshal.SizeOf<ClipIndex>());
         Assert.Equal(2, Marshal.SizeOf<MaskIndex>());
-        Assert.Equal(28, Marshal.SizeOf<ClipState>());
+        Assert.Equal(32, Marshal.SizeOf<ClipState>());
         Assert.Equal(8, (int)Marshal.OffsetOf<ClipState>(nameof(ClipState.Phase)));
+        Assert.Equal(24, (int)Marshal.OffsetOf<ClipState>(nameof(ClipState.FadeRate)));
+        Assert.Equal(28, (int)Marshal.OffsetOf<ClipState>("MirrorFlag"));
         Assert.Equal(44, Marshal.SizeOf<PoseSum>());
     }
 }

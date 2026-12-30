@@ -54,6 +54,7 @@ namespace SA.Animation
         public float Weight;
         public float Fade;
         public float FadeRate;
+        public uint MirrorFlag;
     }
 
     [StructLayout(LayoutKind.Sequential)]
