@@ -89,15 +89,20 @@ namespace SA.Shape
                 var lengthLog = workspace.LengthScales[i];
                 var skinLog = workspace.SkinScales[i];
                 if (!offset.IsFinite || !Scalar.IsFinite(lengthLog) || !skinLog.IsFinite) return AnimationError.InvalidFrame;
-                var lengthNeutral = lengthLog == 0f;
-                var length = lengthNeutral ? 1f : (float)Math.Exp(lengthLog);
+                var length = lengthLog == 0f ? 1f : (float)Math.Exp(lengthLog);
                 var scale = skinLog.LengthSquared == 0f ? Float3.One : Float3.Exp(skinLog);
-                if ((!InRange(length, profile.MinimumLength, profile.MaximumLength)
-                    && (!Scalar.IsFinite(length) || !TryPreciseLength(definition, values, i, out length, out lengthNeutral))) || !scale.IsPositive
+                if (!InRange(length, profile.MinimumLength, profile.MaximumLength))
+                {
+                    if (!Scalar.IsFinite(length) || !TryPreciseLength(definition, values, i, out var preciseLength, out var preciseNeutral))
+                        return AnimationError.InvalidFrame;
+                    length = preciseLength;
+                    if (preciseNeutral) lengthLog = 0f;
+                }
+                if (!scale.IsPositive
                     || !InRange(scale.X, profile.MinimumSkinScale, profile.MaximumSkinScale) || !InRange(scale.Y, profile.MinimumSkinScale, profile.MaximumSkinScale)
                     || !InRange(scale.Z, profile.MinimumSkinScale, profile.MaximumSkinScale))
                     return AnimationError.InvalidFrame;
-                var neutral = lengthNeutral && offset.X == 0f && offset.Y == 0f && offset.Z == 0f;
+                var neutral = lengthLog == 0f && offset.X == 0f && offset.Y == 0f && offset.Z == 0f;
                 var position = neutral ? rows[i].Calibration.Position : rows[i].Calibration.Position * length + offset;
                 if (!position.IsFinite) return AnimationError.InvalidFrame;
                 var skinFrame = definition.SkinFrames.Length == 0 ? SkinFrame.Identity : definition.SkinFrames[i];
