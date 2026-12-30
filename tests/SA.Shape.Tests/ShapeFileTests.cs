@@ -298,6 +298,32 @@ public class ShapeFileTests
         Assert.Equal(a, b);
     }
 
+    [Theory]
+    [InlineData("\uac01", "\u1100\u1161\u11a8", AnimationError.InvalidTable)]
+    [InlineData("q\u0301\u0327", "q\u0327\u0301", AnimationError.InvalidTable)]
+    [InlineData("Arm", "Arm", AnimationError.InvalidTable)]
+    [InlineData("Arm", "arm", AnimationError.None)]
+    [InlineData("fi", "\ufb01", AnimationError.None)]
+    public void NumericFileChecksUnusedBoneNamesByOrdinalNfc(string first, string second, AnimationError expected)
+    {
+        byte[] json = File.ReadAllBytes(FixturePath("shape-free.sashape"));
+        string[] bones = (string[])BoneNames.Clone();
+        bones[1] = first;
+        bones[6] = second;
+        Assert.Equal(expected, ShapeFile.Load(json, bones, [], ShapeFixture.TargetId, BaseOffsets(), out ShapeAsset? asset));
+        Assert.Equal(expected == AnimationError.None, asset != null);
+    }
+
+    [Fact]
+    public void MalformedUtf16BoneNameReturnsInvalidTable()
+    {
+        byte[] json = File.ReadAllBytes(FixturePath("shape-free.sashape"));
+        string[] bones = (string[])BoneNames.Clone();
+        bones[1] = "\ud800";
+        Assert.Equal(AnimationError.InvalidTable, ShapeFile.Load(json, bones, [], ShapeFixture.TargetId, BaseOffsets(), out ShapeAsset? asset));
+        Assert.Null(asset);
+    }
+
     [Fact]
     public void BadChannelsReturnInvalidFrame()
     {
