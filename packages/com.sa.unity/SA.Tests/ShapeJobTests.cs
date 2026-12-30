@@ -410,9 +410,11 @@ namespace SA.Tests
         }
 
         static BlobAssetReference<ShapeDefinitionData> Definition(Shaped scene, uint id, AssetId target, ShapeMarker supportA, ShapeMarker supportB,
-            ShapeChannel[] channels, OffsetEffect[] offsets, SkinEffect[] skin, ShapeMorph[] morphs, MorphEffect[] effects)
+            ShapeChannel[] channels, OffsetEffect[] offsets, SkinEffect[] skin, ShapeMorph[] morphs, MorphEffect[] effects,
+            float minimumLength = .25f, float maximumLength = 4f)
         {
-            var profile = new ShapeProfile(new AssetId(id, id, id, id), target, supportA, supportB);
+            var profile = new ShapeProfile(new AssetId(id, id, id, id), target, supportA, supportB,
+                minimumLength: minimumLength, maximumLength: maximumLength);
             var builder = new BlobBuilder(Allocator.Temp);
             ref var root = ref builder.ConstructRoot<ShapeDefinitionData>();
             root.Definition = profile.Definition;
@@ -887,6 +889,83 @@ namespace SA.Tests
                 foreach (var rig in scene.Stage.Rigs)
                     Assert.AreEqual(1, scene.Stage.World.EntityManager.GetComponentData<ShapePoseState>(rig).Native, "the shape job fell back to managed code");
             }
+        }
+
+        [TestCase(1, 0x3fffffff)]
+        [TestCase(-1, 0x3f000000)]
+        [TestCase(0, 0x3f800000)]
+        public void AuthoredLengthBoundsCommitInTheBurstShapeJob(int sign, int expectedBits)
+        {
+            const int bone = 49;
+            using var scene = new Shaped { Stage = new SharedFamilyJobTests.Stage { World = new World("SA.ShapeLengthBounds") } };
+            var stage = scene.Stage;
+            var reference = SharedFamilyBake.CanonicalReferencePoses();
+            var parents = SharedFamilyBake.CanonicalParentsArray();
+            var table = SharedFamilyJobTests.FullTable(stage, reference, parents);
+            var clip = SharedFamilyJobTests.Clip(stage, reference, 9, 1d, 0f, 0d);
+            var q = BitConverter.Int32BitsToSingle(0x3f097214);
+            var b = BitConverter.Int32BitsToSingle(0x3d00000a);
+            var cancelling = BitConverter.Int32BitsToSingle(0x3d000018);
+            var logs = sign == 0 ? new[] { 1f, cancelling, cancelling, cancelling, cancelling, -1f, -4f * cancelling }
+                : new[] { sign * q, sign * b, sign * b, sign * b, sign * b, sign * b };
+            var effects = new OffsetEffect[logs.Length];
+            for (var i = 0; i < logs.Length; i++)
+                effects[i] = new OffsetEffect(0, bone, Float3.Zero, logs[i]);
+            var definition = Definition(scene, 37u, table.Value.Target,
+                new ShapeMarker(50, new Float3(0f, -0.1f, 0f)), new ShapeMarker(54, new Float3(0f, -0.1f, 0f)),
+                new[] { new ShapeChannel(7u, 0f, 1f, 0f, 0f) }, effects, Array.Empty<SkinEffect>(),
+                Array.Empty<ShapeMorph>(), Array.Empty<MorphEffect>(), sign == 0 ? 1f : .5f, sign == 0 ? 1f : 2f);
+            var rig = Shape(scene, SharedFamilyJobTests.Rig(stage, parents, table, new[] { clip }, new[] { 1f }, 0f), definition, false);
+            var manager = stage.World.EntityManager;
+            stage.System = stage.World.GetOrCreateSystemManaged<SharedFamilySystem>();
+            scene.Timeline = stage.World.GetOrCreateSystemManaged<ShapeTimelineSystem>();
+
+            scene.Step(0f);
+            scene.Step(1f / 60f);
+            var initial = manager.GetComponentData<ShapePoseState>(rig);
+            Assert.AreEqual(1, initial.Native, "the shape job fell back to managed code");
+            Assert.AreEqual(1, initial.HasGeometry);
+            Assert.AreEqual(AnimationError.None, initial.Smooth);
+            Assert.AreEqual(0UL, manager.GetComponentData<ShapeState>(rig).Revision);
+            Assert.AreEqual(0f, manager.GetBuffer<ShapeChannelState>(rig, true)[0].Value);
+            Assert.AreEqual(1f, manager.GetBuffer<ShapeScalar>(rig, true)[bone].Value);
+            var initialOffsets = new Float3[Canonical];
+            var initialScales = new int[Canonical];
+            for (var i = 0; i < Canonical; i++)
+            {
+                initialOffsets[i] = manager.GetBuffer<ShapeBoneOffset>(rig, true)[i].Value;
+                initialScales[i] = BitConverter.SingleToInt32Bits(manager.GetBuffer<ShapeScalar>(rig, true)[i].Value);
+            }
+
+            Assert.IsTrue(ShapeControl.SetRequested(manager.GetBuffer<ShapeChannelState>(rig), 7u, 1f));
+            scene.Step(1f / 60f);
+            var actual = manager.GetComponentData<ShapePoseState>(rig);
+            Assert.AreEqual(1, actual.Native, "the bound resolution did not execute as native code");
+            Assert.AreEqual(1, actual.HasGeometry);
+            Assert.AreEqual(AnimationError.None, actual.Smooth);
+            Assert.AreEqual(1UL, manager.GetComponentData<ShapeState>(rig).Revision);
+            var channel = manager.GetBuffer<ShapeChannelState>(rig, true)[0];
+            Assert.AreEqual(1f, channel.Value);
+            Assert.AreEqual(0f, channel.Velocity);
+            Assert.AreEqual(expectedBits, BitConverter.SingleToInt32Bits(manager.GetBuffer<ShapeScalar>(rig, true)[bone].Value));
+            if (sign == 0)
+            {
+                for (var i = 0; i < Canonical; i++)
+                {
+                    Assert.AreEqual(initialOffsets[i], manager.GetBuffer<ShapeBoneOffset>(rig, true)[i].Value);
+                    Assert.AreEqual(initialScales[i], BitConverter.SingleToInt32Bits(manager.GetBuffer<ShapeScalar>(rig, true)[i].Value));
+                }
+                Assert.AreEqual(initial.Geometry.Retarget.HeightRatio, actual.Geometry.Retarget.HeightRatio);
+                Assert.AreEqual(initial.Geometry.Retarget.HipReference, actual.Geometry.Retarget.HipReference);
+                Assert.AreEqual(initial.Geometry.BaseHipHeight, actual.Geometry.BaseHipHeight);
+                Assert.AreEqual(initial.Geometry.HipHeight, actual.Geometry.HipHeight);
+                Assert.AreEqual(initial.Geometry.GroundY, actual.Geometry.GroundY);
+                Assert.AreEqual(initial.Geometry.GroundShift, actual.Geometry.GroundShift);
+            }
+            scene.Step(1f / 60f);
+            Assert.AreEqual(1UL, manager.GetComponentData<ShapeState>(rig).Revision);
+            Assert.AreEqual(1, manager.GetComponentData<ShapePoseState>(rig).Native);
+            Assert.AreEqual(expectedBits, BitConverter.SingleToInt32Bits(manager.GetBuffer<ShapeScalar>(rig, true)[bone].Value));
         }
 
         [Test]
