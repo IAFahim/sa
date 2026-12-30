@@ -53,18 +53,28 @@ namespace SA.Motion.Mechanics
             else if (twistAngle < limit.TwistMin)
                 twistExcess = twistAngle - limit.TwistMin;
             var twistLengthSquared = along * along + deviation.W * deviation.W;
-            Float3 swingAxis = Float3.Zero;
-            var swingAngle = 0f;
+            Quaternion swing;
             if (twistLengthSquared > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
             {
                 var inverse = 1f / (float)Math.Sqrt(twistLengthSquared);
                 var twist = new Quaternion(axis.X * along * inverse, axis.Y * along * inverse, axis.Z * along * inverse, deviation.W * inverse);
-                var swing = Quaternion.Multiply(deviation, Quaternion.InverseUnit(twist));
-                var swingLength = swing.Vector.Length;
-                swingAngle = 2f * (float)Math.Atan2(swingLength, swing.W);
-                if (swingLength > 1e-6f)
-                    swingAxis = swing.Vector / swingLength;
+                swing = Quaternion.Multiply(deviation, Quaternion.InverseUnit(twist));
             }
+            else if (along == 0f && deviation.W == 0f)
+            {
+                twistExcess = 0f;
+                swing = deviation;
+            }
+            else
+            {
+                var length = Math.Sqrt((double)along * along + (double)deviation.W * deviation.W);
+                var axial = (float)(along / length);
+                var twist = new Quaternion(axis.X * axial, axis.Y * axial, axis.Z * axial, (float)(deviation.W / length));
+                swing = Quaternion.Multiply(deviation, Quaternion.InverseUnit(twist));
+            }
+            var swingLength = swing.Vector.Length;
+            var swingAngle = 2f * (float)Math.Atan2(swingLength, swing.W);
+            var swingAxis = swingLength > 1e-6f ? swing.Vector / swingLength : Float3.Zero;
             var coneExcess = swingAngle > limit.ConeAngle ? swingAngle - limit.ConeAngle : 0f;
             if (coneExcess <= 0f && twistExcess == 0f)
                 return Float3.Zero;

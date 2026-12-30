@@ -1,0 +1,14 @@
+<!-- Auto generated alongside 'SA.Shape.Unity.gen.csproj'. Do not edit. -->
+<Project>
+  <ItemGroup>
+    <Analyzer Include="$(SolutionDir)Library/PackageCache/com.unity.entities@1cc6ef24b04f/Unity.Entities/SourceGenerators/Common.dll" />
+    <Analyzer Include="$(SolutionDir)Library/PackageCache/com.unity.entities@1cc6ef24b04f/Unity.Entities/SourceGenerators/JobEntityGenerator.dll" />
+    <Analyzer Include="$(SolutionDir)Library/PackageCache/com.unity.entities@1cc6ef24b04f/Unity.Entities/SourceGenerators/SystemGenerator.Common.dll" />
+    <Analyzer Include="$(SolutionDir)Library/PackageCache/com.unity.entities@1cc6ef24b04f/Unity.Entities/SourceGenerators/SystemGenerator.SystemAPI.Query.dll" />
+    <Analyzer Include="$(SolutionDir)Library/PackageCache/com.unity.entities@1cc6ef24b04f/Unity.Entities/SourceGenerators/SystemGenerator.SystemAPI.QueryBuilder.dll" />
+    <Analyzer Include="$(SolutionDir)Library/PackageCache/com.unity.entities@1cc6ef24b04f/Unity.Entities/SourceGenerators/SystemGenerator.SystemAPI.dll" />
+    <Analyzer Include="$(SolutionDir)Library/PackageCache/com.unity.entities@1cc6ef24b04f/Unity.Entities/SourceGenerators/SystemGenerator.dll" />
+    <Analyzer Include="$(SolutionDir)Library/PackageCache/com.unity.entities@1cc6ef24b04f/Unity.Entities/SourceGenerators/Unity.Entities.Analyzer.CodeFixes.dll" />
+    <Analyzer Include="$(SolutionDir)Library/PackageCache/com.unity.entities@1cc6ef24b04f/Unity.Entities/SourceGenerators/Unity.Entities.Analyzer.dll" />
+  </ItemGroup>
+</Project>
