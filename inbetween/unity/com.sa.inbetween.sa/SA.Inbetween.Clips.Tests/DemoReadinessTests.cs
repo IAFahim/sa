@@ -116,6 +116,148 @@ namespace SA.Inbetween.Clips.Tests
         }
 
         [Test, Category("RealAssets")]
+        public void Default_demo_discovery_preserves_the_project_choice_or_uses_the_installed_library()
+        {
+            const string package = "Packages/com.humanoid.clips";
+            var explicitAssets = DemoScene.Find("Assets");
+            var first = DemoScene.Find();
+            var second = DemoScene.Find();
+            Assert.AreEqual(first.Ready, second.Ready);
+            Assert.AreEqual(first.Problem, second.Problem);
+            Assert.AreEqual(first.Character, second.Character);
+            Assert.AreEqual(first.Start, second.Start);
+            Assert.AreEqual(first.Goal, second.Goal);
+            Assert.AreEqual(first.StartModel, second.StartModel);
+            Assert.AreEqual(first.GoalModel, second.GoalModel);
+            Assert.AreEqual(first.StartFrame, second.StartFrame);
+            Assert.AreEqual(first.MidAir, second.MidAir);
+            Assert.AreEqual(first.Jumps, second.Jumps);
+            Assert.AreEqual(first.Height, second.Height, 1e-5f);
+            CollectionAssert.AreEqual(first.NotHumanoid, second.NotHumanoid);
+            foreach (var path in first.NotHumanoid)
+                StringAssert.StartsWith("Assets/", path, "package importers must never be offered for repair");
+
+            if (explicitAssets.Ready)
+            {
+                Assert.IsTrue(first.Ready);
+                Assert.AreEqual(explicitAssets.Character, first.Character);
+                Assert.AreEqual(explicitAssets.Start, first.Start);
+                Assert.AreEqual(explicitAssets.Goal, first.Goal);
+                Assert.AreEqual(explicitAssets.StartModel, first.StartModel);
+                Assert.AreEqual(explicitAssets.GoalModel, first.GoalModel);
+                Assert.AreEqual(explicitAssets.StartFrame, first.StartFrame);
+            }
+            else if (AssetDatabase.IsValidFolder(package))
+            {
+                Assert.IsTrue(first.Ready, first.Problem);
+                Assert.IsTrue(InbetweenDiagnostics.IsHumanoid(first.Character));
+                Assert.IsNotNull(first.Character.GetComponentInChildren<SkinnedMeshRenderer>(true));
+                Assert.IsNotNull(first.Start);
+                Assert.IsNotNull(first.Goal);
+                Assert.Greater(first.Start.length, 0f);
+                Assert.Greater(first.Goal.length, 0f);
+                foreach (var asset in new UnityEngine.Object[] { first.Character, first.Start, first.Goal, first.StartModel, first.GoalModel })
+                {
+                    Assert.IsNotNull(asset);
+                    var path = AssetDatabase.GetAssetPath(asset);
+                    Assert.IsTrue(path.StartsWith("Assets/", System.StringComparison.Ordinal)
+                        || path.StartsWith(package + "/", System.StringComparison.Ordinal), path);
+                }
+                var packageOnly = DemoScene.Find(package);
+                Assert.IsTrue(packageOnly.Ready, packageOnly.Problem);
+                StringAssert.StartsWith(package + "/", AssetDatabase.GetAssetPath(packageOnly.Character));
+                StringAssert.StartsWith(package + "/", AssetDatabase.GetAssetPath(packageOnly.Start));
+                StringAssert.StartsWith(package + "/", AssetDatabase.GetAssetPath(packageOnly.Goal));
+                Assert.IsEmpty(packageOnly.NotHumanoid);
+            }
+            else
+            {
+                Assert.IsFalse(first.Ready, "absence of the optional package must preserve local failure");
+                Assert.AreEqual(explicitAssets.Problem, first.Problem);
+                CollectionAssert.AreEqual(explicitAssets.NotHumanoid, first.NotHumanoid);
+            }
+        }
+
+        [Test, Category("RealAssets")]
+        public void Ready_local_demo_choice_is_not_replaced_by_the_optional_library()
+        {
+            const string package = "Packages/com.humanoid.clips";
+            var local = DemoScene.Find("Assets");
+            if (local.Ready || !AssetDatabase.IsValidFolder(package))
+            {
+                var selected = DemoScene.Find();
+                Assert.AreEqual(local.Ready, selected.Ready);
+                Assert.AreEqual(local.Problem, selected.Problem);
+                Assert.AreEqual(local.Character, selected.Character);
+                Assert.AreEqual(local.Start, selected.Start);
+                Assert.AreEqual(local.Goal, selected.Goal);
+                return;
+            }
+
+            var name = "SA Inbetween Local Choice Probe " + System.Guid.NewGuid().ToString("N");
+            var root = "Assets/" + name;
+            AssetDatabase.CreateFolder("Assets", name);
+            try
+            {
+                var model = root + "/UAL1_Standard.fbx";
+                Assert.IsTrue(AssetDatabase.CopyAsset(package + "/Models/UAL1_Standard.fbx", model));
+                AssetDatabase.ImportAsset(model, ImportAssetOptions.ForceSynchronousImport);
+                var copied = DemoScene.Find(root);
+                Assert.IsTrue(copied.Ready, copied.Problem);
+                Assert.AreEqual(model, AssetDatabase.GetAssetPath(copied.Character));
+                local = DemoScene.Find("Assets");
+                Assert.IsTrue(local.Ready, local.Problem);
+                var selected = DemoScene.Find();
+                Assert.IsTrue(selected.Ready, selected.Problem);
+                Assert.AreEqual(local.Character, selected.Character);
+                Assert.AreEqual(local.Start, selected.Start);
+                Assert.AreEqual(local.Goal, selected.Goal);
+                Assert.AreEqual(local.StartModel, selected.StartModel);
+                Assert.AreEqual(local.GoalModel, selected.GoalModel);
+                Assert.AreEqual(local.StartFrame, selected.StartFrame);
+            }
+            finally
+            {
+                AssetDatabase.DeleteAsset(root);
+            }
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase(" ")]
+        [TestCase("Assets/SA Inbetween Nonexistent Discovery Probe")]
+        public void Invalid_explicit_discovery_root_never_falls_back(string root)
+        {
+            if (!string.IsNullOrWhiteSpace(root)) root += " " + System.Guid.NewGuid().ToString("N");
+            Assert.IsTrue(string.IsNullOrWhiteSpace(root) || !AssetDatabase.IsValidFolder(root));
+            var result = DemoScene.Find(root);
+            Assert.IsFalse(result.Ready);
+            Assert.IsNull(result.Character);
+            Assert.IsNull(result.Start);
+            Assert.IsEmpty(result.NotHumanoid);
+        }
+
+        [Test]
+        public void Explicit_discovery_root_does_not_escape_to_the_installed_library()
+        {
+            var name = "SA Inbetween Discovery Probe " + System.Guid.NewGuid().ToString("N");
+            var root = "Assets/" + name;
+            AssetDatabase.CreateFolder("Assets", name);
+            try
+            {
+                var restricted = DemoScene.Find(root);
+                Assert.IsFalse(restricted.Ready);
+                Assert.IsNull(restricted.Character);
+                Assert.IsNull(restricted.Start);
+                Assert.IsEmpty(restricted.NotHumanoid);
+            }
+            finally
+            {
+                AssetDatabase.DeleteAsset(root);
+            }
+        }
+
+        [Test, Category("RealAssets")]
         public void Making_the_demo_scene_again_keeps_the_recipe_name_so_saved_files_keep_theirs()
         {
             if (!Application.isBatchMode) Assert.Ignore("replaces the open scene twice; run it in batch mode");
