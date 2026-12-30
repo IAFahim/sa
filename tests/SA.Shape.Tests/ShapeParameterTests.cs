@@ -56,6 +56,104 @@ public class ShapeParameterTests
         Assert.Equal(AnimationError.CapacityExceeded, ShapeParameters.Validate(new ShapeChannel[129]));
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void ExactBoundClearsOutwardVelocityAndPreservesInteriorInwardAndPausedMotion(int sign)
+    {
+        ShapeChannel[] channels = [new(1, -1, 1, 0, .2f)];
+        ShapeParameter[] current = [new(sign * .98f, sign * .5f)];
+        ShapeParameter[] output = [default];
+        var before = current[0];
+        var seed = new SA.Motion.Mechanics.SpringState { Value = before.Value, Velocity = before.Velocity };
+        var low = BitConverter.SingleToInt32Bits(.01f);
+        var high = BitConverter.SingleToInt32Bits(.056f);
+        Assert.True(sign * SA.Motion.Mechanics.CriticalSpring.Step(seed, sign, .2f, BitConverter.Int32BitsToSingle(low)).Value < 1f);
+        Assert.True(sign * SA.Motion.Mechanics.CriticalSpring.Step(seed, sign, .2f, BitConverter.Int32BitsToSingle(high)).Value > 1f);
+        while (high - low > 1)
+        {
+            var middle = low + (high - low) / 2;
+            var sample = SA.Motion.Mechanics.CriticalSpring.Step(seed, sign, .2f, BitConverter.Int32BitsToSingle(middle));
+            if (sign * sample.Value < 1f) low = middle;
+            else high = middle;
+        }
+        var interior = BitConverter.Int32BitsToSingle(low);
+        var crossing = BitConverter.Int32BitsToSingle(high);
+        var spring = SA.Motion.Mechanics.CriticalSpring.Step(seed, sign, .2f, interior);
+        Assert.Equal(MathF.BitDecrement(1f), sign * spring.Value);
+        Assert.True(sign * spring.Velocity > 0);
+        Assert.Equal(AnimationError.None, ShapeParameters.Step(channels, [sign], current, interior, output));
+        Assert.Equal(new ShapeParameter(spring.Value, spring.Velocity), output[0]);
+        Assert.Equal(before, current[0]);
+
+        spring = SA.Motion.Mechanics.CriticalSpring.Step(seed, sign, .2f, crossing);
+        Assert.Equal((float)sign, spring.Value);
+        Assert.True(sign * spring.Velocity > .2f);
+        Assert.Equal(AnimationError.None, ShapeParameters.Step(channels, [sign], current, crossing, output));
+        Assert.Equal(new ShapeParameter(sign), output[0]);
+        Assert.Equal(before, current[0]);
+        Assert.Equal(AnimationError.None, ShapeParameters.Step(channels, [sign], current, crossing, current));
+        Assert.Equal(output[0], current[0]);
+
+        spring = SA.Motion.Mechanics.CriticalSpring.Step(seed, sign, .2f, .056f);
+        Assert.True(sign * spring.Value > 1);
+        current[0] = before;
+        Assert.Equal(AnimationError.None, ShapeParameters.Step(channels, [sign], current, .056f, output));
+        Assert.Equal(new ShapeParameter(sign), output[0]);
+
+        current[0] = new ShapeParameter(sign, -.5f * sign);
+        spring = SA.Motion.Mechanics.CriticalSpring.Step(new SA.Motion.Mechanics.SpringState { Value = sign, Velocity = current[0].Velocity }, sign, .2f, 1e-9f);
+        Assert.Equal((float)sign, spring.Value);
+        Assert.True(sign * spring.Velocity < 0f);
+        Assert.Equal(AnimationError.None, ShapeParameters.Step(channels, [sign], current, 1e-9f, output));
+        Assert.Equal(new ShapeParameter(spring.Value, spring.Velocity), output[0]);
+
+        current[0] = new ShapeParameter(sign, .5f * sign);
+        Assert.Equal(AnimationError.None, ShapeParameters.Step(channels, [sign], current, 0f, output));
+        Assert.Equal(current[0], output[0]);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void FixedParameterRangeClearsEitherOutwardVelocityAfterPositiveTime(int sign)
+    {
+        ShapeChannel[] channels = [new(1, 1, 1, 1, .2f)];
+        ShapeParameter[] current = [new(1, sign * .5f)];
+        ShapeParameter[] output = [default];
+        Assert.Equal(AnimationError.None, ShapeParameters.Step(channels, [1], current, 1e-9f, output));
+        Assert.Equal(new ShapeParameter(1), output[0]);
+        Assert.Equal(AnimationError.None, ShapeParameters.Step(channels, [1], current, 0f, output));
+        Assert.Equal(current[0], output[0]);
+    }
+
+    [Fact]
+    public void ResetOriginBoundedParameterNeverKeepsOutwardVelocity()
+    {
+        ShapeChannel[] channels = [default];
+        ShapeParameter[] current = [default];
+        ShapeParameter[] output = [default];
+        float[] requested = [0f];
+        foreach (var sign in new[] { -1, 1 })
+        {
+            requested[0] = sign;
+            foreach (var rate in new[] { 30, 60, 90, 120, 144, 165, 180, 200, 240, 360 })
+            {
+                var dt = 1f / rate;
+                for (var k = 5; k <= 1500; k++)
+                {
+                    var halfLife = k * .000001f;
+                    channels[0] = new ShapeChannel(1, -1, 1, 0, halfLife);
+                    Assert.Equal(AnimationError.None, ShapeParameters.Reset(channels, current));
+                    Assert.Equal(AnimationError.None, ShapeParameters.Step(channels, requested, current, dt, output));
+                    Assert.InRange(output[0].Value, -1f, 1f);
+                    Assert.False(output[0].Value == sign && sign * output[0].Velocity > 0f,
+                        $"rate={rate} halfLife={halfLife:R} sign={sign} velocity={output[0].Velocity:R}");
+                }
+            }
+        }
+    }
+
     [Fact]
     public void MorphTargetsRebuildFromAuthoredBaseAndClampToRendererRanges()
     {
