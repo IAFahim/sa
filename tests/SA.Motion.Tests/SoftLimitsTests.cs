@@ -142,6 +142,87 @@ public class SoftLimitsTests
     }
 
     [Fact]
+    public void PerpendicularSwingKeepsItsRestoringTorqueThroughTheHalfTurn()
+    {
+        var axes = new[] { Axis(1, 0, 0), Axis(0, 1, 0), Axis(0, 0, 1) };
+        var rests = new[] { Quaternion.Identity, new Quaternion(0f, 0f, 1f, 0f) };
+        foreach (var rest in rests)
+        foreach (var limb in axes)
+        foreach (var axis in axes)
+        {
+            if (Float3.Dot(limb, axis) != 0f)
+                continue;
+            foreach (var sign in new[] { 1f, -1f })
+            foreach (var angle in new[] { 0f, .3f, .7f, 2.5f, Scalar.Pi - 1e-4f, Scalar.Pi - 1e-6f, Scalar.Pi })
+            foreach (var rate in new[] { -1f, 0f, 1f })
+            foreach (var cap in new[] { 20f, 1000f })
+            {
+                var deviation = angle == Scalar.Pi
+                    ? new Quaternion(axis.X, axis.Y, axis.Z, 0f)
+                    : Quaternion.AxisAngle(axis, angle);
+                if (sign < 0f) deviation = -deviation;
+                var relative = Quaternion.Multiply(deviation, rest);
+                var limit = new ConeTwistLimit { ConeAngle = .5f, TwistMin = -.2f, TwistMax = .2f };
+                var gains = new LimitGains { Stiffness = 100f, Damping = 6f, MaxTorque = cap };
+                var magnitude = angle <= limit.ConeAngle ? 0f
+                    : Math.Min(cap, gains.Stiffness * (angle - limit.ConeAngle) + gains.Damping * Math.Max(0f, rate));
+                Near(axis * -magnitude, SoftLimits.ConeTwistTorque(relative, rest, limb, axis * rate, limit, gains), 1e-3f);
+                limit.ConeAngle = Scalar.Pi;
+                Assert.Equal(Float3.Zero, SoftLimits.ConeTwistTorque(relative, rest, limb, axis * rate, limit, gains));
+            }
+        }
+    }
+
+    [Fact]
+    public void UndefinedHalfTurnTwistDoesNotViolateEvenAnAsymmetricTwistRange()
+    {
+        var limb = Axis(1, -1, 0);
+        var axis = Axis(1, 1, 0);
+        var deviation = new Quaternion(axis.X, axis.Y, axis.Z, 0f);
+        var limit = new ConeTwistLimit { ConeAngle = .5f, TwistMin = .2f, TwistMax = .4f };
+        var gains = new LimitGains { Stiffness = 100f, Damping = 6f, MaxTorque = 1000f };
+        foreach (var q in new[] { deviation, -deviation })
+        {
+            Near(axis * (-gains.Stiffness * (Scalar.Pi - limit.ConeAngle)),
+                SoftLimits.ConeTwistTorque(q, Quaternion.Identity, limb, Float3.Zero, limit, gains), 1e-3f);
+            limit.ConeAngle = Scalar.Pi;
+            Assert.Equal(Float3.Zero, SoftLimits.ConeTwistTorque(q, Quaternion.Identity, limb, Float3.Zero, limit, gains));
+            limit.ConeAngle = .5f;
+        }
+    }
+
+    [Theory]
+    [InlineData(1e-4f, false)]
+    [InlineData(1e-7f, false)]
+    [InlineData(1e-20f, false)]
+    [InlineData(float.Epsilon, false)]
+    [InlineData(1e-4f, true)]
+    [InlineData(1e-7f, true)]
+    [InlineData(1e-20f, true)]
+    [InlineData(float.Epsilon, true)]
+    public void ADefinedTinyTwistStillRestoresBothChannels(float component, bool zeroScalar)
+    {
+        var limb = Axis(0, 1, 0);
+        var limit = new ConeTwistLimit { ConeAngle = .5f, TwistMin = -.2f, TwistMax = .2f };
+        foreach (var direction in new[] { -1f, 1f })
+        foreach (var sign in new[] { -1f, 1f })
+        foreach (var cap in new[] { 20f, 1000f })
+        {
+            var deviation = new Quaternion(1f, direction * component, 0f, zeroScalar ? 0f : component);
+            if (sign < 0f) deviation = -deviation;
+            var axis = zeroScalar ? Axis(0, 0, -direction) : Axis(1, 0, -direction);
+            var swing = (float)(2.0 * Math.Atan2(1.0, (zeroScalar ? 1.0 : Math.Sqrt(2.0)) * component));
+            var twist = zeroScalar ? Scalar.Pi : Scalar.Pi * .5f;
+            var gains = new LimitGains { Stiffness = 100f, Damping = 6f, MaxTorque = cap };
+            var velocity = axis + limb * direction;
+            var expected = axis * (-gains.Stiffness * (swing - limit.ConeAngle) - gains.Damping)
+                + limb * (-direction * (gains.Stiffness * (twist - limit.TwistMax) + gains.Damping));
+            if (expected.Length > cap) expected *= cap / expected.Length;
+            Near(expected, SoftLimits.ConeTwistTorque(deviation, Quaternion.Identity, limb, velocity, limit, gains), 1e-3f);
+        }
+    }
+
+    [Fact]
     public void TwistOutsidePointsBackAndGrowsToCap()
     {
         var axis = Axis(0.3, 0.8, -0.5);
