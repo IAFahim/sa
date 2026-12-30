@@ -474,6 +474,85 @@ namespace SA.Tests
             }
         }
 
+        struct HipTranslationResult
+        {
+            public int Native;
+            public AnimationError Apply;
+            public AnimationError Recompose;
+            public Float3 ExpectedHips;
+            public Float3 FirstPassHips;
+            public Float3 LocalOutputHips;
+        }
+
+        [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Strict)]
+        struct RetargetHipTranslationJob : IJob
+        {
+            [ReadOnly] public NativeArray<int> Parents;
+            [ReadOnly] public NativeArray<Pose> Reference;
+            [ReadOnly] public NativeArray<Pose> Animated;
+            [ReadOnly] public NativeArray<RetargetRow> Rows;
+            public RetargetBinding Binding;
+            public NativeArray<HipTranslationResult> Result;
+
+            [BurstDiscard]
+            static void Managed(ref int native) => native = 0;
+
+            public void Execute()
+            {
+                var result = new HipTranslationResult { Native = 1 };
+                Managed(ref result.Native);
+                Span<RigidPose> sourceModel = stackalloc RigidPose[4];
+                Span<RigidPose> targetModel = stackalloc RigidPose[4];
+                Span<RigidPose> recomposed = stackalloc RigidPose[4];
+                Span<Pose> destination = stackalloc Pose[4];
+                result.Apply = RetargetTable.ApplyWithTranslations(Binding.Family, Binding, Parents.AsReadOnlySpan(),
+                    Animated.AsReadOnlySpan(), Reference.AsReadOnlySpan(), Rows.AsReadOnlySpan(), sourceModel, targetModel, destination);
+                if (result.Apply == AnimationError.None)
+                {
+                    result.Recompose = RigidMath.Model(Parents.AsReadOnlySpan(), destination, recomposed);
+                    result.ExpectedHips = Binding.TargetHipReference + (sourceModel[Binding.SourceHips].Position - Binding.SourceHipReference) * Binding.HeightRatio;
+                    result.FirstPassHips = targetModel[Binding.TargetHips].Position;
+                    result.LocalOutputHips = recomposed[Binding.TargetHips].Position;
+                }
+                Result[0] = result;
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BurstRetargetHipsModelKeepsAnimatedAncestorTranslationOnce(bool nested)
+        {
+            var parents = new[] { -1, 0, 1, 2 };
+            var reference = new[] { Pose.Identity, new Pose { Position = new Float3(0, .2f, 0), Rotation = Quaternion.AxisAngle(new Float3(0, 1, 0), .35f), Scale = Float3.One },
+                new Pose { Position = new Float3(0, .8f, 0), Rotation = Quaternion.Identity, Scale = Float3.One },
+                new Pose { Position = new Float3(.5f, 0, 0), Rotation = Quaternion.Identity, Scale = Float3.One } };
+            var calibration = reference.Select(pose => new Pose { Position = pose.Position * 2f, Rotation = pose.Rotation, Scale = Float3.One }).ToArray();
+            calibration[1].Rotation = Quaternion.AxisAngle(new Float3(0, 0, 1), -.25f);
+            var hips = nested ? 2 : 1;
+            var other = nested ? 1 : 2;
+            var animated = (Pose[])reference.Clone();
+            animated[other].Position.X += .1f;
+            animated[hips].Position.Y -= .06f;
+
+            var rows = new RetargetRow[4];
+            Assert.AreEqual(AnimationError.None, RetargetTable.Compile(new AssetId(1, 2, 3, 4), new AssetId(5, 6, 7, 8),
+                parents, reference, parents, calibration, new[] { 0, 1, 2, 3 }, hips, hips, 2f,
+                new RigidPose[8], rows, out var binding));
+            using var nativeParents = new NativeArray<int>(parents, Allocator.TempJob);
+            using var nativeReference = new NativeArray<Pose>(reference, Allocator.TempJob);
+            using var nativeAnimated = new NativeArray<Pose>(animated, Allocator.TempJob);
+            using var nativeRows = new NativeArray<RetargetRow>(rows, Allocator.TempJob);
+            using var result = new NativeArray<HipTranslationResult>(1, Allocator.TempJob);
+            new RetargetHipTranslationJob { Parents = nativeParents, Reference = nativeReference,
+                Animated = nativeAnimated, Rows = nativeRows, Binding = binding, Result = result }.Schedule().Complete();
+            var actual = result[0];
+            Assert.AreEqual(1, actual.Native);
+            Assert.AreEqual(AnimationError.None, actual.Apply);
+            Assert.AreEqual(AnimationError.None, actual.Recompose);
+            Assert.LessOrEqual((actual.ExpectedHips - actual.FirstPassHips).Length, 1e-5f);
+            Assert.LessOrEqual((actual.ExpectedHips - actual.LocalOutputHips).Length, 1e-5f);
+        }
+
         struct RigEpochResult
         {
             public int Native;
