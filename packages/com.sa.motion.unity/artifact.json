@@ -2,7 +2,7 @@
   "format": "source",
   "assemblies": {
     "SA.Motion": "2f8cb4c3f8ac5a37d679d4886575b8d7409e858b3f05d3d781939cefa43dcbfc",
-    "SA.Animation": "b6bbccedf68dff3f64b50b460cc9ec0b01a85a3e70c868d3f5acc05e60b5a7a2",
+    "SA.Animation": "8fbdf8a09f5829daad544abc61eea3aab740186f5815ed0b481e8877d556db5f",
     "SA.Animation.Content": "48371e1511ab2b7d1c3f7996913963703fca2c4d4ddbcf862a2d0e57497c938a",
     "SA.Shape": "cac6bb06e43ff8a718424a1ad9229ffa1f4d7e4060f50d78f598756462005d0c",
     "SA.Soma": "00066838ccc1cef49cc66fe36fe947814f85391dca32ed452970e0ba9df61ab6"

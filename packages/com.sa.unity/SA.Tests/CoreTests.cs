@@ -1,5 +1,7 @@
 using System;
+using System.Runtime.InteropServices;
 using NUnit.Framework;
+using Unity.Burst;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -7,6 +9,29 @@ using Random = Unity.Mathematics.Random;
 
 namespace SA.Tests
 {
+    [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.High)]
+    public static unsafe class SyncedRateBurstProbe
+    {
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void Kernel(float* pairs, int count, float* output, int* native);
+
+        [BurstDiscard]
+        static void MarkManaged(ref int native) => native = 0;
+
+        [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.High)]
+        [AOT.MonoPInvokeCallback(typeof(Kernel))]
+        public static void Execute(float* pairs, int count, float* output, int* native)
+        {
+            var flag = 1;
+            MarkManaged(ref flag);
+            var rate = new SA.Animation.SynchronizedRate(true);
+            for (var i = 0; i < count; i++)
+                rate.Add(pairs[i * 2], pairs[i * 2 + 1]);
+            *output = rate.Value();
+            *native = flag;
+        }
+    }
+
     public class CoreTests
     {
         readonly System.Collections.Generic.List<World> worlds = new System.Collections.Generic.List<World>();
@@ -206,6 +231,86 @@ namespace SA.Tests
             Assert.AreEqual(2, states.Length);
             foreach (var state in states)
                 Assert.AreEqual(0.25f, state.Phase, 1e-5f);
+        }
+
+        [TestCase(1f)]
+        [TestCase(-1f)]
+        public void FiniteWeightScalingKeepsTheUnitySyncedCycleMoving(float speed)
+        {
+            var ordinary = States();
+            var large = States();
+            var clips = new[] { TestRigs.Clip(rig, 0), TestRigs.Clip(rig, 1) };
+            var options = PlayOptions.Default.WithSpeed(speed);
+            Playback.Blend(ref ordinary, clips, new[] { 1f, 1f }, 0f, options);
+            Playback.Blend(ref large, clips, new[] { 2e38f, 2e38f }, 0f, options);
+            Assert.AreEqual(2, ordinary.Length);
+            Assert.AreEqual(2, large.Length);
+            foreach (var state in large)
+            {
+                Assert.IsTrue(state.Synced);
+                Assert.AreEqual(1f, state.Fade);
+                Assert.AreEqual(2e38f, state.Weight);
+            }
+            var cycle = .5f * rig.Clips[0].Value.Value.Duration + .5f * rig.Clips[1].Value.Value.Duration;
+            Assert.Greater(cycle, 0f);
+            var expectedRate = speed / cycle;
+            Assert.AreEqual(expectedRate, Playback.SyncedRate(rig.Clips, TestRigs.View(ordinary), 0), 1e-6f);
+            Assert.AreEqual(expectedRate, Playback.SyncedRate(rig.Clips, TestRigs.View(large), 0), 1e-6f);
+            Playback.Step(ref ordinary, rig.Clips, cycle * .25f);
+            Playback.Step(ref large, rig.Clips, cycle * .25f);
+            var phase = speed > 0f ? .25f : .75f;
+            foreach (var state in ordinary) Assert.AreEqual(phase, state.Phase, 1e-5f);
+            foreach (var state in large) Assert.AreEqual(phase, state.Phase, 1e-5f);
+        }
+
+        [TestCase(1f)]
+        [TestCase(-1f)]
+        public unsafe void SyncedRateScaledPathRunsAsNativeBurst(float sign)
+        {
+            var pointer = BurstCompiler.CompileFunctionPointer<SyncedRateBurstProbe.Kernel>(SyncedRateBurstProbe.Execute);
+            float* pairs = stackalloc float[6];
+            pairs[0] = sign;
+            pairs[1] = 1f;
+            pairs[2] = sign * .5f;
+            pairs[3] = 1f;
+            float result;
+            int native;
+            pointer.Invoke(pairs, 2, &result, &native);
+            Assert.AreEqual(1, native, "managed fallback is not a native proof");
+            Assert.AreEqual(sign * (2f / 3f), result, 1e-6f);
+
+            pairs[1] = 2e38f;
+            pairs[3] = 2e38f;
+            pointer.Invoke(pairs, 2, &result, &native);
+            Assert.AreEqual(1, native);
+            Assert.AreEqual(sign * (2f / 3f), result, 1e-6f);
+
+            pairs[0] = sign * BitConverter.Int32BitsToSingle(0x7f7ffffe);
+            pairs[1] = BitConverter.Int32BitsToSingle(0x7f0f6011);
+            pairs[2] = sign * BitConverter.Int32BitsToSingle(0x7f7fffff);
+            pairs[3] = BitConverter.Int32BitsToSingle(0x7f028026);
+            var expected = ((double)pairs[1] + pairs[3]) / ((double)pairs[1] / pairs[0] + (double)pairs[3] / pairs[2]);
+            pointer.Invoke(pairs, 2, &result, &native);
+            Assert.AreEqual(1, native);
+            Assert.IsTrue(math.isfinite(result) && sign * result > 0f);
+            Assert.LessOrEqual(Math.Abs(result / expected - 1d), 1e-6d);
+
+            pairs[4] = -sign * float.MaxValue;
+            pairs[5] = 2e38f;
+            var combined = (((double)pairs[1] + pairs[3]) * expected + (double)pairs[4] * pairs[5])
+                / ((double)pairs[1] + pairs[3] + pairs[5]);
+            pointer.Invoke(pairs, 3, &result, &native);
+            Assert.AreEqual(1, native);
+            Assert.IsTrue(math.isfinite(result));
+            Assert.LessOrEqual(Math.Abs(result / combined - 1d), 1e-6d);
+
+            pairs[0] = sign * 1e-30f;
+            pairs[1] = 2e38f;
+            pairs[2] = -sign;
+            pairs[3] = 2e38f;
+            pointer.Invoke(pairs, 2, &result, &native);
+            Assert.AreEqual(1, native);
+            Assert.AreEqual(-sign * .5f, result, 1e-6f);
         }
 
         [Test]
