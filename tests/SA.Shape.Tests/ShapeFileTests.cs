@@ -362,4 +362,212 @@ public class ShapeFileTests
         Assert.NotEqual(AnimationError.None, ShapeFile.Parse(Utf8(Doc("\"channels\": [{\"id\": 1, \"min\": -1e999, \"max\": 1}]")), BoneNames, [], default, BaseOffsets(), out _));
         Assert.NotEqual(AnimationError.None, ShapeFile.Parse(Utf8(Doc("\"channels\": [{\"id\": 1, \"min\": -1, \"max\": 1}]")), new string[0], [], default, BaseOffsets(), out _));
     }
+
+    static float[] IntervalBoundaryLogs()
+    {
+        var q = BitConverter.Int32BitsToSingle(0x3f097214);
+        var b = BitConverter.Int32BitsToSingle(0x3d00000a);
+        return [q, b, b, b, b, b];
+    }
+
+    static ShapeAsset IntervalBoundaryAsset(float[] logs, string upper, string lower = "0.5")
+    {
+        var effects = new StringBuilder();
+        foreach (var log in logs)
+        {
+            if (effects.Length != 0) effects.Append(',');
+            effects.Append("{\"channel\":0,\"bone\":3,\"logLength\":")
+                .Append(log.ToString("R", System.Globalization.CultureInfo.InvariantCulture)).Append('}');
+        }
+        var json = Doc("\"lengthRange\":[" + lower + "," + upper + "],\"channels\":[{\"id\":1,\"min\":0,\"max\":1,\"default\":0}],\"offsetEffects\":[" + effects + "]");
+        Assert.Equal(AnimationError.None, ShapeFile.Parse(Utf8(json), BoneNames, MeshNames, ShapeFixture.TargetId, BaseOffsets(), out var parsed));
+        var asset = Assert.IsType<ShapeAsset>(parsed);
+        Assert.Equal(logs.Length, asset.Offsets.Length);
+        for (var i = 0; i < logs.Length; i++)
+            Assert.Equal(BitConverter.SingleToInt32Bits(logs[i]), BitConverter.SingleToInt32Bits(asset.Offsets[i].LogLength));
+        var authored = json.Insert(json.Length - 1, ",\"definitionId\":\"" + HexOf(asset.Definition) + "\"");
+        Assert.Equal(AnimationError.None, ShapeFile.Load(Utf8(authored), BoneNames, MeshNames, ShapeFixture.TargetId, BaseOffsets(), out var loaded));
+        var read = Assert.IsType<ShapeAsset>(loaded);
+        Assert.Equal(asset.Definition, read.Definition);
+        return read;
+    }
+
+    static AnimationError IntervalBoundaryEvaluate(ShapeAsset asset, float amount, out float length)
+        => IntervalBoundaryEvaluate(asset.View(), amount, out length, out _, out _);
+
+    static AnimationError IntervalBoundaryEvaluate(in ShapeDefinition definition, float amount, out float length, out Float3[] offsets, out ShapeGeometry geometry)
+    {
+        Compile(Calibration(), 1, 1, out var binding, out var rows);
+        offsets = new Float3[Parents.Length];
+        var lengths = new float[Parents.Length];
+        var scales = new float[Parents.Length];
+        var skinScales = new Float3[Parents.Length];
+        var deformations = new Affine[Parents.Length];
+        var models = new RigidPose[Parents.Length];
+        var workspace = new ShapeWorkspace(offsets, lengths, scales, skinScales, deformations, models);
+        var status = ShapeRig.Evaluate(definition, binding, rows, [amount], 1, workspace, out geometry);
+        length = lengths[3];
+        return status;
+    }
+
+    [Fact]
+    public void AcceptedPositiveRepeatedLengthEffectsHaveValidMaximum()
+    {
+        var logs = IntervalBoundaryLogs();
+        var sum64 = 0d;
+        var sum32 = 0f;
+        foreach (var log in logs)
+        {
+            sum64 += log;
+            sum32 += log;
+        }
+        Assert.True(Math.Exp(sum64) < 2d);
+        var asset = IntervalBoundaryAsset(logs, "2");
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(asset, 0f, out var neutral));
+        Assert.Equal(1f, neutral);
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(asset, .5f, out var middle));
+        Assert.InRange(middle, 1.4f, 1.5f);
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(asset, .999f, out var nearMaximum));
+        Assert.InRange(nearMaximum, 1.99f, 2f);
+        var status = IntervalBoundaryEvaluate(asset, 1f, out var actual);
+        Assert.True(status == AnimationError.None, $"Loaded exact valid profile {HexOf(asset.Definition)}; exp(doubleSum={sum64:R})={Math.Exp(sum64):R}; floatSum bits={BitConverter.SingleToInt32Bits(sum32):X8}, exp(floatSum) cast={(float)Math.Exp(sum32):R}; neutral={neutral:R}; middle={middle:R}; nearMax={nearMaximum:R}; atMaximum={status}");
+        Assert.Equal((float)Math.Exp(sum64), actual);
+    }
+
+    [Fact]
+    public void ReversedSameEffectsStayWithinExactProfileBound()
+    {
+        var logs = IntervalBoundaryLogs();
+        Array.Reverse(logs);
+        var asset = IntervalBoundaryAsset(logs, "2");
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(asset, 0, out var neutral));
+        Assert.Equal(1f, neutral);
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(asset, 1, out var length));
+        Assert.InRange(length, 1.9999f, 2f);
+    }
+
+    [Fact]
+    public void SameOrderedEffectsWithSeparatelyAuthoredLargerLimitProduceExpectedFloatScale()
+    {
+        var logs = IntervalBoundaryLogs();
+        var asset = IntervalBoundaryAsset(logs, "2.5");
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(asset, 0, out var neutral));
+        Assert.Equal(1f, neutral);
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(asset, 1, out var length));
+        Assert.Equal(BitConverter.Int32BitsToSingle(0x40000001), length);
+    }
+
+    [Fact]
+    public void SingleOrdinaryPositiveEffectKeepsExpectedScale()
+    {
+        var asset = IntervalBoundaryAsset([MathF.Log(1.25f)], "2");
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(asset, 1, out var length));
+        Assert.Equal(1.25f, length);
+    }
+
+    [Fact]
+    public void AcceptedNegativeRepeatedLengthEffectsHaveValidMinimum()
+    {
+        var logs = IntervalBoundaryLogs();
+        var sum64 = 0d;
+        var sum32 = 0f;
+        for (var i = 0; i < logs.Length; i++)
+        {
+            logs[i] = -logs[i];
+            sum64 += logs[i];
+            sum32 += logs[i];
+        }
+        Assert.True(Math.Exp(sum64) > .5d);
+        var asset = IntervalBoundaryAsset(logs, "2");
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(asset, 0f, out var neutral));
+        Assert.Equal(1f, neutral);
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(asset, .5f, out var middle));
+        Assert.InRange(middle, .7f, .71f);
+        var status = IntervalBoundaryEvaluate(asset, 1f, out var actual);
+        Assert.True(status == AnimationError.None, $"Loaded exact lower-bound profile {HexOf(asset.Definition)}, precise={Math.Exp(sum64):R}, fast={(float)Math.Exp(sum32):R}, atMaximum={status}");
+        Assert.Equal((float)Math.Exp(sum64), actual);
+    }
+
+    [Fact]
+    public void ExactlyCancellingRepeatedLengthEffectsKeepBaseGeometry()
+    {
+        var b = BitConverter.Int32BitsToSingle(0x3d000018);
+        float[] logs = [1, b, b, b, b, -1, -4 * b];
+        var sum64 = 0d;
+        var sum32 = 0f;
+        foreach (var log in logs) { sum64 += log; sum32 += log; }
+        Assert.Equal(0d, sum64);
+        var asset = IntervalBoundaryAsset(logs, "1", "1");
+        var status = IntervalBoundaryEvaluate(asset.View(), 1, out var length, out var offsets, out var geometry);
+        Assert.True(status == AnimationError.None, $"Loaded exact cancelling profile {HexOf(asset.Definition)}, precise={Math.Exp(sum64):R}, fast={(float)Math.Exp(sum32):R}, status={status}");
+        Assert.Equal(1f, length);
+        Assert.Equal(BaseOffsets(), offsets);
+        Assert.Equal(1f, geometry.Retarget.HeightRatio);
+        Assert.Equal(geometry.BaseHipHeight, geometry.HipHeight);
+        Assert.Equal(0f, geometry.GroundShift);
+    }
+
+    [Theory]
+    [InlineData(.8f)]
+    [InlineData(-.8f)]
+    public void DirectLengthOutsideStrictProfileStillRejects(float log)
+    {
+        var asset = IntervalBoundaryAsset([log], "2.5", "0.4");
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(asset, 1, out _));
+        var profile = new ShapeProfile(asset.Definition, asset.Target, asset.SupportA, asset.SupportB, asset.Grounding,
+            .5f, 2f, asset.MinimumSkinScale, asset.MaximumSkinScale);
+        var definition = new ShapeDefinition(profile, asset.Channels, asset.Offsets, asset.Skin, asset.Frames);
+        Assert.Equal(AnimationError.InvalidFrame, IntervalBoundaryEvaluate(definition, 1, out _, out _, out _));
+    }
+
+    [Fact]
+    public void OrdinaryRepeatedLengthEffectsKeepOriginalFloatScaleBits()
+    {
+        var logs = IntervalBoundaryLogs();
+        var asset = IntervalBoundaryAsset(logs, "2.5");
+        Compile(Calibration(), 1, 1, out var binding, out var rows);
+        var offsets = new Float3[Parents.Length];
+        var lengths = new float[Parents.Length];
+        var scales = new float[Parents.Length];
+        var skinScales = new Float3[Parents.Length];
+        var deformations = new Affine[Parents.Length];
+        var models = new RigidPose[Parents.Length];
+        var workspace = new ShapeWorkspace(offsets, lengths, scales, skinScales, deformations, models);
+        var amounts = new float[1];
+        for (var sample = 0; sample <= 256; sample++)
+        {
+            var amount = sample / 256f;
+            amounts[0] = amount;
+            var ordered = 0f;
+            foreach (var log in logs) ordered += log * amount;
+            Assert.Equal(AnimationError.None, ShapeRig.Evaluate(asset.View(), binding, rows, amounts, (ulong)(sample + 1), workspace, out _));
+            Assert.Equal(BitConverter.SingleToInt32Bits((float)Math.Exp(ordered)), BitConverter.SingleToInt32Bits(lengths[3]));
+        }
+    }
+
+    [Fact]
+    public void WarmLengthBoundaryFallbackDoesNotAllocate()
+    {
+        var asset = IntervalBoundaryAsset(IntervalBoundaryLogs(), "2");
+        Compile(Calibration(), 1, 1, out var binding, out var rows);
+        var offsets = new Float3[Parents.Length];
+        var lengths = new float[Parents.Length];
+        var scales = new float[Parents.Length];
+        var skinScales = new Float3[Parents.Length];
+        var deformations = new Affine[Parents.Length];
+        var models = new RigidPose[Parents.Length];
+        var workspace = new ShapeWorkspace(offsets, lengths, scales, skinScales, deformations, models);
+        var definition = asset.View();
+        float[] values = [1f];
+        for (var i = 0; i < 1024; i++)
+            Assert.Equal(AnimationError.None, ShapeRig.Evaluate(definition, binding, rows, values, 1, workspace, out _));
+        var valid = true;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 10000; i++)
+            valid &= ShapeRig.Evaluate(definition, binding, rows, values, 1, workspace, out _) == AnimationError.None;
+        var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(valid);
+        Assert.Equal(0, bytes);
+        Assert.Equal(BitConverter.Int32BitsToSingle(0x3fffffff), lengths[3]);
+    }
 }
