@@ -100,6 +100,18 @@ namespace SA.Animation.Content
                 || !Unit(desiredSecondary - desired * Float3.Dot(desiredSecondary, desired), out var desiredSide))
                 return false;
             var swing = TwoBoneIK.FromTo(local, desired);
+            if (Float3.Dot(local, desired) < 0f && (Quaternion.Rotate(swing, local) - desired).LengthSquared > 1e-12f)
+            {
+                var x = (double)local.Y * desired.Z - (double)local.Z * desired.Y;
+                var y = (double)local.Z * desired.X - (double)local.X * desired.Z;
+                var z = (double)local.X * desired.Y - (double)local.Y * desired.X;
+                var length = Math.Sqrt(x * x + y * y + z * z);
+                if (length > 0)
+                {
+                    var dot = (double)local.X * desired.X + (double)local.Y * desired.Y + (double)local.Z * desired.Z;
+                    swing = Quaternion.AxisAngle(new Float3((float)(x / length), (float)(y / length), (float)(z / length)), (float)Math.Atan2(length, dot));
+                }
+            }
             var side = Quaternion.Rotate(swing, localSide);
             var angle = (float)Math.Atan2(Float3.Dot(desired, Float3.Cross(side, desiredSide)), Float3.Dot(side, desiredSide));
             rotation = Quaternion.Normalize(Quaternion.Multiply(RotationVector.Exp(desired * angle), swing));
