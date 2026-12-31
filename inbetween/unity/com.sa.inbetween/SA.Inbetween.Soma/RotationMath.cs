@@ -116,7 +116,9 @@ internal static class RotationMath
     {
         var d = Mul(Conj(q0), q1);
         var v = new Vec(d.X, d.Y, d.Z);
-        var axis = d.W < 0.0 ? -Normalize(v) : Normalize(v);
+        var reverse = d.W < 0.0 || (d.W == 0.0 &&
+            (v.X < 0.0 || (v.X == 0.0 && (v.Y < 0.0 || (v.Y == 0.0 && v.Z < 0.0)))));
+        var axis = reverse ? -Normalize(v) : Normalize(v);
         var angle = 2.0 * Math.Atan2(Length(v), Math.Abs(d.W));
         return Mul(q0, AxisAngle(axis, t * angle));
     }

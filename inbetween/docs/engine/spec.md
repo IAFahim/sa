@@ -41,6 +41,17 @@ Tags: **VERIFIED** = read in source and matched numerically by the goldens.
 - `slerp(q0,q1,t)` (native/quat.h:324-330): `d = conj(q0)*q1`; `axis = normalize(d.xyz)`,
   negated if `d.w < 0`; `angle = 2*atan2(|d.xyz|, |d.w|)`; result `q0 * q_axis_angle(axis, t*angle)`.
   This takes the short path. slerp(identity, identity, t) = identity.
+  **Port convention (intentional difference at the exact tie):** for finite unit endpoint
+  quaternions, the C# `RotationMath.Slerp` additionally negates the normalized relative axis
+  when computed `d.w == 0` and the first nonzero component of `d.xyz` in X, Y, Z order is
+  negative (both signs of zero are skipped). This chooses one of the two equally short
+  half-turn arcs independent of either endpoint's quaternion sign. Only this exact computed
+  tie changes; no epsilon or change to the angle or nonzero-W arithmetic is introduced.
+  This convention is used by endpoint correction, transform blending and IK. It guarantees
+  the same physical rotation path for equivalent endpoint signs, not identical quaternion
+  bytes or reversed-time symmetry. The definition above remains the upstream convention,
+  and `tools/engine_reference.py`, the original evaluation-only goldens and their tolerances
+  remain unchanged; a different half-turn arc is not evidence of upstream parity.
 - `blend_transform(t0,t1,w)` = (lerp(p0,p1,w), slerp(q0,q1,w)) (utils/pose_utils.py:206-215).
 - `quat_from_matrix(m)` (native/quat.h:342-392): trace branch / largest-diagonal branch exactly
   as engine_reference.py:85-121, then normalize. `m[r][c]` is row r, column c.
