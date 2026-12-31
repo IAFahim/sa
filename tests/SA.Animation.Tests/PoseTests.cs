@@ -359,6 +359,47 @@ public class PoseMathTests
         }
     }
 
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(0.75f)]
+    public void OrthogonalQuaternionMeanIgnoresEitherInputSign(float weight)
+    {
+        var first = Pose.Identity;
+        var second = Pose.Identity;
+        var halfTurn = new Quaternion(1f, 0f, 0f, 0f);
+        var expected = Quaternion.Normalize(new Quaternion(weight, 0f, 0f, 1f - weight));
+        for (var signs = 0; signs < 4; signs++)
+        {
+            first.Rotation = (signs & 1) == 0 ? Quaternion.Identity : -Quaternion.Identity;
+            second.Rotation = (signs & 2) == 0 ? halfTurn : -halfTurn;
+            var mean = PoseMath.Mean(PoseMath.Add(PoseMath.Add(default, first, 1f - weight), second, weight));
+            Assert.InRange(PoseFixtures.RotationGap(mean.Rotation, expected), 0f, 1e-5f);
+        }
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(0.75f)]
+    public void CanonicalOverrideOrthogonalMeanIgnoresEitherInputSign(float weight)
+    {
+        var contributions = new[] { new ClipContribution(new ClipHandle(0, 1), 0, 1f - weight), new ClipContribution(new ClipHandle(1, 1), 0, weight) };
+        var layers = new[] { new LayerInput(0, ClipMode.Override, 0, 2) };
+        var reference = new[] { Pose.Identity };
+        var decoded = new[] { Pose.Identity, Pose.Identity };
+        var output = new Pose[1];
+        var halfTurn = new Quaternion(1f, 0f, 0f, 0f);
+        var expected = Quaternion.Normalize(new Quaternion(weight, 0f, 0f, 1f - weight));
+        for (var signs = 0; signs < 4; signs++)
+        {
+            decoded[0].Rotation = (signs & 1) == 0 ? Quaternion.Identity : -Quaternion.Identity;
+            decoded[1].Rotation = (signs & 2) == 0 ? halfTurn : -halfTurn;
+            Assert.Equal(AnimationError.None, CanonicalBlend.Evaluate(contributions, layers, decoded, [], [], reference, output));
+            Assert.InRange(PoseFixtures.RotationGap(output[0].Rotation, expected), 0f, 1e-5f);
+        }
+    }
+
     [Fact]
     public void NonFiniteFieldsFallBackToTheirNeutralValues()
     {
@@ -483,6 +524,100 @@ public class PoseMathTests
         var middle = PoseMath.Nlerp(scaled, turned, 0.5f);
         Assert.InRange(Quaternion.Dot(middle, middle), 0.999999f, 1.000001f);
         Assert.InRange(PoseFixtures.RotationGap(PoseMath.Nlerp(Quaternion.Identity, turned, 0.5f), PoseFixtures.RotateY(Scalar.Pi * 0.25f)), 0f, 1e-6f);
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(0.75f)]
+    [InlineData(1f)]
+    public void NlerpOrthogonalRotationsIgnoresEitherSign(float alpha)
+    {
+        var sources = new[] { Quaternion.Identity, new Quaternion(0f, 1f, 0f, 0f), new Quaternion(.5f, .5f, .5f, .5f) };
+        var targets = new[] { new Quaternion(1f, 0f, 0f, 0f), new Quaternion(0f, 0f, 1f, 0f), new Quaternion(-.5f, -.5f, .5f, .5f) };
+        for (var i = 0; i < sources.Length; i++)
+        {
+            var a = sources[i];
+            var b = targets[i];
+            Assert.Equal(0f, Quaternion.Dot(a, b));
+            var expected = Quaternion.Normalize(new Quaternion(a.X * (1f - alpha) + b.X * alpha, a.Y * (1f - alpha) + b.Y * alpha,
+                a.Z * (1f - alpha) + b.Z * alpha, a.W * (1f - alpha) + b.W * alpha));
+            for (var signs = 0; signs < 4; signs++)
+            {
+                var actual = PoseMath.Nlerp((signs & 1) == 0 ? a : -a, (signs & 2) == 0 ? b : -b, alpha);
+                Assert.InRange(PoseFixtures.RotationGap(actual, expected), 0f, 1e-5f);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(0.75f)]
+    public void CanonicalOverridePartialHalfTurnIgnoresEitherSign(float coverage)
+    {
+        var contributions = new[] { new ClipContribution(new ClipHandle(0, 1), 0, coverage) };
+        var layers = new[] { new LayerInput(0, ClipMode.Override, 0, 1) };
+        var reference = new[] { Pose.Identity };
+        var decoded = new[] { Pose.Identity };
+        var output = new Pose[1];
+        var halfTurn = new Quaternion(1f, 0f, 0f, 0f);
+        var expected = Quaternion.Normalize(new Quaternion(coverage, 0f, 0f, 1f - coverage));
+        for (var signs = 0; signs < 4; signs++)
+        {
+            reference[0].Rotation = (signs & 1) == 0 ? Quaternion.Identity : -Quaternion.Identity;
+            decoded[0].Rotation = (signs & 2) == 0 ? halfTurn : -halfTurn;
+            Assert.Equal(AnimationError.None, CanonicalBlend.Evaluate(contributions, layers, decoded, [], [], reference, output));
+            Assert.InRange(PoseFixtures.RotationGap(output[0].Rotation, expected), 0f, 1e-5f);
+        }
+    }
+
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(0.75f)]
+    public void TurningRootPartialHalfTurnIgnoresEitherSign(float seconds)
+    {
+        var halfTurn = new Quaternion(0f, 1f, 0f, 0f);
+        var translation = new Float3(1f, 0f, 1f);
+        var expected = Quaternion.Normalize(new Quaternion(0f, seconds, 0f, 1f - seconds));
+        for (var signs = 0; signs < 4; signs++)
+        {
+            var root = new[]
+            {
+                new RigidPose(Float3.Zero, (signs & 1) == 0 ? Quaternion.Identity : -Quaternion.Identity),
+                new RigidPose(translation, (signs & 2) == 0 ? halfTurn : -halfTurn)
+            };
+            Assert.Equal(AnimationError.None, RootMotion.Delta(root, 1, 0, seconds, false, 1f, out var delta));
+            Assert.InRange((delta.Position - translation * seconds).Length, 0f, 1e-5f);
+            Assert.InRange(PoseFixtures.RotationGap(delta.Rotation, expected), 0f, 1e-5f);
+        }
+    }
+
+    [Fact]
+    public void NlerpNonzeroDotsKeepOriginalBits()
+    {
+        var random = new Random(314159);
+        for (var i = 0; i < 256; i++)
+        {
+            var a = PoseFixtures.RandomPose(random).Rotation;
+            var b = PoseFixtures.RandomPose(random).Rotation;
+            if ((i & 1) != 0) b = -b;
+            var dot = Quaternion.Dot(b, a);
+            Assert.NotEqual(0f, dot);
+            var target = dot < 0f ? -b : b;
+            foreach (var alpha in new[] { 0f, .25f, .5f, .75f, 1f })
+            {
+                var expected = Quaternion.Normalize(new Quaternion(a.X + (target.X - a.X) * alpha, a.Y + (target.Y - a.Y) * alpha,
+                    a.Z + (target.Z - a.Z) * alpha, a.W + (target.W - a.W) * alpha));
+                var actual = PoseMath.Nlerp(a, b, alpha);
+                Assert.Equal(BitConverter.SingleToInt32Bits(expected.X), BitConverter.SingleToInt32Bits(actual.X));
+                Assert.Equal(BitConverter.SingleToInt32Bits(expected.Y), BitConverter.SingleToInt32Bits(actual.Y));
+                Assert.Equal(BitConverter.SingleToInt32Bits(expected.Z), BitConverter.SingleToInt32Bits(actual.Z));
+                Assert.Equal(BitConverter.SingleToInt32Bits(expected.W), BitConverter.SingleToInt32Bits(actual.W));
+            }
+        }
     }
 
     [Fact]

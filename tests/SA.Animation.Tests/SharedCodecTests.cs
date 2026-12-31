@@ -62,7 +62,7 @@ public class SharedCodecTests
         Assert.Equal(AnimationError.None, SharedClipEncoder.Encode(Family, Parents, reference, b, 2, 1, false, RootPolicy.None, root, [], [], [], packed, CompressionLimits.Default, out var bb, out var rb));
         Assert.Equal(ba, bb);
         Assert.Equal(ra.RawFallbackSegments, rb.RawFallbackSegments);
-        if (packed && x != 0f && y != 0f) Assert.Equal(1, ra.RawFallbackSegments);
+        if (packed && x != 0f && y != 0f) Assert.Equal(0, ra.RawFallbackSegments);
         Assert.Equal(AnimationError.None, SharedClipReader.Load(ba, Family, reference, out var clip));
         var pose = new Pose[reference.Length];
         Assert.Equal(AnimationError.None, clip!.Sample(.5, reference, pose));

@@ -59,7 +59,17 @@ namespace SA.Motion.Kinematics
             to = Normalize(to, from);
             var dot = Float3.Dot(from, to);
             if (dot < -0.99999f)
-                return Quaternion.AxisAngle(Perpendicular(from), Scalar.Pi);
+            {
+                var nearCross = new Float3(
+                    (float)((double)from.Y * to.Z - (double)from.Z * to.Y),
+                    (float)((double)from.Z * to.X - (double)from.X * to.Z),
+                    (float)((double)from.X * to.Y - (double)from.Y * to.X));
+                var sine = nearCross.Length;
+                if (sine <= Scalar.MagnitudeEpsilon)
+                    return Quaternion.AxisAngle(Perpendicular(from), Scalar.Pi);
+                var stable = nearCross * ((1f - dot) / sine);
+                return Quaternion.Normalize(new Quaternion(stable.X, stable.Y, stable.Z, sine));
+            }
             var cross = Float3.Cross(from, to);
             return Quaternion.Normalize(new Quaternion(cross.X, cross.Y, cross.Z, 1f + dot));
         }
