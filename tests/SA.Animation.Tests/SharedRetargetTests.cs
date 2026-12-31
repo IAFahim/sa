@@ -323,6 +323,50 @@ public class SharedRetargetTests
         }
     }
 
+    [Theory]
+    [InlineData(2d)]
+    [InlineData(3d)]
+    [InlineData(20d)]
+    [InlineData(60d)]
+    [InlineData(3600d)]
+    public void AFiniteNegativeSubnormalSeekKeepsThePreviousLoopCycle(double duration)
+    {
+        const int samples = 61;
+        Assert.Equal(AnimationError.None, SampleLocator.Locate(duration, samples, -double.Epsilon, true, out var negative));
+        Assert.Equal(-1L, negative.Cycle);
+        Assert.Equal(samples - 1, negative.First);
+        Assert.Equal(samples - 1, negative.Second);
+        Assert.Equal(0f, negative.Alpha);
+        Assert.Equal(SampleLocator.SegmentCount(samples) - 1, negative.Segment);
+    }
+
+    [Fact]
+    public void LoopSeamRetainsSignedZeroAndOrdinaryBoundarySemantics()
+    {
+        const double duration = 20;
+        const int samples = 61;
+        var negativeZero = BitConverter.Int64BitsToDouble(long.MinValue);
+        foreach (var time in new[] { negativeZero, 0d, double.Epsilon })
+        {
+            Assert.Equal(AnimationError.None, SampleLocator.Locate(duration, samples, time, true, out var start));
+            Assert.Equal(0L, start.Cycle);
+            Assert.Equal(0, start.First);
+            Assert.Equal(0, start.Segment);
+        }
+        Assert.Equal(AnimationError.None, SampleLocator.Locate(duration, samples, -double.Epsilon, false, out var clamped));
+        Assert.Equal(0L, clamped.Cycle);
+        Assert.Equal(0, clamped.First);
+        Assert.Equal(AnimationError.None, SampleLocator.Locate(duration, samples, -duration, true, out var previous));
+        Assert.Equal(-1L, previous.Cycle);
+        Assert.Equal(0, previous.First);
+        Assert.Equal(AnimationError.None, SampleLocator.Locate(duration, samples, -duration * .25, true, out var ordinary));
+        Assert.Equal(-1L, ordinary.Cycle);
+        Assert.Equal(45, ordinary.First);
+        Assert.Equal(AnimationError.None, SampleLocator.Locate(duration, samples, duration, true, out var next));
+        Assert.Equal(1L, next.Cycle);
+        Assert.Equal(0, next.First);
+    }
+
     [Fact]
     public void SegmentWindowsIncludeBothEndpointsAndNegativeLoops()
     {
