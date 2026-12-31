@@ -150,7 +150,7 @@ sys.exit(1 if failed or not rows else 0)'
 }
 
 eval_file() {
-  "${command[@]}" --timeout 300 script eval_file --file "$1"
+  "${command[@]}" --timeout 300 script eval --file "$1"
 }
 
 case "${1:-}" in
