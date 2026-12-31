@@ -410,6 +410,53 @@ public class ShapeFileTests
         return status;
     }
 
+    static float[] SmallResidualLogs(bool residualLast)
+    {
+        var logs = new float[16383];
+        for (var i = 0; i < 4096; i++) logs[i] = 1f / 256f;
+        for (var i = 4096; i < 8192; i++) logs[i] = -1f / 256f;
+        for (var i = 8192; i < logs.Length; i++) logs[i] = 1f / (1 << 20);
+        if (!residualLast) Array.Reverse(logs, 4096, logs.Length - 4096);
+        return logs;
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(.75f)]
+    [InlineData(.37f)]
+    public void LengthDoesNotDependOnTheOrderOfLargeCancellingEffects(float amount)
+    {
+        float[][] orders = [[.5f], [1e8f, .5f, -1e8f], [1e8f, -1e8f, .5f], [.5f, 1e8f, -1e8f], [-1e8f, .5f, 1e8f], [.5f, -99999992f, 1e8f, -8f]];
+        foreach (var logs in orders)
+        {
+            Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(IntervalBoundaryAsset(logs, "2", "1"), amount, out var length));
+            Assert.Equal((float)Math.Exp(.5 * amount), length);
+        }
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(.5f)]
+    public void LengthDoesNotDependOnTheOrderOfManySmallEffects(float amount)
+    {
+        var expected = (float)Math.Exp(8191d / (1 << 20) * amount);
+        foreach (var residualLast in new[] { false, true })
+        {
+            Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(IntervalBoundaryAsset(SmallResidualLogs(residualLast), "2", "1"), amount, out var length));
+            Assert.InRange(length, expected * (1f - 1e-6f), expected * (1f + 1e-6f));
+        }
+    }
+
+    [Fact]
+    public void ALostResidualMovesTheJointInsteadOfKeepingTheBasePose()
+    {
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(IntervalBoundaryAsset([1e8f, .5f, -1e8f], "2", "1").View(), 1f, out _, out var lost, out var lostGeometry));
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(IntervalBoundaryAsset([.5f], "2", "1").View(), 1f, out _, out var plain, out var plainGeometry));
+        Assert.Equal(plain, lost);
+        Assert.NotEqual(BaseOffsets(), lost);
+        Assert.Equal(plainGeometry.Retarget.HeightRatio, lostGeometry.Retarget.HeightRatio);
+    }
+
     [Fact]
     public void AcceptedPositiveRepeatedLengthEffectsHaveValidMaximum()
     {

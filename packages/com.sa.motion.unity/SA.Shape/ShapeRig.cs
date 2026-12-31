@@ -8,6 +8,7 @@ namespace SA.Shape
     public static class ShapeRig
     {
         public const int MaxEffects = 16384;
+        const float OrdinaryLengthRounding = 1f / (1 << 20);
 
         public static AnimationError Evaluate(in ShapeDefinition definition, in RetargetBinding binding, ReadOnlySpan<RetargetRow> rows,
             ReadOnlySpan<float> values, ulong revision, ShapeWorkspace workspace, out ShapeGeometry geometry)
@@ -68,6 +69,7 @@ namespace SA.Shape
             {
                 workspace.Offsets[i] = Float3.Zero;
                 workspace.LengthScales[i] = 0f;
+                workspace.MotionScales[i] = 0f;
                 workspace.SkinScales[i] = Float3.Zero;
             }
             for (var i = 0; i < definition.Offsets.Length; i++)
@@ -75,7 +77,10 @@ namespace SA.Shape
                 var effect = definition.Offsets[i];
                 var amount = ShapeParameters.Delta(definition.Channels[effect.Channel], values[effect.Channel]);
                 workspace.Offsets[effect.Bone] += effect.Delta * amount;
-                workspace.LengthScales[effect.Bone] += effect.LogLength * amount;
+                var previous = workspace.LengthScales[effect.Bone];
+                var next = previous + effect.LogLength * amount;
+                workspace.LengthScales[effect.Bone] = next;
+                workspace.MotionScales[effect.Bone] += (float)((double)effect.LogLength * amount - ((double)next - previous));
             }
             for (var i = 0; i < definition.Skin.Length; i++)
             {
@@ -91,12 +96,12 @@ namespace SA.Shape
                 if (!offset.IsFinite || !skinLog.IsFinite) return AnimationError.InvalidFrame;
                 var length = Scalar.IsFinite(lengthLog) ? (lengthLog == 0f ? 1f : (float)Math.Exp(lengthLog)) : lengthLog;
                 var scale = skinLog.LengthSquared == 0f ? Float3.One : Float3.Exp(skinLog);
-                if (!InRange(length, profile.MinimumLength, profile.MaximumLength))
+                if (!(Math.Abs(workspace.MotionScales[i]) <= OrdinaryLengthRounding) || !InRange(length, profile.MinimumLength, profile.MaximumLength))
                 {
                     if (!TryPreciseLength(definition, values, i, out var preciseLength, out var preciseNeutral))
                         return AnimationError.InvalidFrame;
                     length = preciseLength;
-                    if (preciseNeutral) lengthLog = 0f;
+                    lengthLog = preciseNeutral ? 0f : 1f;
                 }
                 if (!scale.IsPositive
                     || !InRange(scale.X, profile.MinimumSkinScale, profile.MaximumSkinScale) || !InRange(scale.Y, profile.MinimumSkinScale, profile.MaximumSkinScale)
