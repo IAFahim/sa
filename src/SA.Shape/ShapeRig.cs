@@ -88,12 +88,12 @@ namespace SA.Shape
                 var offset = workspace.Offsets[i];
                 var lengthLog = workspace.LengthScales[i];
                 var skinLog = workspace.SkinScales[i];
-                if (!offset.IsFinite || !Scalar.IsFinite(lengthLog) || !skinLog.IsFinite) return AnimationError.InvalidFrame;
-                var length = lengthLog == 0f ? 1f : (float)Math.Exp(lengthLog);
+                if (!offset.IsFinite || !skinLog.IsFinite) return AnimationError.InvalidFrame;
+                var length = Scalar.IsFinite(lengthLog) ? (lengthLog == 0f ? 1f : (float)Math.Exp(lengthLog)) : lengthLog;
                 var scale = skinLog.LengthSquared == 0f ? Float3.One : Float3.Exp(skinLog);
                 if (!InRange(length, profile.MinimumLength, profile.MaximumLength))
                 {
-                    if (!Scalar.IsFinite(length) || !TryPreciseLength(definition, values, i, out var preciseLength, out var preciseNeutral))
+                    if (!TryPreciseLength(definition, values, i, out var preciseLength, out var preciseNeutral))
                         return AnimationError.InvalidFrame;
                     length = preciseLength;
                     if (preciseNeutral) lengthLog = 0f;

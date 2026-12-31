@@ -894,6 +894,8 @@ namespace SA.Tests
         [TestCase(1, 0x3fffffff)]
         [TestCase(-1, 0x3f000000)]
         [TestCase(0, 0x3f800000)]
+        [TestCase(2, 0x3f800000)]
+        [TestCase(3, 0x3f800000)]
         public void AuthoredLengthBoundsCommitInTheBurstShapeJob(int sign, int expectedBits)
         {
             const int bone = 49;
@@ -906,7 +908,11 @@ namespace SA.Tests
             var q = BitConverter.Int32BitsToSingle(0x3f097214);
             var b = BitConverter.Int32BitsToSingle(0x3d00000a);
             var cancelling = BitConverter.Int32BitsToSingle(0x3d000018);
-            var logs = sign == 0 ? new[] { 1f, cancelling, cancelling, cancelling, cancelling, -1f, -4f * cancelling }
+            var neutralCase = sign == 0 || sign == 2 || sign == 3;
+            var m = float.MaxValue;
+            var logs = sign == 2 ? new[] { m, m, -m, -m }
+                : sign == 3 ? new[] { 1e10f, -256f, -1e10f, 256f }
+                : sign == 0 ? new[] { 1f, cancelling, cancelling, cancelling, cancelling, -1f, -4f * cancelling }
                 : new[] { sign * q, sign * b, sign * b, sign * b, sign * b, sign * b };
             var effects = new OffsetEffect[logs.Length];
             for (var i = 0; i < logs.Length; i++)
@@ -914,7 +920,7 @@ namespace SA.Tests
             var definition = Definition(scene, 37u, table.Value.Target,
                 new ShapeMarker(50, new Float3(0f, -0.1f, 0f)), new ShapeMarker(54, new Float3(0f, -0.1f, 0f)),
                 new[] { new ShapeChannel(7u, 0f, 1f, 0f, 0f) }, effects, Array.Empty<SkinEffect>(),
-                Array.Empty<ShapeMorph>(), Array.Empty<MorphEffect>(), sign == 0 ? 1f : .5f, sign == 0 ? 1f : 2f);
+                Array.Empty<ShapeMorph>(), Array.Empty<MorphEffect>(), neutralCase ? 1f : .5f, neutralCase ? 1f : 2f);
             var rig = Shape(scene, SharedFamilyJobTests.Rig(stage, parents, table, new[] { clip }, new[] { 1f }, 0f), definition, false);
             var manager = stage.World.EntityManager;
             stage.System = stage.World.GetOrCreateSystemManaged<SharedFamilySystem>();
@@ -948,7 +954,7 @@ namespace SA.Tests
             Assert.AreEqual(1f, channel.Value);
             Assert.AreEqual(0f, channel.Velocity);
             Assert.AreEqual(expectedBits, BitConverter.SingleToInt32Bits(manager.GetBuffer<ShapeScalar>(rig, true)[bone].Value));
-            if (sign == 0)
+            if (neutralCase)
             {
                 for (var i = 0; i < Canonical; i++)
                 {

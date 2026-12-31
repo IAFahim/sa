@@ -570,4 +570,120 @@ public class ShapeFileTests
         Assert.Equal(0, bytes);
         Assert.Equal(BitConverter.Int32BitsToSingle(0x3fffffff), lengths[3]);
     }
+
+    static float[] OverflowingCancellationLogs(bool exponentOverflow)
+    {
+        var m = float.MaxValue;
+        return exponentOverflow ? [1e10f, -256f, -1e10f, 256f] : [m, m, -m, -m];
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AuthoredLengthCancellationSurvivesOverflowingFloatIntermediate(bool exponentOverflow)
+    {
+        var logs = OverflowingCancellationLogs(exponentOverflow);
+        var sum32 = 0f;
+        var sum64 = 0d;
+        foreach (var log in logs) { sum32 += log; sum64 += log; }
+        Assert.Equal(0d, sum64);
+        if (exponentOverflow) Assert.Equal(256f, sum32);
+        else Assert.True(float.IsPositiveInfinity(sum32));
+        Assert.True(float.IsPositiveInfinity((float)Math.Exp(sum32)));
+
+        var asset = IntervalBoundaryAsset(logs, "1", "1");
+        Assert.Equal(exponentOverflow ? "65bf3a3474767f883ee8b21ca36b32ae0154d04f6c0194550f396e87fe54f724"
+            : "e8dcd6318ccbd47e9e8f3c612dcd5e06ffa866e2e3d0028a14600eab0bfae483", HexOf(asset.Definition));
+        foreach (var amount in new[] { 0f, .25f, .5f, 1f })
+        {
+            Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(asset.View(), amount, out var length, out var offsets, out var geometry));
+            Assert.Equal(0x3f800000, BitConverter.SingleToInt32Bits(length));
+            Assert.Equal(BaseOffsets(), offsets);
+            Assert.Equal(1UL, geometry.Revision);
+            Assert.Equal(1f, geometry.Retarget.HeightRatio);
+            Assert.Equal(geometry.BaseHipHeight, geometry.HipHeight);
+            Assert.Equal(0f, geometry.GroundShift);
+        }
+
+        var m = float.MaxValue;
+        float[] interleaved = exponentOverflow ? [1e10f, -1e10f, -256f, 256f] : [m, -m, m, -m];
+        var control = IntervalBoundaryAsset(interleaved, "1", "1");
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(control, 1f, out var original));
+        Assert.Equal(0x3f800000, BitConverter.SingleToInt32Bits(original));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WarmOverflowingLengthCancellationDoesNotAllocate(bool exponentOverflow)
+    {
+        var asset = IntervalBoundaryAsset(OverflowingCancellationLogs(exponentOverflow), "1", "1");
+        Compile(Calibration(), 1, 1, out var binding, out var rows);
+        var offsets = new Float3[Parents.Length];
+        var lengths = new float[Parents.Length];
+        var scales = new float[Parents.Length];
+        var skinScales = new Float3[Parents.Length];
+        var deformations = new Affine[Parents.Length];
+        var models = new RigidPose[Parents.Length];
+        var workspace = new ShapeWorkspace(offsets, lengths, scales, skinScales, deformations, models);
+        var definition = asset.View();
+        float[] values = [1f];
+        for (var i = 0; i < 1024; i++)
+            Assert.Equal(AnimationError.None, ShapeRig.Evaluate(definition, binding, rows, values, 1, workspace, out _));
+        var valid = true;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 10000; i++)
+            valid &= ShapeRig.Evaluate(definition, binding, rows, values, 1, workspace, out _) == AnimationError.None;
+        var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(valid);
+        Assert.Equal(0, bytes);
+        Assert.Equal(0x3f800000, BitConverter.SingleToInt32Bits(lengths[3]));
+        Assert.Equal(BaseOffsets(), offsets);
+    }
+
+    [Theory]
+    [InlineData(float.MaxValue, AnimationError.InvalidFrame)]
+    [InlineData(-float.MaxValue, AnimationError.InvalidFrame)]
+    [InlineData(float.NaN, AnimationError.InvalidTable)]
+    [InlineData(float.PositiveInfinity, AnimationError.InvalidTable)]
+    [InlineData(float.NegativeInfinity, AnimationError.InvalidTable)]
+    public void UnrecoverableDirectLengthStillRejects(float log, AnimationError expected)
+    {
+        var asset = IntervalBoundaryAsset([0f], "1", "1");
+        var effects = new[] { new OffsetEffect(0, 3, Float3.Zero, log) };
+        var definition = new ShapeDefinition(asset.Profile, asset.Channels, effects, asset.Skin, asset.Frames);
+        Assert.Equal(expected, IntervalBoundaryEvaluate(definition, 1f, out _, out _, out _));
+    }
+
+    [Theory]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    public void NonfiniteLengthParameterStillRejects(float amount)
+    {
+        var asset = IntervalBoundaryAsset(OverflowingCancellationLogs(false), "1", "1");
+        Assert.Equal(AnimationError.InvalidFrame, IntervalBoundaryEvaluate(asset, amount, out _));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OverflowingNonLengthIntermediateStillRejects(bool skin)
+    {
+        var asset = IntervalBoundaryAsset([0f], "1", "1");
+        var v = new Float3(float.MaxValue, 0f, 0f);
+        var negative = new Float3(-float.MaxValue, 0f, 0f);
+        var offsets = skin ? asset.Offsets : new[]
+        {
+            new OffsetEffect(0, 3, v), new OffsetEffect(0, 3, v),
+            new OffsetEffect(0, 3, negative), new OffsetEffect(0, 3, negative)
+        };
+        var skinEffects = skin ? new[]
+        {
+            new SkinEffect(0, 3, v), new SkinEffect(0, 3, v),
+            new SkinEffect(0, 3, negative), new SkinEffect(0, 3, negative)
+        } : asset.Skin;
+        var definition = new ShapeDefinition(asset.Profile, asset.Channels, offsets, skinEffects, asset.Frames);
+        Assert.Equal(AnimationError.InvalidFrame, IntervalBoundaryEvaluate(definition, 1f, out _, out _, out _));
+    }
 }
