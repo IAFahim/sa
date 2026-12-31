@@ -1330,7 +1330,7 @@ namespace SA.Tests
             CollectionAssert.AreEqual(ba, bb);
             Assert.AreEqual(ra.RawFallbackSegments, rb.RawFallbackSegments);
             if (packed && x != 0f && y != 0f)
-                Assert.AreEqual(1, ra.RawFallbackSegments);
+                Assert.AreEqual(0, ra.RawFallbackSegments);
             Assert.AreEqual(AnimationError.None, SharedClipReader.Load(ba, Family, reference, out var clip));
             var pose = new Pose[reference.Length];
             Assert.AreEqual(AnimationError.None, clip!.Sample(.5, reference, pose));
