@@ -192,7 +192,11 @@ namespace SA.Animation
             var ry = Vector256.Load(b + 4 * bones);
             var rz = Vector256.Load(b + 5 * bones);
             var rw = Vector256.Load(b + 6 * bones);
-            var flip = Vector256.LessThan(rx * qx + ry * qy + rz * qz + rw * qw, zero) & Vector256.Create(-0f);
+            var dot = rx * qx + ry * qy + rz * qz + rw * qw;
+            var flip = Vector256.LessThan(dot, zero);
+            if (Vector256.EqualsAny(dot, zero))
+                flip |= Vector256.Equals(dot, zero) & (NegativeCanonicalSign(rx, ry, rz, rw, zero) ^ NegativeCanonicalSign(qx, qy, qz, qw, zero));
+            flip &= Vector256.Create(-0f);
             rx ^= flip;
             ry ^= flip;
             rz ^= flip;
@@ -220,6 +224,11 @@ namespace SA.Animation
             Vector256.ConditionalSelect(valid, w * inverse, one).Store(columns + 48);
             return true;
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<float> NegativeCanonicalSign(Vector256<float> x, Vector256<float> y, Vector256<float> z, Vector256<float> w, Vector256<float> zero) =>
+            Vector256.LessThan(w, zero) | (Vector256.Equals(w, zero) & (Vector256.LessThan(x, zero) |
+                (Vector256.Equals(x, zero) & (Vector256.LessThan(y, zero) | (Vector256.Equals(y, zero) & Vector256.LessThan(z, zero))))));
 #endif
 
         static unsafe bool Overlaps<T>(ReadOnlySpan<T> input, Span<Pose> output) where T : unmanaged

@@ -198,6 +198,74 @@ public class SegmentKeysTests
                 }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(8)]
+    [InlineData(17)]
+    [InlineData(23)]
+    public void InterpolationOrthogonalRotationsMatchesScalarAndCanonicalSigns(int bones)
+    {
+        const int samples = 2;
+        var keys = new Pose[SegmentKeys.Length(samples, bones)];
+        var planes = MemoryMarshal.Cast<Pose, float>(keys.AsSpan());
+        var source = new Quaternion[bones];
+        var target = new Quaternion[bones];
+        for (var bone = 0; bone < bones; bone++)
+        {
+            source[bone] = (bone % 4) switch
+            {
+                1 => new Quaternion(0f, 1f, 0f, 0f),
+                2 => new Quaternion(.5f, .5f, .5f, .5f),
+                _ => Quaternion.Identity
+            };
+            target[bone] = (bone % 4) switch
+            {
+                1 => new Quaternion(0f, 0f, 1f, 0f),
+                2 => new Quaternion(-.5f, -.5f, .5f, .5f),
+                3 => Quaternion.AxisAngle(new Float3(0f, 1f, 0f), Scalar.Pi * .5f),
+                _ => new Quaternion(1f, 0f, 0f, 0f)
+            };
+        }
+        var expected = new Pose[bones];
+        var actual = new Pose[bones];
+        for (var signs = 0; signs < 4; signs++)
+        {
+            for (var bone = 0; bone < bones; bone++)
+            {
+                WriteRotation(planes, bones, 0, bone, (signs & 1) == 0 ? source[bone] : -source[bone]);
+                WriteRotation(planes, bones, 1, bone, (signs & 2) == 0 ? target[bone] : -target[bone]);
+            }
+            foreach (var alpha in new[] { 0f, .25f, .5f, .75f, 1f })
+            {
+                for (var bone = 0; bone < bones; bone++)
+                {
+                    var a = (signs & 1) == 0 ? source[bone] : -source[bone];
+                    var b = (signs & 2) == 0 ? target[bone] : -target[bone];
+                    expected[bone] = new Pose { Rotation = PoseMath.Nlerp(a, b, alpha), Scale = Float3.One };
+                }
+                Assert.Equal(AnimationError.None, SegmentKeys.Interpolate(keys, bones, samples, 0, 1, alpha, actual));
+                Assert.True(SameBits(expected, actual), $"signs {signs}, alpha {alpha} differ");
+                for (var bone = 0; bone < bones; bone++)
+                {
+                    var a = source[bone];
+                    var b = target[bone];
+                    var canonical = Quaternion.Normalize(new Quaternion(a.X * (1f - alpha) + b.X * alpha, a.Y * (1f - alpha) + b.Y * alpha,
+                        a.Z * (1f - alpha) + b.Z * alpha, a.W * (1f - alpha) + b.W * alpha));
+                    Assert.InRange(PoseFixtures.RotationGap(actual[bone].Rotation, canonical), 0f, 1e-5f);
+                }
+            }
+        }
+    }
+
+    static void WriteRotation(Span<float> planes, int bones, int sample, int bone, Quaternion rotation)
+    {
+        var offset = sample * 7 * bones + bone;
+        planes[offset + 3 * bones] = rotation.X;
+        planes[offset + 4 * bones] = rotation.Y;
+        planes[offset + 5 * bones] = rotation.Z;
+        planes[offset + 6 * bones] = rotation.W;
+    }
+
     static Float3 Plane(ReadOnlySpan<float> planes, int bones, int sample, int bone, int plane) =>
         new(planes[(sample * 7 + plane) * bones + bone], planes[(sample * 7 + plane + 1) * bones + bone], planes[(sample * 7 + plane + 2) * bones + bone]);
 

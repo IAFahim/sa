@@ -1274,4 +1274,106 @@ namespace SA.Tests
             Assert.AreEqual(0, failed, first);
         }
     }
+
+#nullable enable
+    public sealed class SharedClipHalfTurnNativeTests
+    {
+        private static readonly AssetId Family = new AssetId(1, 2, 3, 4);
+        private static readonly int[] Parents = { -1, 0, 1, 2 };
+
+        private static Pose At(Float3 position) => new Pose
+        {
+            Position = position,
+            Rotation = Quaternion.Identity,
+            Scale = Float3.One
+        };
+
+        private static Pose[] Reference() => new[]
+        {
+            Pose.Identity,
+            At(new Float3(0, 1, 0)),
+            At(new Float3(.5f, .5f, 0)),
+            At(new Float3(.6f, 0, 0))
+        };
+
+        private static Pose[] TwoFrames(Pose[] reference)
+        {
+            var samples = new Pose[reference.Length * 2];
+            Array.Copy(reference, 0, samples, 0, reference.Length);
+            Array.Copy(reference, 0, samples, reference.Length, reference.Length);
+            return samples;
+        }
+
+        [TestCase(false, 0f, 1f, 0f)]
+        [TestCase(true, 0f, 1f, 0f)]
+        [TestCase(false, 1f, 0f, 0f)]
+        [TestCase(true, 1f, 0f, 0f)]
+        [TestCase(false, .6f, -.8f, 0f)]
+        [TestCase(true, .6f, -.8f, 0f)]
+        public void CanonicalHalfTurnCoversEncodeTheSame(bool packed, float x, float y, float z)
+        {
+            var reference = Reference();
+            var a = TwoFrames(reference);
+            var b = (Pose[])a.Clone();
+            a[5].Rotation = new Quaternion(x, y, z, 0);
+            b[5].Rotation = new Quaternion(-x, -y, -z, 0);
+            var root = new[] { RigidPose.Identity, RigidPose.Identity };
+            Assert.AreEqual(AnimationError.None, ContentIdentity.Motion(Family, a, 4, 2, 1, false, RootPolicy.None, root,
+                Array.Empty<Pose>(), Array.Empty<float>(), out var ida));
+            Assert.AreEqual(AnimationError.None, ContentIdentity.Motion(Family, b, 4, 2, 1, false, RootPolicy.None, root,
+                Array.Empty<Pose>(), Array.Empty<float>(), out var idb));
+            Assert.AreEqual(ida, idb);
+            Assert.AreEqual(AnimationError.None, SharedClipEncoder.Encode(Family, Parents, reference, a, 2, 1, false, RootPolicy.None, root,
+                Array.Empty<Pose>(), Array.Empty<float>(), Array.Empty<PoseMarker>(), packed, CompressionLimits.Default, out var ba, out var ra));
+            Assert.AreEqual(AnimationError.None, SharedClipEncoder.Encode(Family, Parents, reference, b, 2, 1, false, RootPolicy.None, root,
+                Array.Empty<Pose>(), Array.Empty<float>(), Array.Empty<PoseMarker>(), packed, CompressionLimits.Default, out var bb, out var rb));
+            CollectionAssert.AreEqual(ba, bb);
+            Assert.AreEqual(ra.RawFallbackSegments, rb.RawFallbackSegments);
+            if (packed && x != 0f && y != 0f)
+                Assert.AreEqual(0, ra.RawFallbackSegments);
+            Assert.AreEqual(AnimationError.None, SharedClipReader.Load(ba, Family, reference, out var clip));
+            var pose = new Pose[reference.Length];
+            Assert.AreEqual(AnimationError.None, clip!.Sample(.5, reference, pose));
+            var expected = PoseMath.Nlerp(Quaternion.Canonical(a[1].Rotation), Quaternion.Canonical(a[5].Rotation), .5f);
+            Assert.That(Math.Abs(Quaternion.Dot(expected, pose[1].Rotation)), Is.InRange(.9999f, 1.001f));
+        }
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void OrthogonalHalfTurnsAreIndependentOfBothQuaternionSigns(bool packed, bool reversed)
+        {
+            var reference = Reference();
+            var first = new Quaternion(1, 0, 0, 0);
+            var last = new Quaternion(0, 1, 0, 0);
+            if (reversed)
+                (first, last) = (last, first);
+            var root = new[] { RigidPose.Identity, RigidPose.Identity };
+            AssetId expectedId = default;
+            byte[]? expectedBytes = null;
+            foreach (var negateFirst in new[] { false, true })
+            foreach (var negateLast in new[] { false, true })
+            {
+                var samples = TwoFrames(reference);
+                samples[1].Rotation = negateFirst ? -first : first;
+                samples[5].Rotation = negateLast ? -last : last;
+                Assert.AreEqual(AnimationError.None, ContentIdentity.Motion(Family, samples, 4, 2, 1, false, RootPolicy.None, root,
+                    Array.Empty<Pose>(), Array.Empty<float>(), out var id));
+                Assert.AreEqual(AnimationError.None, SharedClipEncoder.Encode(Family, Parents, reference, samples, 2, 1, false, RootPolicy.None, root,
+                    Array.Empty<Pose>(), Array.Empty<float>(), Array.Empty<PoseMarker>(), packed, CompressionLimits.Default, out var bytes, out _));
+                if (expectedBytes == null)
+                {
+                    expectedId = id;
+                    expectedBytes = bytes;
+                }
+                else
+                {
+                    Assert.AreEqual(expectedId, id);
+                    CollectionAssert.AreEqual(expectedBytes, bytes);
+                }
+            }
+        }
+    }
+#nullable restore
 }

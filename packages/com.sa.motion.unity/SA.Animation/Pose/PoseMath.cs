@@ -12,7 +12,8 @@ namespace SA.Animation
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Quaternion Nlerp(Quaternion a, Quaternion b, float x)
         {
-            var target = Align(b, a);
+            var dot = Quaternion.Dot(b, a);
+            var target = Finite(dot < 0f || (dot == 0f && NegativeCanonicalSign(b) != NegativeCanonicalSign(a)) ? -b : b, Quaternion.Identity);
             var t = Scalar.Finite(x);
             return Quaternion.Normalize(new Quaternion(
                 a.X + (target.X - a.X) * t,
@@ -66,13 +67,18 @@ namespace SA.Animation
 
         internal static Quaternion AddRotation(Quaternion sum, Quaternion sample, float weight, Quaternion anchor)
         {
-            var rotation = Quaternion.Dot(sample, anchor) < 0f ? -sample : sample;
+            var dot = Quaternion.Dot(sample, anchor);
+            var rotation = dot < 0f || (dot == 0f && NegativeCanonicalSign(sample) != NegativeCanonicalSign(anchor)) ? -sample : sample;
             return new Quaternion(
                 sum.X + rotation.X * weight,
                 sum.Y + rotation.Y * weight,
                 sum.Z + rotation.Z * weight,
                 sum.W + rotation.W * weight);
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static bool NegativeCanonicalSign(Quaternion q) =>
+            q.W < 0f || (q.W == 0f && (q.X < 0f || (q.X == 0f && (q.Y < 0f || (q.Y == 0f && q.Z < 0f)))));
 
         public static Pose Mean(in PoseSum sum)
         {

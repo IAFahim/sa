@@ -233,6 +233,13 @@ namespace SA.Animation.Content
             RootIdentity(new RigidPose(pose.Position, pose.Rotation))
             && RootIdentity(new RigidPose(pose.Position, Quaternion.Canonical(pose.Rotation)));
 
+        internal static bool EncodableRoot(in RigidPose pose, RootPolicy policy, bool first)
+        {
+            if (!ValidRoot(pose, policy) || (first && !RootIdentity(pose))) return false;
+            var written = new RigidPose(pose.Position, Quaternion.Canonical(pose.Rotation));
+            return ValidRoot(written, policy) && (!first || RootIdentity(written));
+        }
+
         internal static bool ValidRoot(in RigidPose pose, RootPolicy policy) => pose.Position.IsFinite && RigidMath.UnitRotation(pose.Rotation)
             && (policy != RootPolicy.None || RootIdentity(pose))
             && (policy != RootPolicy.Planar || Math.Abs(pose.Position.Y) <= 1e-6f && Math.Abs(pose.Rotation.X) <= 1e-6f && Math.Abs(pose.Rotation.Z) <= 1e-6f);

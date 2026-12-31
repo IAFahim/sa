@@ -40,6 +40,72 @@ public class SharedCodecTests
         return bytes;
     }
 
+    [Theory]
+    [InlineData(false, 0f, 1f, 0f)]
+    [InlineData(true, 0f, 1f, 0f)]
+    [InlineData(false, 1f, 0f, 0f)]
+    [InlineData(true, 1f, 0f, 0f)]
+    [InlineData(false, 0.6f, -0.8f, 0f)]
+    [InlineData(true, 0.6f, -0.8f, 0f)]
+    public void CanonicalHalfTurnCoversEncodeTheSame(bool packed, float x, float y, float z)
+    {
+        var reference = Reference();
+        var a = reference.Concat(reference).ToArray();
+        var b = (Pose[])a.Clone();
+        a[5].Rotation = new Quaternion(x, y, z, 0);
+        b[5].Rotation = new Quaternion(-x, -y, -z, 0);
+        var root = new[] { RigidPose.Identity, RigidPose.Identity };
+        Assert.Equal(AnimationError.None, ContentIdentity.Motion(Family, a, 4, 2, 1, false, RootPolicy.None, root, [], [], out var ida));
+        Assert.Equal(AnimationError.None, ContentIdentity.Motion(Family, b, 4, 2, 1, false, RootPolicy.None, root, [], [], out var idb));
+        Assert.Equal(ida, idb);
+        Assert.Equal(AnimationError.None, SharedClipEncoder.Encode(Family, Parents, reference, a, 2, 1, false, RootPolicy.None, root, [], [], [], packed, CompressionLimits.Default, out var ba, out var ra));
+        Assert.Equal(AnimationError.None, SharedClipEncoder.Encode(Family, Parents, reference, b, 2, 1, false, RootPolicy.None, root, [], [], [], packed, CompressionLimits.Default, out var bb, out var rb));
+        Assert.Equal(ba, bb);
+        Assert.Equal(ra.RawFallbackSegments, rb.RawFallbackSegments);
+        if (packed && x != 0f && y != 0f) Assert.Equal(0, ra.RawFallbackSegments);
+        Assert.Equal(AnimationError.None, SharedClipReader.Load(ba, Family, reference, out var clip));
+        var pose = new Pose[reference.Length];
+        Assert.Equal(AnimationError.None, clip!.Sample(.5, reference, pose));
+        var expected = PoseMath.Nlerp(Quaternion.Canonical(a[1].Rotation), Quaternion.Canonical(a[5].Rotation), .5f);
+        Assert.InRange(MathF.Abs(Quaternion.Dot(expected, pose[1].Rotation)), .9999f, 1.001f);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void OrthogonalHalfTurnsAreIndependentOfBothQuaternionSigns(bool packed, bool reversed)
+    {
+        var reference = Reference();
+        var first = new Quaternion(1, 0, 0, 0);
+        var last = new Quaternion(0, 1, 0, 0);
+        if (reversed) (first, last) = (last, first);
+        var root = new[] { RigidPose.Identity, RigidPose.Identity };
+        AssetId expectedId = default;
+        byte[]? expectedBytes = null;
+        foreach (var negateFirst in new[] { false, true })
+        foreach (var negateLast in new[] { false, true })
+        {
+            var samples = reference.Concat(reference).ToArray();
+            samples[1].Rotation = negateFirst ? -first : first;
+            samples[5].Rotation = negateLast ? -last : last;
+            Assert.Equal(AnimationError.None, ContentIdentity.Motion(Family, samples, 4, 2, 1, false, RootPolicy.None, root, [], [], out var id));
+            Assert.Equal(AnimationError.None, SharedClipEncoder.Encode(Family, Parents, reference, samples, 2, 1, false, RootPolicy.None, root,
+                [], [], [], packed, CompressionLimits.Default, out var bytes, out _));
+            if (expectedBytes == null)
+            {
+                expectedId = id;
+                expectedBytes = bytes;
+            }
+            else
+            {
+                Assert.Equal(expectedId, id);
+                Assert.Equal(expectedBytes, bytes);
+            }
+        }
+    }
+
     [Fact]
     public void OverrideContributorsAccumulateInIdentityOrderBitForBit()
     {

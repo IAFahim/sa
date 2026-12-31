@@ -54,7 +54,7 @@ namespace SA.Animation.Content
                 MemoryMarshal.AsBytes(samples.Slice(0, samples.Length - bones)));
             for (var frame = 0; frame < sampleCount; frame++)
             {
-                if (!SharedClipReader.ValidRoot(root[frame], rootPolicy) || (frame == 0 && !SharedClipReader.RootIdentity(root[frame])))
+                if (!SharedClipReader.EncodableRoot(root[frame], rootPolicy, frame == 0))
                     return AnimationError.InvalidFrame;
                 if (repeatedLocals && frame != 0) continue;
                 for (var bone = 0; bone < bones; bone++)
@@ -258,7 +258,13 @@ namespace SA.Animation.Content
                 var upper = Math.Min(lower + 1, frames - 1);
                 var alpha = (step % 4) * .25f;
                 for (var bone = 0; bone < parents.Length; bone++)
-                    reference[bone] = PoseMath.Lerp(raw[(first + lower) * parents.Length + bone], raw[(first + upper) * parents.Length + bone], alpha);
+                {
+                    ref readonly var a = ref raw[(first + lower) * parents.Length + bone];
+                    ref readonly var b = ref raw[(first + upper) * parents.Length + bone];
+                    reference[bone] = PoseMath.Lerp(a, b, alpha);
+                    if (Quaternion.Dot(a.Rotation, b.Rotation) == 0f)
+                        reference[bone].Rotation = PoseMath.Nlerp(Quaternion.Canonical(a.Rotation), Quaternion.Canonical(b.Rotation), alpha);
+                }
                 error = SegmentDecoder.Decode(tracks, blocks, bytes, frames, lower, upper, alpha, familyReference, decoded);
                 if (error != AnimationError.None) return error;
                 error = ObjectSpaceError.Measure(parents, reference, decoded, markers, modelScratch, out var measured);
