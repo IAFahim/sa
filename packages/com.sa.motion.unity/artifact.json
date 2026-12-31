@@ -3,7 +3,7 @@
   "assemblies": {
     "SA.Motion": "d83675681686e9aab528c3d51b6379472d9f46bfdc604f26c52e628e4480bc23",
     "SA.Animation": "095344fccc9c73be2d192fe1d346b777766dc651db7cbcd4c3f4632a0819010f",
-    "SA.Animation.Content": "0e85aa1bbc47f31d05385330e221c1592d29ab1e1f1c8b261b2c28b6e11acd12",
+    "SA.Animation.Content": "86b130c9fb0fa11a3f2de7119e9622d36f04ef1834008ddf3af147ecc05bd984",
     "SA.Shape": "c5999d07cfacd223a5e06565f41f112890b41496eeb91a3438998b4e1ade98b9",
     "SA.Soma": "00066838ccc1cef49cc66fe36fe947814f85391dca32ed452970e0ba9df61ab6"
   }
