@@ -1,0 +1,27 @@
+{
+  "name": "SA94.CostProbe.Tests",
+  "rootNamespace": "SA94.CostProbe",
+  "references": [
+    "SA.Shape",
+    "SA.Animation",
+    "SA.Motion",
+    "SA.Shape.Unity",
+    "Unity.Burst",
+    "Unity.Collections",
+    "Unity.Entities",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
+  "autoReferenced": false,
+  "allowUnsafeCode": false,
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ]
+}
