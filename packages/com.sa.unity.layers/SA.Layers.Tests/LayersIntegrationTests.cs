@@ -7,10 +7,12 @@ using SA.Animation;
 using SA.IK;
 using SA.Motion.Numerics;
 using SA.Reactions;
+using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Core;
 using Unity.Entities;
+using Unity.Jobs;
 using Unity.Mathematics;
 using Unity.Transforms;
 using UnityEngine;
@@ -445,6 +447,260 @@ namespace SA.Layers.Tests
                 var finished = manager.GetComponentData<LocalTransform>(actor);
                 Assert.That(math.distance(finished.Position, destination), Is.LessThan(1e-5f));
                 Assert.That(math.abs(math.dot(finished.Rotation, rotation)), Is.GreaterThan(0.99999f));
+            }
+            finally
+            {
+                DisposeAssets(skeleton, clips, masks, skin);
+            }
+        }
+
+        struct TinyCapWarpInput
+        {
+            public MotionWarpWindow Window;
+            public Float3 Position;
+            public Float3 RootDelta;
+            public uint ProbeBits;
+        }
+
+        struct TinyCapWarpResult
+        {
+            public SA.Animation.MotionWarpStep Step;
+            public int Native;
+            public uint TwiceSingle;
+            public uint TwiceViaDouble;
+        }
+
+        [BurstDiscard]
+        static void MarkTinyCapManaged(ref int native) => native = 0;
+
+        static TinyCapWarpResult EvaluateTinyCap(in TinyCapWarpInput input)
+        {
+            var minimum = math.asfloat(input.ProbeBits);
+            var result = new TinyCapWarpResult
+            {
+                Step = SA.Animation.MotionWarp.EvaluateStep(input.Position, SA.Motion.Numerics.Quaternion.Identity,
+                    0f, .5f, input.Window, input.RootDelta),
+                Native = 1,
+                TwiceSingle = math.asuint(minimum + minimum),
+                TwiceViaDouble = math.asuint((float)((double)minimum + minimum))
+            };
+            MarkTinyCapManaged(ref result.Native);
+            return result;
+        }
+
+        [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Strict)]
+        struct TinyCapStrictJob : IJob
+        {
+            public TinyCapWarpInput Input;
+            public NativeArray<TinyCapWarpResult> Output;
+            public void Execute() => Output[0] = EvaluateTinyCap(Input);
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct TinyCapDefaultJob : IJob
+        {
+            public TinyCapWarpInput Input;
+            public NativeArray<TinyCapWarpResult> Output;
+            public void Execute() => Output[0] = EvaluateTinyCap(Input);
+        }
+
+        static TinyCapWarpInput TinyCapInput(string sample, out Float3 expected)
+        {
+            var cap = math.asfloat(0x32000000u);
+            var input = new TinyCapWarpInput
+            {
+                Window = new MotionWarpWindow
+                {
+                    TargetPosition = new Float3(math.asfloat(0x34800000u), 0f, 0f),
+                    EndPhase = 1f,
+                    MaxTranslationPerStep = cap,
+                    WarpTranslation = 1
+                },
+                ProbeBits = 1u
+            };
+            expected = new Float3(cap, 0f, 0f);
+            switch (sample)
+            {
+                case "axis-positive":
+                    break;
+                case "axis-negative":
+                    input.Window.TargetPosition.X = -input.Window.TargetPosition.X;
+                    expected.X = -cap;
+                    break;
+                case "small-normal":
+                    input.Window.MaxTranslationPerStep = math.asfloat(0x17800000u);
+                    input.Window.TargetPosition.X = math.asfloat(0x1a000000u);
+                    expected.X = input.Window.MaxTranslationPerStep;
+                    break;
+                case "subnormal":
+                    input.Window.MaxTranslationPerStep = math.asfloat(1u);
+                    input.Window.TargetPosition.X = math.asfloat(0x01800000u);
+                    expected.X = math.asfloat(1u);
+                    break;
+                case "diagonal":
+                    input.Window.TargetPosition = new Float3(cap * 6f, 0f, cap * 8f);
+                    expected = new Float3(math.asfloat(0x31999999u), 0f, math.asfloat(0x31ccccccu));
+                    break;
+                case "near-axis":
+                    input.Window.TargetPosition.Z = math.asfloat(0x25800000u);
+                    expected = new Float3(math.asfloat(0x31fffffeu), 0f, math.asfloat(0x22fffffeu));
+                    break;
+                case "root-tie":
+                    input.Position.X = math.asfloat(1u);
+                    input.RootDelta.X = math.asfloat(0x80000001u);
+                    expected.X = math.asfloat(0x31fffffeu);
+                    break;
+                case "vertical":
+                    input.RootDelta = new Float3(cap * 2f, .25f, 0f);
+                    input.Window.TargetPosition = new Float3(cap * 34f, 5f, 0f);
+                    input.Window.PreserveVerticalOffset = 1;
+                    expected = new Float3(cap * 3f, .25f, 0f);
+                    break;
+                case "legacy":
+                    input.Window.TargetPosition = new Float3(2f, 18f, 0f);
+                    expected = new Float3(math.asfloat(0x306229ecu), math.asfloat(0x31fe6f2au), 0f);
+                    break;
+                case "smaller":
+                    input.Window.TargetPosition.X = cap;
+                    expected.X = cap * .5f;
+                    break;
+                case "zero":
+                    input.Window.TargetPosition.X = 0f;
+                    expected = Float3.Zero;
+                    break;
+                case "ordinary":
+                    input.Window.MaxTranslationPerStep = 0f;
+                    input.Window.TargetPosition.X = 4f;
+                    expected.X = 2f;
+                    break;
+                case "ordinary-positive":
+                    input.Window.MaxTranslationPerStep = 1f;
+                    input.Window.TargetPosition.X = 4f;
+                    expected.X = 1f;
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(sample));
+            }
+            return input;
+        }
+
+        static uint3 TinyCapBits(Float3 value) => new uint3(math.asuint(value.X), math.asuint(value.Y), math.asuint(value.Z));
+
+        [TestCase("axis-positive", false)]
+        [TestCase("axis-positive", true)]
+        [TestCase("axis-negative", false)]
+        [TestCase("axis-negative", true)]
+        [TestCase("small-normal", false)]
+        [TestCase("small-normal", true)]
+        [TestCase("subnormal", false)]
+        [TestCase("subnormal", true)]
+        [TestCase("diagonal", false)]
+        [TestCase("diagonal", true)]
+        [TestCase("near-axis", false)]
+        [TestCase("near-axis", true)]
+        [TestCase("root-tie", false)]
+        [TestCase("root-tie", true)]
+        [TestCase("vertical", false)]
+        [TestCase("vertical", true)]
+        [TestCase("legacy", false)]
+        [TestCase("legacy", true)]
+        [TestCase("smaller", false)]
+        [TestCase("smaller", true)]
+        [TestCase("zero", false)]
+        [TestCase("zero", true)]
+        [TestCase("ordinary", false)]
+        [TestCase("ordinary", true)]
+        [TestCase("ordinary-positive", false)]
+        [TestCase("ordinary-positive", true)]
+        public void TinyPositiveCapPublicKernelUsesBurst(string sample, bool strict)
+        {
+            var input = TinyCapInput(sample, out var expected);
+            using var output = new NativeArray<TinyCapWarpResult>(1, Allocator.TempJob);
+            if (strict)
+                new TinyCapStrictJob { Input = input, Output = output }.Schedule().Complete();
+            else
+                new TinyCapDefaultJob { Input = input, Output = output }.Schedule().Complete();
+            var result = output[0];
+            TestContext.WriteLine($"TinyCap {sample} strict={strict} native={result.Native} single={result.TwiceSingle:x8} widened={result.TwiceViaDouble:x8} actual={TinyCapBits(result.Step.DeltaPosition)} expected={TinyCapBits(expected)}");
+            Assert.AreEqual(1, result.Native, "Expected compiled Burst execution");
+            if (sample == "subnormal" || sample == "root-tie")
+            {
+                Assert.AreEqual(2u, result.TwiceSingle, "Gradual underflow is required for this case");
+                Assert.AreEqual(2u, result.TwiceViaDouble, "Subnormal conversion is required for this case");
+            }
+            Assert.IsTrue(result.Step.DeltaPosition.IsFinite);
+            Assert.AreEqual(SA.Motion.Numerics.Quaternion.Identity, result.Step.NewRotation);
+            Assert.AreEqual(.5f, result.Step.Alpha);
+            Assert.AreEqual((byte)1, result.Step.Active);
+            Assert.AreEqual(TinyCapBits(expected), TinyCapBits(result.Step.DeltaPosition));
+            if (input.Window.MaxTranslationPerStep > 0f)
+            {
+                var x = (double)result.Step.DeltaPosition.X - input.RootDelta.X;
+                var y = (double)result.Step.DeltaPosition.Y - input.RootDelta.Y;
+                var z = (double)result.Step.DeltaPosition.Z - input.RootDelta.Z;
+                var cap = (double)input.Window.MaxTranslationPerStep;
+                Assert.LessOrEqual(x * x + y * y + z * z, cap * cap);
+            }
+        }
+
+        [TestCase("axis-positive")]
+        [TestCase("subnormal")]
+        [TestCase("legacy")]
+        [TestCase("ordinary")]
+        [TestCase("ordinary-positive")]
+        public void TinyPositiveCapReachesTheActualMotionWarpSystem(string sample)
+        {
+            Assert.IsTrue(BurstCompiler.IsEnabled, "Expected Burst enabled for production job");
+            var input = TinyCapInput(sample, out var expected);
+            Assert.AreEqual(Float3.Zero, input.Position);
+            Assert.AreEqual(Float3.Zero, input.RootDelta);
+            BuildSharedRigAndClips(4, 1, 1, out var skeleton, out var clips, out var masks, out var skin);
+            using var world = new World("SA.Layers.Tests.TinyCapWarp");
+            try
+            {
+                var manager = world.EntityManager;
+                var warpSys = CreateWarpSystem(world);
+                var watchClip = Names.ClipAt(clips, 0);
+                var entity = manager.CreateEntity(typeof(LocalTransform), typeof(MotionWarpTarget));
+                manager.SetComponentData(entity, LocalTransform.Identity);
+                var target = input.Window.TargetPosition;
+                manager.SetComponentData(entity, new MotionWarpTarget
+                {
+                    TargetPosition = new float3(target.X, target.Y, target.Z),
+                    TargetRotation = quaternion.identity,
+                    WatchLayer = 1,
+                    WatchClip = watchClip,
+                    EndPhase = 1f,
+                    MaxTranslationPerStep = input.Window.MaxTranslationPerStep,
+                    WarpTranslation = 1
+                });
+                manager.AddBuffer<ClipState>(entity).Add(new ClipState
+                {
+                    Clip = watchClip, Layer = 1, Wrap = global::SA.Wrap.Clamp, Phase = 0f, Weight = 1f, Fade = 1f
+                });
+                world.SetTime(new TimeData(0d, .05f));
+                warpSys.Update(world.Unmanaged);
+                manager.CompleteAllTrackedJobs();
+                var initialized = manager.GetComponentData<MotionWarpTarget>(entity);
+                Assert.AreEqual((byte)1, initialized.Initialized);
+                Assert.AreEqual(0f, initialized.PreviousPhase);
+                Assert.AreEqual(new uint3(0u), math.asuint(manager.GetComponentData<LocalTransform>(entity).Position));
+
+                var states = manager.GetBuffer<ClipState>(entity);
+                var state = states[0];
+                state.Phase = .5f;
+                states[0] = state;
+                world.SetTime(new TimeData(.05d, .05f));
+                warpSys.Update(world.Unmanaged);
+                manager.CompleteAllTrackedJobs();
+                var progressed = manager.GetComponentData<MotionWarpTarget>(entity);
+                var transform = manager.GetComponentData<LocalTransform>(entity);
+                TestContext.WriteLine($"TinyCap system {sample} actual={math.asuint(transform.Position)} expected={TinyCapBits(expected)} phase={progressed.PreviousPhase}");
+                Assert.AreEqual((byte)1, progressed.Initialized);
+                Assert.AreEqual(.5f, progressed.PreviousPhase);
+                Assert.AreEqual(quaternion.identity.value, transform.Rotation.value);
+                Assert.AreEqual(1f, transform.Scale);
+                Assert.AreEqual(TinyCapBits(expected), math.asuint(transform.Position));
             }
             finally
             {

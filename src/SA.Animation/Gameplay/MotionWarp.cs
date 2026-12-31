@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
 using SA.Motion.Numerics;
 
 namespace SA.Animation
@@ -86,10 +87,17 @@ namespace SA.Animation
                 {
                     var lenSq = correction.LengthSquared;
                     var maxSq = window.MaxTranslationPerStep * window.MaxTranslationPerStep;
-                    if (lenSq > maxSq && lenSq > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
-                        correction = correction * (window.MaxTranslationPerStep / (float)Math.Sqrt(lenSq));
+                    if (window.MaxTranslationPerStep < Scalar.MagnitudeEpsilon && Scalar.IsFinite(lenSq))
+                        finalDelta = TinyCapDelta(finalDelta, correction, lenSq, maxSq, window.MaxTranslationPerStep);
+                    else
+                    {
+                        if (lenSq > maxSq && lenSq > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
+                            correction = correction * (window.MaxTranslationPerStep / (float)Math.Sqrt(lenSq));
+                        finalDelta = finalDelta + correction;
+                    }
                 }
-                finalDelta = finalDelta + correction;
+                else
+                    finalDelta = finalDelta + correction;
             }
 
             var nextRot = safeRot;
@@ -106,6 +114,92 @@ namespace SA.Animation
                 Alpha = nextAlpha,
                 Active = 1
             };
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static Float3 TinyCapDelta(Float3 delta, Float3 correction, float lengthSquared, float capSquared, float cap)
+        {
+            var oldCorrection = correction;
+            if (lengthSquared > capSquared && lengthSquared > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
+                oldCorrection = oldCorrection * (cap / (float)Math.Sqrt(lengthSquared));
+            var old = delta + oldCorrection;
+            var bound = (double)cap * cap;
+            if (WithinTinyCap(delta, old, bound))
+                return old;
+
+            var x = (double)correction.X;
+            var y = (double)correction.Y;
+            var z = (double)correction.Z;
+            var length = Math.Sqrt(x * x + y * y + z * z);
+            var factor = Math.Min(1d, cap / length);
+            x *= factor;
+            y *= factor;
+            z *= factor;
+            var snapped = new Float3((float)(delta.X + x), (float)(delta.Y + y), (float)(delta.Z + z));
+            if (WithinRepairedCap(delta, snapped, cap, bound))
+                return snapped;
+
+            var inward = new Float3(InwardAxis(delta.X, snapped.X, x), InwardAxis(delta.Y, snapped.Y, y),
+                InwardAxis(delta.Z, snapped.Z, z));
+            if (WithinRepairedCap(delta, inward, cap, bound))
+                return inward;
+
+            const double inwardSlack = 1d - 1d / (1 << 23);
+            x *= inwardSlack;
+            y *= inwardSlack;
+            z *= inwardSlack;
+            var shrunk = new Float3(InwardAxis(delta.X, (float)(delta.X + x), x),
+                InwardAxis(delta.Y, (float)(delta.Y + y), y), InwardAxis(delta.Z, (float)(delta.Z + z), z));
+            return WithinRepairedCap(delta, shrunk, cap, bound) ? shrunk : delta;
+        }
+
+        static bool WithinTinyCap(Float3 delta, Float3 result, double bound)
+        {
+            var x = (double)result.X - delta.X;
+            var y = (double)result.Y - delta.Y;
+            var z = (double)result.Z - delta.Z;
+            return result.IsFinite && x * x + y * y + z * z <= bound;
+        }
+
+        static bool WithinRepairedCap(Float3 delta, Float3 result, float cap, double bound)
+        {
+            if (!result.IsFinite)
+                return false;
+            var x = (double)result.X - delta.X;
+            var y = (double)result.Y - delta.Y;
+            var z = (double)result.Z - delta.Z;
+            if (x == 0d && y == 0d)
+                return AxisWithinCap(delta.Z, result.Z, z, cap);
+            if (x == 0d && z == 0d)
+                return AxisWithinCap(delta.Y, result.Y, y, cap);
+            if (y == 0d && z == 0d)
+                return AxisWithinCap(delta.X, result.X, x, cap);
+            const double margin = 1d - 1d / (1L << 45);
+            return x * x + y * y + z * z <= bound * margin;
+        }
+
+        static bool AxisWithinCap(float delta, float result, double difference, float cap)
+        {
+            var magnitude = Math.Abs(difference);
+            if (magnitude != cap)
+                return magnitude < cap;
+            var a = (double)result;
+            var b = -(double)delta;
+            var tail = difference - a;
+            var residual = (a - (difference - tail)) + (b - tail);
+            return difference > 0d ? residual <= 0d : residual >= 0d;
+        }
+
+        static float InwardAxis(float delta, float snapped, double movement)
+        {
+            if (Math.Abs((double)snapped - delta) <= Math.Abs(movement))
+                return snapped;
+            if (snapped == 0f)
+                return delta < 0f ? -float.Epsilon : float.Epsilon;
+            var bits = BitConverter.SingleToInt32Bits(snapped);
+            var nextUp = snapped < delta;
+            bits += (snapped > 0f) == nextUp ? 1 : -1;
+            return BitConverter.Int32BitsToSingle(bits);
         }
 
         public static Pose WarpPoseWorld(in Pose currentPose, float previousPhase, float nextPhase, in MotionWarpWindow window)
