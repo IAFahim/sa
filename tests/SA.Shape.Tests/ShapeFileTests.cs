@@ -451,13 +451,13 @@ public class ShapeFileTests
     public void RoundingErrorsThatCancelDoNotHideALostResidual()
     {
         var logs = new float[8004];
-        Array.Fill(logs, 1e-7f);
+        Array.Fill(logs, 1f / (1 << 24));
         logs[0] = 1e8f;
         logs[1] = 3f;
         logs[8002] = -3f;
         logs[8003] = -1e8f;
         Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(IntervalBoundaryAsset(logs, "2", "1"), 1f, out var length));
-        var expected = (float)Math.Exp(8000 * (double)1e-7f);
+        var expected = (float)Math.Exp(8000d / (1 << 24));
         Assert.InRange(length, expected * (1f - 1e-6f), expected * (1f + 1e-6f));
     }
 
