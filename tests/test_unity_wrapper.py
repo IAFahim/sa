@@ -107,6 +107,12 @@ if not layout:
         payload["Summary"]["Passed"] = True
 if case == "banner":
     print("[info] CLI result:")
+if case == "malformed-first-marker":
+    print("CLI result: null")
+if case == "malformed-first-next-line":
+    print("[INFO] CLI result:\nnull")
+if case == "marker-hint-before":
+    print("[info] CLI result:\nCLI hint: preparing output\n[debug] waiting for test result")
 if not layout or case == "pass-hint":
     print("CLI result:")
 encoded = json.dumps(payload)
@@ -117,7 +123,7 @@ if case == "duplicate-total":
     encoded = encoded.replace('"Total": 1', '"Total": 0, "Total": 1', 1)
 if case == "duplicate-results":
     encoded = encoded.replace('"Results":', '"Results": [{"Status":"Failed","FullName":"Earlier","Message":"failure"}], "Results":', 1)
-if case == "same-line-second":
+if case in ("same-line-second", "same-line-empty-marker"):
     print(encoded, end=" ")
 else:
     print(encoded)
@@ -129,6 +135,20 @@ if case in ("inline-second", "tagged-inline-second", "same-line-second", "inline
     print(prefix + json.dumps(second, indent=2 if case == "inline-cross-frame" else None))
 if case == "inline-truncated":
     print("CLI result: " + ("[{" if layout else '{"Summary":'))
+marked = {
+    "empty-marker": "CLI result: []",
+    "null-row-marker": "[ERROR] CLI result: [null]",
+    "scalar-marker": "CLI result: null",
+    "malformed-marker": "CLI result: [oops",
+    "blank-marker": "CLI result:",
+    "mixed-case-marker": "[WaRn] ClI ReSuLt : [1]",
+    "same-line-empty-marker": "CLI result: []",
+}
+if case in marked:
+    print(marked[case])
+if case == "marker-hint-after":
+    print("CLI hint: optional items []")
+    print('[INFO] CLI hint: example CLI result: [null] or ["flag"]')
 if case == "ordinary-bracket-hint":
     print("CLI hint: pass [--timeout 5] or {name} [1]")
     print('[INFO] CLI hint: use {name} ["flag"] {"example":"value"}')
@@ -345,6 +365,37 @@ class UnityWrapperTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertIn("Invalid Unity test result:", result.stderr)
                 self.assertNotIn("'Total':", result.stdout)
+
+    def test_explicit_secondary_markers_are_not_success(self):
+        for layout in ("", "list-"):
+            for case in ("empty-marker", "null-row-marker", "scalar-marker",
+                         "malformed-marker", "blank-marker", "mixed-case-marker",
+                         "same-line-empty-marker"):
+                with self.subTest(mode=layout + case):
+                    result, recorded, expected = self.run_wrapper(layout + case)
+                    self.assertEqual(recorded, expected)
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertIn("Invalid Unity test result:", result.stderr)
+                    self.assertNotIn("'Total':", result.stdout)
+
+    def test_malformed_first_result_marker_is_not_skipped(self):
+        for layout in ("", "list-"):
+            for case in ("malformed-first-marker", "malformed-first-next-line"):
+                with self.subTest(mode=layout + case):
+                    result, recorded, expected = self.run_wrapper(layout + case)
+                    self.assertEqual(recorded, expected)
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertIn("Invalid Unity test result:", result.stderr)
+                    self.assertNotIn("'Total':", result.stdout)
+
+    def test_result_marker_words_in_hints_remain_success(self):
+        for layout in ("", "list-"):
+            for case in ("marker-hint-before", "marker-hint-after"):
+                with self.subTest(mode=layout + case):
+                    result, recorded, expected = self.run_wrapper(layout + case)
+                    self.assertEqual(recorded, expected)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn("'Total': 1", result.stdout)
 
     def test_duplicate_result_members_are_rejected(self):
         for mode in ("duplicate-status", "list-duplicate-status",

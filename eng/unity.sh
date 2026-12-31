@@ -53,19 +53,33 @@ def unique_members(pairs):
     return obj
 t=sys.stdin.read()
 label=re.compile(r"\[(?:info|warn|warning|debug|trace|error)\](?=[ \t\r\n:]|$)",re.IGNORECASE)
+result_label=re.compile(r"CLI[ \t]+result[ \t]*:",re.IGNORECASE)
+hint_label=re.compile(r"CLI[ \t]+hint[ \t]*:",re.IGNORECASE)
+def body(line):
+    line=line.lstrip()
+    tag=label.match(line)
+    return line[tag.end():].lstrip(" \t:") if tag else line
 start=next((m.start() for m in re.finditer(r"[\[{]",t) if not label.match(t,m.start())),None)
 if start is None:
     invalid("no JSON object or array")
+announced=False
+for raw in t[:start].splitlines():
+    line=body(raw)
+    marker=result_label.match(line)
+    if marker:
+        announced=True
+        if line[marker.end():].strip():
+            invalid("malformed result before JSON")
+    elif announced and line.strip() and not hint_label.match(line) and not label.match(raw.lstrip()):
+        invalid("malformed result before JSON")
 try:
     d,end=json.JSONDecoder(parse_constant=lambda _: invalid("nonfinite JSON number"),object_pairs_hook=unique_members).raw_decode(t[start:])
 except json.JSONDecodeError:
     invalid("malformed JSON")
 tail=t[start+end:]
 for line in tail.splitlines():
-    line=line.lstrip()
-    tag=label.match(line)
-    if tag: line=line[tag.end():].lstrip(" \t:")
-    if line.startswith(("{","[")):
+    line=body(line)
+    if result_label.match(line) or line.startswith(("{","[")):
         invalid("additional structured result")
 # A textual hint can precede a second frame on the same line. Decode actual
 # structures anywhere, but do not treat ordinary option/name/number hints as frames.
