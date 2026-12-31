@@ -261,3 +261,144 @@ namespace SA.Tests
         }
     }
 }
+
+namespace SA.RootCurve.NativeTests
+{
+    using System.Security.Cryptography;
+    using SA.Animation;
+    using SA.Animation.Content;
+
+    public sealed class RootCurveEncodingInstalledTests
+    {
+        static readonly AssetId Family = new AssetId(1, 2, 3, 4);
+        static readonly int[] Parents = { -1, 0, 1, 2 };
+
+        static Pose At(Float3 position) => new Pose { Position = position, Rotation = Quaternion.Identity, Scale = Float3.One };
+        static Pose[] Reference() => new[] { Pose.Identity, At(new Float3(0, 1, 0)), At(new Float3(.5f, .5f, 0)), At(new Float3(.6f, 0, 0)) };
+        static void Motion(out Pose[] samples, out RigidPose[] root)
+        {
+            var reference = Reference();
+            samples = new Pose[8];
+            root = new RigidPose[2];
+            for (var i = 0; i < 2; i++)
+            {
+                var t = i / (float)(2 - 1);
+                reference.CopyTo(samples, i * 4);
+                samples[i * 4 + 1].Position.Y += .03f * MathF.Sin(t * 4);
+                samples[i * 4 + 2].Rotation = RotationVector.Exp(new Float3(0, 0, -.4f + .5f * MathF.Sin(t * 4)));
+                samples[i * 4 + 3].Rotation = RotationVector.Exp(new Float3(.15f * MathF.Cos(t * 3), 0, 0));
+                root[i] = new RigidPose(new Float3(0, 0, 2 * t), RotationVector.Exp(new Float3(0, .4f * t, 0)));
+            }
+        }
+
+        static string IdText(AssetId id) => $"{id.A:x16}{id.B:x16}{id.C:x16}{id.D:x16}";
+        static string Hash(byte[] bytes)
+        {
+            using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "");
+        }
+
+        static bool RawPolicy(RigidPose pose, RootPolicy policy, int frame)
+        {
+            var p = pose.Position;
+            var q = pose.Rotation;
+            var identity = p.IsFinite && p.LengthSquared <= 1e-12f && RigidMath.UnitRotation(q) && MathF.Abs(q.W) >= .999999f;
+            return p.IsFinite && RigidMath.UnitRotation(q)
+                && (policy != RootPolicy.None || identity)
+                && (frame != 0 || identity)
+                && (policy != RootPolicy.Planar || (MathF.Abs(p.Y) <= 1e-6f && MathF.Abs(q.X) <= 1e-6f && MathF.Abs(q.Z) <= 1e-6f));
+        }
+
+        [TestCase(RootPolicy.Planar, 0)]
+        [TestCase(RootPolicy.FullRigid, 0)]
+        [TestCase(RootPolicy.None, 1)]
+        [TestCase(RootPolicy.Planar, 1)]
+        public void RawValidButCanonicalInvalidIsRejected(RootPolicy policy, int frame)
+        {
+            Motion(out var samples, out var root);
+            var reference = Reference();
+            if (policy == RootPolicy.None) root[1] = RigidPose.Identity;
+            var planarBound = policy == RootPolicy.Planar && frame != 0;
+            var rotation = planarBound ? new Quaternion(1e-6f, 0, 0, .999999f) : new Quaternion(0, .0015f, 0, .999999f);
+            var position = root[frame].Position;
+            root[frame] = new RigidPose(position, rotation);
+            var canonical = Quaternion.Canonical(rotation);
+            Assert.IsTrue(RigidMath.UnitRotation(rotation));
+            Assert.IsTrue(RigidMath.UnitRotation(canonical));
+            Assert.IsTrue(RawPolicy(root[frame], policy, frame), "Raw authored vector must be valid");
+            Assert.IsFalse(RawPolicy(new RigidPose(position, canonical), policy, frame), "Canonical written vector must cross the existing reader bound");
+            if (planarBound) Assert.Greater(MathF.Abs(canonical.X), 1e-6f);
+            else Assert.Less(canonical.W, .999999f);
+
+            var identityStatus = ContentIdentity.Motion(Family, samples, 4, 2, 1, false, policy, root, default, default, out var id);
+            var encodeStatus = SharedClipEncoder.Encode(Family, Parents, reference, samples, 2, 1, false, policy, root, default, default, default, false, CompressionLimits.Default, out var bytes, out var report);
+            var readStatus = encodeStatus == AnimationError.None ? SharedClipReader.Load(bytes, Family, reference, out _).ToString() : "not-run";
+            var detail = $"{policy}/{frame}: raw X={rotation.X:R}, canonical X={canonical.X:R}; raw W={rotation.W:R}, canonical W={canonical.W:R}; ContentIdentity={identityStatus}, emptyID={id.IsEmpty}; Encode={encodeStatus}, bytes={bytes.Length}, reportBytes={report.EncodedBytes}; Read={readStatus}";
+            TestContext.WriteLine(detail);
+            Assert.IsTrue(identityStatus == AnimationError.InvalidFrame && id.IsEmpty && encodeStatus == AnimationError.InvalidFrame && bytes.Length == 0 && report.EncodedBytes == 0, detail);
+        }
+
+        [TestCase(RootPolicy.Planar, 0)]
+        [TestCase(RootPolicy.FullRigid, 0)]
+        [TestCase(RootPolicy.None, 1)]
+        [TestCase(RootPolicy.Planar, 1)]
+        public void ValidRootCurvePreservesReferenceIdentityAndContainer(RootPolicy policy, int frame)
+        {
+            Motion(out var samples, out var root);
+            var reference = Reference();
+            if (policy == RootPolicy.None) root[1] = RigidPose.Identity;
+            var position = root[frame].Position;
+            var near = policy == RootPolicy.Planar && frame != 0 ? new Quaternion(.5e-6f, 0, 0, .999999f) : new Quaternion(0, .0005f, 0, .9999999f);
+            var rotations = new[] { Quaternion.Identity, -Quaternion.Identity, near };
+            AssetId identity = default;
+            byte[] identityBytes = null;
+            for (var i = 0; i < rotations.Length; i++)
+            {
+                var rotation = rotations[i];
+                root[frame] = new RigidPose(position, rotation);
+                var canonical = Quaternion.Canonical(rotation);
+                Assert.IsTrue(RawPolicy(root[frame], policy, frame));
+                Assert.IsTrue(RawPolicy(new RigidPose(position, canonical), policy, frame));
+                Assert.AreEqual(AnimationError.None, ContentIdentity.Motion(Family, samples, 4, 2, 1, false, policy, root, default, default, out var id));
+                Assert.IsFalse(id.IsEmpty);
+                Assert.AreEqual(AnimationError.None, SharedClipEncoder.Encode(Family, Parents, reference, samples, 2, 1, false, policy, root, default, default, default, false, CompressionLimits.Default, out var bytes, out _));
+                Assert.AreEqual(AnimationError.None, SharedClipReader.Load(bytes, Family, reference, out var clip));
+                Assert.IsNotNull(clip);
+                Assert.AreEqual(canonical, clip.Root[frame].Rotation);
+                if (i == 0) { identity = id; identityBytes = bytes; }
+                else if (i == 1) { Assert.AreEqual(identity, id); CollectionAssert.AreEqual(identityBytes, bytes); }
+                else { Assert.AreNotEqual(identity, id); Assert.IsFalse(bytes.AsSpan().SequenceEqual(identityBytes)); }
+                var hash = Hash(bytes);
+                var idText = IdText(id);
+                TestContext.WriteLine($"VALID {policy}/{frame}/{i} id={idText} bytes={bytes.Length} sha256={hash}");
+                ReferenceRecord(policy, frame, i == 2, out var expectedId, out var expectedHash);
+                Assert.AreEqual(808, bytes.Length);
+                Assert.AreEqual(expectedId, idText);
+                Assert.AreEqual(expectedHash, hash);
+            }
+        }
+
+        static void ReferenceRecord(RootPolicy policy, int frame, bool near, out string id, out string hash)
+        {
+            if (policy == RootPolicy.FullRigid)
+            {
+                id = near ? "f9b4463ae0b1302d133af50c60e5e19a6570ceef78d1a4ab663b213c0a2273ab" : "45c63aa12ffc35250004b7dbed3b762ca7772dd322e3e61eec1b1a3e50748b07";
+                hash = near ? "C7EAF2448276C2C643E2C2DB9ABA6E62550B79E4549BE8E6967643E0F412CCCE" : "42486F20289BC095E0B8AA7EC94AF2F923922AE83FE7A34AC8248025305FECCC";
+            }
+            else if (policy == RootPolicy.None)
+            {
+                id = near ? "76db08d282b9917b990ae7a0e09f8a6bb9fbc7147c98d7ab048b21f21e7e6a31" : "284b4ceeca2f60a11bd8d5693aa0b9b146ce1bfb9e8aa4b65d816b3b215ac7ac";
+                hash = near ? "86C4AC9A53BB7FD82C5A84F18A836E7DA6B6F678EDF9F30AD04C292C4222AF20" : "95D47BF2F1A99E525550875DD636F936B77D2DE10CDC0268F84FF31208062FBC";
+            }
+            else if (frame == 0)
+            {
+                id = near ? "174247ea6f69b7978678c94d5dfef8b44e003a3687e73384b747c5f589a58fee" : "cded65b9b14024394a7e8c4c183cbfcab4145f7631fac5ca7c1f27cc108a51b7";
+                hash = near ? "727112FA11A3FEFAA45325A9AA8A453F5A64D78DA0CA7A0ECCEC9A58487287A6" : "5D655D36066E0D525B90866623622F0008ADF3A8B90F751C0477259400C0C336";
+            }
+            else
+            {
+                id = near ? "53f75ad86c68a2c27a6ba0f60c0fdd3df0a981237825802257846ef301acd920" : "29c6ff13d9db6b8112a957fd3d37c406ceecdea0ce1986e1d020afc882f5762e";
+                hash = near ? "286725B609D13B9FE0116E0BE6FA98307C4F39740E77A6186C2FC060F9BC0A0B" : "D02CEEAD2512B007CD2CB01B700759247A53CB30ABF930684BBD30564F6BF00B";
+            }
+        }
+    }
+}
