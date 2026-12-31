@@ -40,7 +40,7 @@ if d.get("groundTruth", {}).get("compilationFailed") or d.get("compilationFailed
 
 test_assembly() {
   "${command[@]}" console clear >/dev/null 2>&1
-  "${command[@]}" --timeout 540 test run --mode EditMode --filter "$1" --filter_type assembly "${@:2}" | python3 -c '
+  "${command[@]}" --timeout 540 test run --mode EditMode --filter "$1" --filter-type assembly "${@:2}" | python3 -c '
 import json,sys
 t=sys.stdin.read(); d=json.JSONDecoder().raw_decode(t[t.index("{"):])[0]
 print(d["Summary"])
