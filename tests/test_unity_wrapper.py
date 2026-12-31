@@ -109,7 +109,29 @@ if case == "banner":
     print("[info] CLI result:")
 if not layout or case == "pass-hint":
     print("CLI result:")
-print(json.dumps(payload))
+encoded = json.dumps(payload)
+if case == "duplicate-status":
+    key = "status" if layout else "Status"
+    encoded = encoded.replace(json.dumps(key) + ': "Passed"', json.dumps(key) + ': "Failed", ' + json.dumps(key) + ': "Passed"', 1)
+if case == "duplicate-total":
+    encoded = encoded.replace('"Total": 1', '"Total": 0, "Total": 1', 1)
+if case == "duplicate-results":
+    encoded = encoded.replace('"Results":', '"Results": [{"Status":"Failed","FullName":"Earlier","Message":"failure"}], "Results":', 1)
+if case == "same-line-second":
+    print(encoded, end=" ")
+else:
+    print(encoded)
+if case in ("inline-second", "tagged-inline-second", "same-line-second", "inline-cross-frame"):
+    other_layout = not layout if case == "inline-cross-frame" else layout
+    failed_row = dict(new_row, status="Failed", message="second failure") if other_layout else dict(legacy_row, Status="Failed", Message="second failure")
+    second = [failed_row] if other_layout else {"Summary": {"Total": 1}, "Results": [failed_row]}
+    prefix = "[error] CLI result: " if case == "tagged-inline-second" else "CLI result: "
+    print(prefix + json.dumps(second, indent=2 if case == "inline-cross-frame" else None))
+if case == "inline-truncated":
+    print("CLI result: " + ("[{" if layout else '{"Summary":'))
+if case == "ordinary-bracket-hint":
+    print("CLI hint: pass [--timeout 5] or {name} [1]")
+    print('[INFO] CLI hint: use {name} ["flag"] {"example":"value"}')
 if case == "pass-hint":
     print("CLI hint: finished")
 if case == "hint-label":
@@ -308,6 +330,39 @@ class UnityWrapperTests(unittest.TestCase):
                 result, recorded, expected = self.run_wrapper(mode)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(recorded, expected)
+
+    def test_inline_secondary_results_are_not_success(self):
+        for mode in (
+            "inline-second", "list-inline-second",
+            "tagged-inline-second", "list-tagged-inline-second",
+            "same-line-second", "list-same-line-second",
+            "inline-cross-frame", "list-inline-cross-frame",
+            "inline-truncated", "list-inline-truncated",
+        ):
+            with self.subTest(mode=mode):
+                result, recorded, expected = self.run_wrapper(mode)
+                self.assertEqual(recorded, expected)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("Invalid Unity test result:", result.stderr)
+                self.assertNotIn("'Total':", result.stdout)
+
+    def test_duplicate_result_members_are_rejected(self):
+        for mode in ("duplicate-status", "list-duplicate-status",
+                     "duplicate-total", "duplicate-results"):
+            with self.subTest(mode=mode):
+                result, recorded, expected = self.run_wrapper(mode)
+                self.assertEqual(recorded, expected)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("Invalid Unity test result:", result.stderr)
+                self.assertNotIn("'Total':", result.stdout)
+
+    def test_ordinary_inline_hint_brackets_remain_success(self):
+        for mode in ("ordinary-bracket-hint", "list-ordinary-bracket-hint"):
+            with self.subTest(mode=mode):
+                result, recorded, expected = self.run_wrapper(mode)
+                self.assertEqual(recorded, expected)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("'Total': 1", result.stdout)
 
     def test_pipeline_list_nonzero_cli_exit_is_not_success(self):
         result, recorded, expected = self.run_wrapper("list-cli-failed-json")

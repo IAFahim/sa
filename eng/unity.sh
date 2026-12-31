@@ -44,21 +44,56 @@ test_assembly() {
 import json,math,re,sys
 def invalid(reason):
     sys.exit("Invalid Unity test result: " + reason)
+def unique_members(pairs):
+    obj={}
+    for key,value in pairs:
+        if key in obj:
+            invalid("duplicate JSON member")
+        obj[key]=value
+    return obj
 t=sys.stdin.read()
 label=re.compile(r"\[(?:info|warn|warning|debug|trace|error)\](?=[ \t\r\n:]|$)",re.IGNORECASE)
 start=next((m.start() for m in re.finditer(r"[\[{]",t) if not label.match(t,m.start())),None)
 if start is None:
     invalid("no JSON object or array")
 try:
-    d,end=json.JSONDecoder(parse_constant=lambda _: invalid("nonfinite JSON number")).raw_decode(t[start:])
+    d,end=json.JSONDecoder(parse_constant=lambda _: invalid("nonfinite JSON number"),object_pairs_hook=unique_members).raw_decode(t[start:])
 except json.JSONDecodeError:
     invalid("malformed JSON")
-for line in t[start+end:].splitlines():
+tail=t[start+end:]
+for line in tail.splitlines():
     line=line.lstrip()
     tag=label.match(line)
     if tag: line=line[tag.end():].lstrip(" \t:")
     if line.startswith(("{","[")):
         invalid("additional structured result")
+# A textual hint can precede a second frame on the same line. Decode actual
+# structures anywhere, but do not treat ordinary option/name/number hints as frames.
+decoder=json.JSONDecoder()
+json_prefix=re.compile(r"\{\s*\"|\[\s*\{")
+decoded_until=0
+for match in re.finditer(r"[\[{]",tail):
+    at=match.start()
+    if at<decoded_until:
+        continue
+    try:
+        extra,decoded_until=decoder.raw_decode(tail,at)
+    except json.JSONDecodeError:
+        if json_prefix.match(tail,at):
+            invalid("malformed additional structured result")
+        continue
+    # Examine nested decoded containers, not bracket characters inside JSON strings.
+    pending=[extra]
+    while pending:
+        extra=pending.pop()
+        if isinstance(extra,dict):
+            if "Summary" in extra or "Results" in extra:
+                invalid("additional structured result")
+            pending.extend(extra.values())
+        elif isinstance(extra,list):
+            if any(isinstance(row,dict) for row in extra):
+                invalid("additional structured result")
+            pending.extend(extra)
 array=isinstance(d,list)
 if array:
     results=d
