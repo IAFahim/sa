@@ -6,8 +6,5 @@ public class AllocationCounterTests
 {
     [Fact]
     public void ZeroByteChecksRunWithoutBackgroundCollection()
-    {
-        Assert.True(AppContext.TryGetSwitch("System.GC.Concurrent", out var concurrent));
-        Assert.False(concurrent);
-    }
+        => Assert.Equal(false, GC.GetConfigurationVariables()["ConcurrentGC"]);
 }
