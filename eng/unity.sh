@@ -81,8 +81,6 @@ for line in tail.splitlines():
     line=body(line)
     if result_label.match(line) or line.startswith(("{","[")):
         invalid("additional structured result")
-# A textual hint can precede a second frame on the same line. Decode actual
-# structures anywhere, but do not treat ordinary option/name/number hints as frames.
 decoder=json.JSONDecoder()
 json_prefix=re.compile(r"\{\s*\"|\[\s*\{")
 decoded_until=0
@@ -96,7 +94,6 @@ for match in re.finditer(r"[\[{]",tail):
         if json_prefix.match(tail,at):
             invalid("malformed additional structured result")
         continue
-    # Examine nested decoded containers, not bracket characters inside JSON strings.
     pending=[extra]
     while pending:
         extra=pending.pop()
