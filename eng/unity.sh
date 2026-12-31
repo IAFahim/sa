@@ -41,12 +41,66 @@ if d.get("groundTruth", {}).get("compilationFailed") or d.get("compilationFailed
 test_assembly() {
   "${command[@]}" console clear >/dev/null 2>&1
   "${command[@]}" --timeout 540 test run --mode EditMode --filter "$1" --filter-type assembly "${@:2}" | python3 -c '
-import json,sys
-t=sys.stdin.read(); d=json.JSONDecoder().raw_decode(t[t.index("{"):])[0]
-print(d["Summary"])
-failed=[r for r in d["Results"] if r["Status"]!="Passed"]
-for r in failed: print("FAIL", r["FullName"], "::", (r["Message"] or "")[:2500].replace("\n"," "))
-sys.exit(1 if failed or d["Summary"]["Total"]==0 else 0)'
+import json,math,re,sys
+def invalid(reason):
+    sys.exit("Invalid Unity test result: " + reason)
+t=sys.stdin.read()
+label=re.compile(r"\[(?:info|warn|warning|debug|trace|error)\](?=[ \t\r\n:]|$)",re.IGNORECASE)
+start=next((m.start() for m in re.finditer(r"[\[{]",t) if not label.match(t,m.start())),None)
+if start is None:
+    invalid("no JSON object or array")
+try:
+    d,end=json.JSONDecoder(parse_constant=lambda _: invalid("nonfinite JSON number")).raw_decode(t[start:])
+except json.JSONDecodeError:
+    invalid("malformed JSON")
+for line in t[start+end:].splitlines():
+    line=line.lstrip()
+    tag=label.match(line)
+    if tag: line=line[tag.end():].lstrip(" \t:")
+    if line.startswith(("{","[")):
+        invalid("additional structured result")
+array=isinstance(d,list)
+if array:
+    results=d
+    name_key,status_key,message_key="fullName","status","message"
+elif isinstance(d,dict):
+    summary,results=d.get("Summary"),d.get("Results")
+    if not isinstance(summary,dict) or not isinstance(results,list) or type(summary.get("Total")) is not int or summary["Total"]!=len(results):
+        invalid("inconsistent Summary/Results")
+    name_key,status_key,message_key="FullName","Status","Message"
+else:
+    invalid("expected an object or array")
+rows=[]
+for r in results:
+    if not isinstance(r,dict):
+        invalid("test row must be an object")
+    name,status,message=r.get(name_key),r.get(status_key),r.get(message_key)
+    if not isinstance(name,str) or not name.strip() or not isinstance(status,str) or not status.strip() or message_key not in r or message is not None and not isinstance(message,str):
+        invalid("missing or invalid test row fields")
+    if array:
+        duration=r.get("duration")
+        if type(duration) not in (int,float) or duration<0 or isinstance(duration,float) and not math.isfinite(duration) or "stackTrace" not in r:
+            invalid("missing or invalid list row fields")
+        if status=="Passed" and (message is not None or r["stackTrace"] is not None):
+            invalid("passing row has a diagnostic")
+    rows.append((name,status,message))
+failed=[r for r in rows if r[1]!="Passed"]
+passed=len(rows)-len(failed)
+skipped=sum(r[1]=="Skipped" for r in rows)
+failed_status=sum(r[1]=="Failed" for r in rows)
+if array:
+    summary={"Total":len(rows),"Passed":passed,"Skipped":skipped,"Failed":failed_status,
+             "OtherNonPassed":len(failed)-skipped-failed_status,"NonPassed":len(failed)}
+else:
+    for key,count in (("Passed",passed),("Skipped",skipped),("Failed",failed_status)):
+        if key in summary and (type(summary[key]) is not int or summary[key]!=count):
+            invalid("inconsistent Summary status counts")
+print(summary)
+for name,status,message in failed:
+    detail=(message or "")[:2500].replace("\n"," ")
+    if array: detail+=" [status="+status+"]"
+    print("SKIP" if array and status=="Skipped" else "FAIL",name,"::",detail)
+sys.exit(1 if failed or not rows else 0)'
 }
 
 eval_file() {
