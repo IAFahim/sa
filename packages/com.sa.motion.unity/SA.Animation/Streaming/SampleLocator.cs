@@ -36,6 +36,7 @@ namespace SA.Animation
             if (loop)
             {
                 var count = Math.Floor(seconds / duration);
+                if (count == 0 && seconds < 0) count = -1;
                 if (count < -int.MaxValue || count > int.MaxValue)
                     return AnimationError.TimeOutOfRange;
                 cycle = (long)count;
