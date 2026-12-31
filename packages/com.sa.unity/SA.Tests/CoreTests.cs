@@ -565,3 +565,172 @@ namespace SA.Tests
         }
     }
 }
+
+namespace SA.Tests
+{
+    using AnimationError = global::SA.Animation.AnimationError;
+    using SampleLocator = global::SA.Animation.SampleLocator;
+    using SampleWindow = global::SA.Animation.SampleWindow;
+    using global::Unity.Jobs;
+
+    public unsafe class SampleLocatorNativeTests
+    {
+        const int Samples = 61;
+        const ulong NegativeEpsilonBits = 0x8000000000000001UL;
+        const ulong NegativeZeroBits = 0x8000000000000000UL;
+        const ulong PositiveEpsilonBits = 0x0000000000000001UL;
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct LocatorInput
+        {
+            public double Duration;
+            public ulong TimeBits;
+            public int Loop;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct LocatorOutput
+        {
+            public AnimationError Error;
+            public SampleWindow Window;
+            public ulong ObservedTimeBits;
+            public int NativeExecution;
+        }
+
+        [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.High)]
+        public static class LocatorProbe
+        {
+            [BurstDiscard]
+            static void MarkManaged(ref int native) { native = 0; }
+
+            public static LocatorOutput Evaluate(in LocatorInput input)
+            {
+                ulong bits = input.TimeBits;
+                double seconds = *(double*)&bits;
+                var error = SampleLocator.Locate(input.Duration, Samples, seconds, input.Loop != 0, out var window);
+                int native = 1;
+                MarkManaged(ref native);
+                return new LocatorOutput
+                {
+                    Error = error, Window = window, ObservedTimeBits = *(ulong*)&seconds, NativeExecution = native
+                };
+            }
+
+            [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+            public delegate void Kernel(LocatorInput* input, LocatorOutput* output);
+
+            [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.High)]
+            [AOT.MonoPInvokeCallback(typeof(Kernel))]
+            public static void Execute(LocatorInput* input, LocatorOutput* output)
+            {
+                *output = Evaluate(*input);
+            }
+        }
+
+        [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Strict, FloatPrecision = FloatPrecision.High)]
+        public struct LocatorJob : IJob
+        {
+            [ReadOnly] public NativeArray<LocatorInput> Inputs;
+            public NativeArray<LocatorOutput> Outputs;
+            public void Execute()
+            {
+                for (int i = 0; i < Inputs.Length; i++) Outputs[i] = LocatorProbe.Evaluate(Inputs[i]);
+            }
+        }
+
+        readonly struct ExpectedCase
+        {
+            public readonly string Name;
+            public readonly LocatorInput Input;
+            public readonly long Cycle;
+            public readonly int First, Second, Segment;
+            public ExpectedCase(string name, double duration, ulong timeBits, bool loop, long cycle, int first, int second, int segment)
+            {
+                Name = name;
+                Input = new LocatorInput { Duration = duration, TimeBits = timeBits, Loop = loop ? 1 : 0 };
+                Cycle = cycle; First = first; Second = second; Segment = segment;
+            }
+        }
+
+        static ulong Bits(double value) => unchecked((ulong)BitConverter.DoubleToInt64Bits(value));
+        static ExpectedCase NegativeCase(double duration) => new ExpectedCase(
+            $"negative subnormal / {duration}", duration, NegativeEpsilonBits, true, -1, Samples - 1, Samples - 1, SampleLocator.SegmentCount(Samples) - 1);
+
+        static ExpectedCase[] Controls() => new[]
+        {
+            new ExpectedCase("negative zero",20,NegativeZeroBits,true,0,0,1,0),
+            new ExpectedCase("positive zero",20,0UL,true,0,0,1,0),
+            new ExpectedCase("positive subnormal",20,PositiveEpsilonBits,true,0,0,1,0),
+            new ExpectedCase("negative non-loop clamp",20,NegativeEpsilonBits,false,0,0,1,0),
+            new ExpectedCase("exact previous cycle",20,Bits(-20),true,-1,0,1,0),
+            new ExpectedCase("ordinary negative quarter",20,Bits(-5),true,-1,45,46,2),
+            new ExpectedCase("exact next cycle",20,Bits(20),true,1,0,1,0)
+        };
+
+        static ExpectedCase[] AllCases()
+        {
+            var controls = Controls();
+            var cases = new ExpectedCase[5 + controls.Length];
+            double[] durations = { 2, 3, 20, 60, 3600 };
+            for (int i = 0; i < durations.Length; i++) cases[i] = NegativeCase(durations[i]);
+            Array.Copy(controls, 0, cases, 5, controls.Length);
+            return cases;
+        }
+
+        static void Check(ExpectedCase expected, LocatorOutput actual, int nativeExecution)
+        {
+            string name = expected.Name;
+            Assert.AreEqual(nativeExecution, actual.NativeExecution, $"{name}: execution backend");
+            Assert.AreEqual(expected.Input.TimeBits, actual.ObservedTimeBits, $"{name}: runtime input bit pattern");
+            Assert.AreEqual(AnimationError.None, actual.Error, $"{name}: error");
+            Assert.AreEqual(expected.Cycle, actual.Window.Cycle, $"{name}: cycle");
+            Assert.AreEqual(expected.First, actual.Window.First, $"{name}: first");
+            Assert.AreEqual(expected.Second, actual.Window.Second, $"{name}: second");
+            Assert.AreEqual(expected.Segment, actual.Window.Segment, $"{name}: segment");
+            Assert.AreEqual(0f, actual.Window.Alpha, $"{name}: alpha");
+        }
+
+        [TestCase(2d)]
+        [TestCase(3d)]
+        [TestCase(20d)]
+        [TestCase(60d)]
+        [TestCase(3600d)]
+        public void NegativeSubnormalRetainsPreviousCycle(double duration)
+        {
+            var expected = NegativeCase(duration);
+            Check(expected, LocatorProbe.Evaluate(expected.Input), nativeExecution: 0);
+        }
+
+        [Test]
+        public void SignedZeroAndOrdinaryLoopControlsRemainUnchanged()
+        {
+            foreach (var expected in Controls()) Check(expected, LocatorProbe.Evaluate(expected.Input), nativeExecution: 0);
+        }
+
+        [Test]
+        public void ScheduledStrictBurstJobRetainsCycles()
+        {
+            Assert.IsTrue(BurstCompiler.IsEnabled, "This acceptance gate requires actual Burst execution.");
+            var cases = AllCases();
+            using var inputs = new NativeArray<LocatorInput>(cases.Length, Allocator.TempJob);
+            using var outputs = new NativeArray<LocatorOutput>(cases.Length, Allocator.TempJob);
+            for (int i = 0; i < cases.Length; i++) inputs.AsSpan()[i] = cases[i].Input;
+            new LocatorJob { Inputs = inputs, Outputs = outputs }.Schedule().Complete();
+            for (int i = 0; i < cases.Length; i++) Check(cases[i], outputs[i], nativeExecution: 1);
+        }
+
+        [Test]
+        public void StrictBurstFunctionPointerRetainsCycles()
+        {
+            Assert.IsTrue(BurstCompiler.IsEnabled, "This acceptance gate requires actual Burst execution.");
+            var pointer = BurstCompiler.CompileFunctionPointer<LocatorProbe.Kernel>(LocatorProbe.Execute);
+            foreach (var expected in AllCases())
+            {
+                var input = expected.Input;
+                var output = default(LocatorOutput);
+                pointer.Invoke(&input, &output);
+                Check(expected, output, nativeExecution: 1);
+            }
+        }
+    }
+}
