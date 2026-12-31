@@ -80,7 +80,7 @@ namespace SA.Shape
                 var previous = workspace.LengthScales[effect.Bone];
                 var next = previous + effect.LogLength * amount;
                 workspace.LengthScales[effect.Bone] = next;
-                workspace.MotionScales[effect.Bone] += (float)((double)effect.LogLength * amount - ((double)next - previous));
+                workspace.MotionScales[effect.Bone] += (float)Math.Abs((double)effect.LogLength * amount - ((double)next - previous));
             }
             for (var i = 0; i < definition.Skin.Length; i++)
             {
@@ -96,7 +96,7 @@ namespace SA.Shape
                 if (!offset.IsFinite || !skinLog.IsFinite) return AnimationError.InvalidFrame;
                 var length = Scalar.IsFinite(lengthLog) ? (lengthLog == 0f ? 1f : (float)Math.Exp(lengthLog)) : lengthLog;
                 var scale = skinLog.LengthSquared == 0f ? Float3.One : Float3.Exp(skinLog);
-                if (!(Math.Abs(workspace.MotionScales[i]) <= OrdinaryLengthRounding) || !InRange(length, profile.MinimumLength, profile.MaximumLength))
+                if (!(workspace.MotionScales[i] <= OrdinaryLengthRounding) || !InRange(length, profile.MinimumLength, profile.MaximumLength))
                 {
                     if (!TryPreciseLength(definition, values, i, out var preciseLength, out var preciseNeutral))
                         return AnimationError.InvalidFrame;

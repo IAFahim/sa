@@ -448,6 +448,20 @@ public class ShapeFileTests
     }
 
     [Fact]
+    public void RoundingErrorsThatCancelDoNotHideALostResidual()
+    {
+        var logs = new float[8004];
+        Array.Fill(logs, 1e-7f);
+        logs[0] = 1e8f;
+        logs[1] = 3f;
+        logs[8002] = -3f;
+        logs[8003] = -1e8f;
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(IntervalBoundaryAsset(logs, "2", "1"), 1f, out var length));
+        var expected = (float)Math.Exp(8000 * (double)1e-7f);
+        Assert.InRange(length, expected * (1f - 1e-6f), expected * (1f + 1e-6f));
+    }
+
+    [Fact]
     public void ALostResidualMovesTheJointInsteadOfKeepingTheBasePose()
     {
         Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(IntervalBoundaryAsset([1e8f, .5f, -1e8f], "2", "1").View(), 1f, out _, out var lost, out var lostGeometry));
