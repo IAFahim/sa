@@ -1,0 +1,108 @@
+name: Tiny motion cap boundary and interval comparison
+on:
+  push:
+    branches: [ci/102-tiny-three-way-r1]
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'IAFahim/sa' && github.event_name == 'push' && github.ref == 'refs/heads/ci/102-tiny-three-way-r1' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER: '1'
+      MSBUILDDISABLENODEREUSE: '1'
+      UseSharedCompilation: 'false'
+      LANG: C.UTF-8
+      DOTNET_CLI_UI_LANGUAGE: en-US
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the source and exact comparison inputs
+        id: preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = 4b22df37a046ca8abecf12788a52d30bfc6bb1c4
+          test -z "$(git status --porcelain --untracked-files=all)"
+          diff -u <(printf '%s\n' $'A\t.github/workflows/ci-102-tiny-three-way-r1.yml' $'A\teng/scratch/tiny-pair-102/MotionWarp-c4cf.cs.txt' $'A\teng/scratch/tiny-pair-102/MotionWarp-e497.cs.txt' $'A\teng/scratch/tiny-pair-102/MotionWarp-e648.cs.txt' $'A\teng/scratch/tiny-pair-102/MotionWarpSmallCapTests.cs.txt' $'A\teng/scratch/tiny-pair-102/TinyFiniteMotionWarpExactCapEqualityTests.cs.txt' $'A\teng/scratch/tiny-pair-102/TinyWideMotionWarpCompositionTests.cs.txt' $'A\teng/scratch/tiny-pair-102/cases.json' $'A\teng/scratch/tiny-pair-102/compare.py' $'A\teng/scratch/tiny-pair-102/judge.py' $'A\teng/scratch/tiny-pair-102/manifest.json') <(git diff-tree --no-commit-id --name-status -r HEAD | LC_ALL=C sort)
+          test ! -e "$RUNNER_TEMP/sa102-sdk"
+          test ! -L "$RUNNER_TEMP/sa102-sdk"
+          test ! -e "$RUNNER_TEMP/sa102-proof"
+          test ! -L "$RUNNER_TEMP/sa102-proof"
+          printf '%s\n' 'e6b9346f929d49304231304ed08f8e24b36074ab445fdd6390bf1b93c741e4a6  eng/scratch/tiny-pair-102/MotionWarp-c4cf.cs.txt' '72bb0462509ac1327acfedf78c8004d4b86ff310d8e798fc26f65dbb349798c0  eng/scratch/tiny-pair-102/MotionWarp-e497.cs.txt' '878d0b2cb4bea803ba72433c13d1548395b5fa932ac226b4ae7f0390c9c57bb4  eng/scratch/tiny-pair-102/MotionWarp-e648.cs.txt' 'ec09535e34f0eb98794aafc17d410e96a165db8ea0a69d914fa0f08221ff4ad3  eng/scratch/tiny-pair-102/MotionWarpSmallCapTests.cs.txt' 'ffcaf889bf9b4bfc614dc36fce8df9c42caba9baa4c4157b3b2448025606744c  eng/scratch/tiny-pair-102/TinyFiniteMotionWarpExactCapEqualityTests.cs.txt' 'd99acd217c1fce40340c8872ba0e6efecae1158b5f781ed4418719370e5343ea  eng/scratch/tiny-pair-102/TinyWideMotionWarpCompositionTests.cs.txt' 'f7e7e9f3cbcdbcba62f85f3982f39151c45a1b395010bc9ee3dae6747f33c948  eng/scratch/tiny-pair-102/cases.json' '8af020814046cc2ca4908525bf15e85e601c7452bfd673a84d18cadcc32335b9  eng/scratch/tiny-pair-102/compare.py' 'dc9d0038d7cc4e4bb1c3736059e016438b6db054b96ef59f765807ac246120c0  eng/scratch/tiny-pair-102/judge.py' 'a558efca0f9bc1aaedff98489f19a9df14e5ed5d8cdb427c22d561e52c6babc9  eng/scratch/tiny-pair-102/manifest.json' | sha256sum --strict -c -
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/sa102-sdk
+        with:
+          dotnet-version: '10.0.405'
+          skip-lts-prepass: true
+          cache: false
+      - name: Compare exact motion evaluator variants on both library frameworks
+        id: differential
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DOTNET_ROOT="$RUNNER_TEMP/sa102-sdk"
+          export PATH="$DOTNET_ROOT:$PATH"
+          test "$(realpath -e "$DOTNET_ROOT")" = "$DOTNET_ROOT"
+          test "$(command -v dotnet)" = "$DOTNET_ROOT/dotnet"
+          test "$(dotnet --version)" = '10.0.405'
+          dotnet --list-runtimes | grep -F 'Microsoft.NETCore.App 10.0.16 '
+          awk '$1=="MemAvailable:" {print "available memory (KiB)",$2; ok=($2>=5480000)} END {exit !ok}' /proc/meminfo
+          df -Pk "$RUNNER_TEMP" | awk 'END {print "available space (KiB)",$4;exit !($4>=8388608)}'
+          python3 -I -B eng/scratch/tiny-pair-102/compare.py
+      - name: Check ownership and scope of the comparison receipts
+        id: evidence
+        if: always() && !cancelled() && steps.preflight.outcome == 'success'
+        env:
+          STAGE_RESULT: ${{ steps.differential.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          from pathlib import Path
+          import json, os, stat
+          r = Path(os.environ['RUNNER_TEMP'])
+          w, out = r/'sa102-work', r/'sa102-proof'
+          owner = w/'sa102-owner.json'
+          def verify(p, directory=False):
+              st = p.lstat()
+              assert p.resolve(strict=True) == p and st.st_uid == os.getuid()
+              if directory:
+                  assert stat.S_ISDIR(st.st_mode)
+              else:
+                  assert stat.S_ISREG(st.st_mode) and st.st_nlink == 1
+              return st
+          assert __debug__ and os.getuid() != 0 and os.environ['GITHUB_RUN_ATTEMPT'] == '1'
+          verify(r, True)
+          expected = dict(schema=1,base='4b22df37a046ca8abecf12788a52d30bfc6bb1c4',githubSha=os.environ['GITHUB_SHA'],runId=os.environ['GITHUB_RUN_ID'],runAttempt='1')
+          for p,key in ((w,'work'),(out,'out')):
+              st=verify(p,True)
+              expected.update({key:str(p),key+'Dev':st.st_dev,key+'Inode':st.st_ino,key+'UID':st.st_uid})
+          assert verify(owner).st_size<8192 and json.loads(owner.read_bytes())==expected
+          arms={f'{role}-{framework}.{kind}' for role in ('e497','e648','c4cf') for framework in ('net10.0','netstandard2.1') for kind in ('json','trx')}
+          complete=arms|{'sdk.json','terminal.json'}
+          files={p.name:verify(p).st_size for p in out.iterdir()}
+          assert files and set(files)<=complete|{'HOLD.json','unresolved-HOLD.json'}
+          assert sum(files.values())<=16*1024**2
+          if os.environ['STAGE_RESULT']=='success':
+              assert set(files)==complete and json.loads((out/'terminal.json').read_bytes())['status']=='PASS'
+          print('Verified owned evidence files:',len(files))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled() && steps.evidence.outcome == 'success'
+        with:
+          name: sa102-tiny-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/sa102-proof/*.json
+            ${{ runner.temp }}/sa102-proof/*.trx
+          if-no-files-found: error
+          retention-days: 7
