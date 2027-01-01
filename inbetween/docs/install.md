@@ -95,7 +95,7 @@ Add all four SA lines so Unity can resolve the Git dependencies. For an existing
 [v0.10.0 release page](https://github.com/IAFahim/sa-inbetween/releases/tag/v0.10.0) with `SHA256SUMS`
 (`sha256sum -c SHA256SUMS --ignore-missing`); unpack it into the project folder so it becomes `<project>/SaInbetween`.
 
-Optional, only if the project also uses Tl: `"com.tl.unity": "https://github.com/IAFahim/sa.git?path=/tl/unity/com.tl.unity#main"`.
+Optional, only if the project also uses Tl: `"com.tl.unity": "https://github.com/IAFahim/tl.git?path=/unity/com.tl.unity#main"`.
 The SA packages do not need it. With it, a generation timeline's Tl Settings (When it ends: Loop or Next) are honoured by Bake.
 
 ## Notes
