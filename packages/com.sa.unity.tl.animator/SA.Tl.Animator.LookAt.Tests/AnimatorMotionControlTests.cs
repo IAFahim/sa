@@ -229,6 +229,7 @@ namespace SA.Tl.Tests
                     director.Seek(0.5);
                     yield return null;
                     yield return null;
+                    Assert.That(director.BindingError, Is.Null);
                     director.Stop();
                     yield return null;
                     Assert.That(neighbor.GetCurrentAnimatorStateInfo(0).IsName(baseLayer.name + ".External"), Is.True);
