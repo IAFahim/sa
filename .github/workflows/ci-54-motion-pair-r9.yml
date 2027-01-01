@@ -1,0 +1,69 @@
+name: Capped motion cancellation differential
+on:
+  push:
+    branches: [ci/54-motion-pair-d456-r9]
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'IAFahim/sa' && github.event_name == 'push' && github.ref == 'refs/heads/ci/54-motion-pair-d456-r9' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER: '1'
+      MSBUILDDISABLENODEREUSE: '1'
+      UseSharedCompilation: 'false'
+      LANG: C.UTF-8
+      DOTNET_CLI_UI_LANGUAGE: en-US
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the source and exact comparison inputs
+        id: preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = d456f4da54c435f6959d3eb37a80d7f440fa92c3
+          test -z "$(git status --porcelain --untracked-files=all)"
+          diff -u <(printf '%s\n' $'A\t.github/workflows/ci-54-motion-pair-r9.yml' $'A\teng/scratch/partial-pair-54/common.patch' $'A\teng/scratch/partial-pair-54/compare.py' $'A\teng/scratch/partial-pair-54/erased.patch' $'A\teng/scratch/partial-pair-54/exact.patch' $'A\teng/scratch/partial-pair-54/mixed.patch' $'A\teng/scratch/partial-pair-54/owner.patch' $'A\teng/scratch/partial-pair-54/paired.patch') <(git diff-tree --no-commit-id --name-status -r HEAD | LC_ALL=C sort)
+          test ! -e "$RUNNER_TEMP/sa54-sdk"
+          test ! -L "$RUNNER_TEMP/sa54-sdk"
+          test ! -e "$RUNNER_TEMP/sa54-proof"
+          test ! -L "$RUNNER_TEMP/sa54-proof"
+          printf '%s\n' '73d29bab16aef450af8e8fbc219c533d1be271b8d2cf747e706b1a445f1ac644  eng/scratch/partial-pair-54/compare.py' 'a9b292cd1c98039824828cdd8287247f0b38d734b3a54b1b737bced286c949ff  eng/scratch/partial-pair-54/common.patch' '1423082fdfd034f87a81d556ffd39af7b114da8dc06858f40d8d48f3cff2ec9a  eng/scratch/partial-pair-54/owner.patch' '0d3879454438125d70f38c7eb3ed05b49767f6965424bdead52bc0cd2fbefbb1  eng/scratch/partial-pair-54/erased.patch' '97847d852267e18cf3e43fa07e79d8f76f4183b455cab7dc9640fe1da3b1b864  eng/scratch/partial-pair-54/paired.patch' '7d8973bbce82cd32cec1137cf59fa698127c80f9090f2af0e20be61f3a13cb0b  eng/scratch/partial-pair-54/mixed.patch' '6ce27ddb95353e7ba675e2c47c8417c33c319422dbb893eb66e1280837779885  eng/scratch/partial-pair-54/exact.patch' | sha256sum --strict -c -
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/sa54-sdk
+        with:
+          dotnet-version: '10.0.405'
+          skip-lts-prepass: true
+          cache: false
+      - name: Compare exact motion evaluator variants on both library frameworks
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DOTNET_ROOT="$RUNNER_TEMP/sa54-sdk"
+          export PATH="$DOTNET_ROOT:$PATH"
+          test "$(realpath -e "$DOTNET_ROOT")" = "$DOTNET_ROOT"
+          test "$(command -v dotnet)" = "$DOTNET_ROOT/dotnet"
+          test "$(dotnet --version)" = '10.0.405'
+          dotnet --list-runtimes | grep -F 'Microsoft.NETCore.App 10.0.16 '
+          awk '$1=="MemAvailable:" {print "available memory (KiB)",$2; ok=($2>=5480000)} END {exit !ok}' /proc/meminfo
+          df -Pk "$RUNNER_TEMP" | awk 'END {print "available space (KiB)",$4;exit !($4>=8388608)}'
+          python3 -I -B eng/scratch/partial-pair-54/compare.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled() && steps.preflight.outcome == 'success'
+        with:
+          name: sa54-r9-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/sa54-proof/*.json
+            ${{ runner.temp }}/sa54-proof/*.trx
+          if-no-files-found: error
+          retention-days: 7
