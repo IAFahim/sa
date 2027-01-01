@@ -83,19 +83,17 @@ namespace SA.Animation
                 if (window.PreserveVerticalOffset != 0)
                     error.Y = 0f;
                 var correction = error * stepFraction;
-                if (Scalar.IsFinite(window.MaxTranslationPerStep) && window.MaxTranslationPerStep > 0f)
+                var cap = window.MaxTranslationPerStep;
+                if (Scalar.IsFinite(cap) && cap >= Scalar.MagnitudeEpsilon)
                 {
                     var lenSq = correction.LengthSquared;
-                    var maxSq = window.MaxTranslationPerStep * window.MaxTranslationPerStep;
-                    if (window.MaxTranslationPerStep < Scalar.MagnitudeEpsilon && Scalar.IsFinite(lenSq))
-                        finalDelta = TinyCapDelta(finalDelta, correction, lenSq, maxSq, window.MaxTranslationPerStep);
-                    else
-                    {
-                        if (lenSq > maxSq && lenSq > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
-                            correction = correction * (window.MaxTranslationPerStep / (float)Math.Sqrt(lenSq));
-                        finalDelta = finalDelta + correction;
-                    }
+                    var maxSq = cap * cap;
+                    if (lenSq > maxSq && lenSq > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
+                        correction = correction * (cap / (float)Math.Sqrt(lenSq));
+                    finalDelta = finalDelta + correction;
                 }
+                else if (cap > 0f && Scalar.IsFinite(cap))
+                    finalDelta = SmallCapDelta(finalDelta, correction, cap);
                 else
                     finalDelta = finalDelta + correction;
             }
@@ -114,6 +112,19 @@ namespace SA.Animation
                 Alpha = nextAlpha,
                 Active = 1
             };
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static Float3 SmallCapDelta(Float3 delta, Float3 correction, float cap)
+        {
+            var lenSq = correction.LengthSquared;
+            var maxSq = cap * cap;
+            if (Scalar.IsFinite(lenSq))
+                return TinyCapDelta(delta, correction, lenSq, maxSq, cap);
+            // Keep the original result for a non-finite squared length.
+            if (lenSq > maxSq && lenSq > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
+                correction = correction * (cap / (float)Math.Sqrt(lenSq));
+            return delta + correction;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

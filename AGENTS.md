@@ -112,7 +112,7 @@ unity command --result-only [--timeout <seconds>] <group> <name> [--arg value ..
 | Group and name | Use |
 |---|---|
 | `script recompile`, `script recompile_status` | compile. `eng/unity.sh compile` wraps both and polls |
-| `script eval_file --file x.cs` | run C# in the Editor. The last statement must `return` a string. Use fully qualified names (`UnityEditor.AssetDatabase`, not `using`). `eng/unity.sh eval` wraps it |
+| `script eval --file x.cs` | run C# in the Editor. The last statement must `return` a string. Use fully qualified names (`UnityEditor.AssetDatabase`, not `using`). `eng/unity.sh eval` wraps it |
 | `test run --mode EditMode --filter <assembly> --filter-type assembly [--include_explicit true]` | tests. `eng/unity.sh test <assembly>` wraps it and prints failures |
 | `scene open --path Assets/...unity`, `scene get_hierarchy`, `scene save` | scenes |
 | `editor.playmode start`, `editor.playmode stop` | Play mode |

@@ -25,9 +25,25 @@ if args[:len(prefix)] != prefix:
     sys.exit(70)
 tail = args[len(prefix):]
 if tail == ["console", "get", "--tail", "1"]:
-    sys.exit(4 if mode == "unreachable" else 0)
+    sys.exit(4 if mode in ("unreachable", "eval-unreachable") else 0)
 if tail == ["console", "clear"]:
     sys.exit(5 if mode == "clear-failed" else 0)
+if mode.startswith("eval-"):
+    if len(tail) != 6 or tail[:5] != ["--timeout", "300", "script", "eval", "--file"]:
+        print("Unknown script command or arguments", file=sys.stderr)
+        sys.exit(13)
+    path = Path(tail[5])
+    if path.read_text(encoding="utf-8") != 'return "offline recorder";\n':
+        sys.exit(72)
+    failure = {"eval-failed": (6, "COMPILATION_ERROR"), "eval-timeout": (14, "TIMEOUT"),
+               "eval-unknown": (13, "Unknown command")}.get(mode)
+    if failure is not None:
+        print(failure[1], file=sys.stderr)
+        sys.exit(failure[0])
+    if mode != "eval-pass":
+        sys.exit(73)
+    print(json.dumps({"result": "offline recorder"}))
+    sys.exit(0)
 if "--filter_type" in tail:
     print("Unrecognized command or argument '--filter_type'.", file=sys.stderr)
     sys.exit(2)
@@ -169,7 +185,7 @@ sys.exit(9 if case == "cli-failed-json" else 0)
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "Requires Linux Bash and flock")
 class UnityWrapperTests(unittest.TestCase):
-    def run_wrapper(self, mode, *extra):
+    def run_wrapper(self, mode, *extra, eval_path=None, absolute=False):
         bash = shutil.which("bash")
         flock = shutil.which("flock")
         self.assertIsNotNone(bash)
@@ -197,19 +213,29 @@ class UnityWrapperTests(unittest.TestCase):
             if "LD_LIBRARY_PATH" in os.environ:
                 env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
             self.assertEqual(shutil.which("unity", path=env["PATH"]), str(unity))
+            if eval_path is None:
+                operation = ["test", "SA.Tests", *extra]
+            else:
+                script = project / eval_path
+                script.parent.mkdir(parents=True)
+                script.write_text('return "offline recorder";\n', encoding="utf-8")
+                operation = ["eval", str(script) if absolute else eval_path]
             result = subprocess.run(
-                [str(Path(bash).resolve()), str(ROOT / "eng/unity.sh"), "test", "SA.Tests", *extra],
+                [str(Path(bash).resolve()), str(ROOT / "eng/unity.sh"), *operation],
                 env=env, capture_output=True, text=True, timeout=10,
             )
             recorded = [json.loads(line) for line in calls.read_text(encoding="utf-8").splitlines()]
             prefix = ["command", "--caller", "plugin", "--skill", "unity-cli", "--project-path",
                       str(project), "--result-only"]
-            expected = [
-                prefix + ["console", "get", "--tail", "1"],
-                prefix + ["console", "clear"],
-                prefix + ["--timeout", "540", "test", "run", "--mode", "EditMode",
-                          "--filter", "SA.Tests", "--filter-type", "assembly", *extra],
-            ]
+            expected = [prefix + ["console", "get", "--tail", "1"]]
+            if eval_path is None:
+                expected.extend([
+                    prefix + ["console", "clear"],
+                    prefix + ["--timeout", "540", "test", "run", "--mode", "EditMode",
+                              "--filter", "SA.Tests", "--filter-type", "assembly", *extra],
+                ])
+            else:
+                expected.append(prefix + ["--timeout", "300", "script", "eval", "--file", operation[1]])
             return result, recorded, expected
 
     def test_forwards_hyphenated_filter_and_extra_args(self):
@@ -424,6 +450,33 @@ class UnityWrapperTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(recorded, expected)
         self.assertIn("CLI test command failed", result.stderr)
+
+    def test_eval_uses_pipeline_file_command_without_changing_path_or_result(self):
+        for absolute in (False, True):
+            with self.subTest(absolute=absolute):
+                result, recorded, expected = self.run_wrapper(
+                    "eval-pass", eval_path="Agent Scripts/probe [one].cs", absolute=absolute)
+                self.assertEqual(recorded, expected)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(json.loads(result.stdout), {"result": "offline recorder"})
+
+    def test_eval_failures_are_not_retried(self):
+        for mode, code, diagnostic in (("eval-failed", 6, "COMPILATION_ERROR"),
+                                        ("eval-timeout", 14, "TIMEOUT"),
+                                        ("eval-unknown", 13, "Unknown command")):
+            with self.subTest(mode=mode):
+                result, recorded, expected = self.run_wrapper(
+                    mode, eval_path="Agent Scripts/probe [one].cs")
+                self.assertEqual(recorded, expected)
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                self.assertIn(diagnostic, result.stderr)
+
+    def test_unreachable_editor_stops_before_eval(self):
+        result, recorded, expected = self.run_wrapper(
+            "eval-unreachable", eval_path="Agent Scripts/probe [one].cs")
+        self.assertEqual(recorded, expected[:1])
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("Unity Editor is not running", result.stderr)
 
 
 if __name__ == "__main__":
