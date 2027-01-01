@@ -981,6 +981,71 @@ namespace SA.Tests
             Assert.AreEqual(expectedBits, BitConverter.SingleToInt32Bits(manager.GetBuffer<ShapeScalar>(rig, true)[bone].Value));
         }
 
+        [TestCase(1, 49, 0x3fd3094c)]
+        [TestCase(-1, 49, 0x3f1b4598)]
+        [TestCase(1, 53, 0x3fd3094c)]
+        [TestCase(-1, 53, 0x3f1b4598)]
+        public void OrdinaryLengthCancellationWithAdditiveOffsetsCommitsInBurst(int sign, int additiveBone, int expectedBits)
+        {
+            const int bone = 49;
+            using var scene = new Shaped { Stage = new SharedFamilyJobTests.Stage { World = new World("SA.ShapeMixedLength") } };
+            var stage = scene.Stage;
+            var reference = SharedFamilyBake.CanonicalReferencePoses();
+            var parents = SharedFamilyBake.CanonicalParentsArray();
+            var table = SharedFamilyJobTests.FullTable(stage, reference, parents);
+            var clip = SharedFamilyJobTests.Clip(stage, reference, 9, 1d, 0f, 0d);
+            var delta = new Float3(.03125f, 0f, 0f);
+            var definition = Definition(scene, 38u, table.Value.Target,
+                new ShapeMarker(50, new Float3(0f, -0.1f, 0f)), new ShapeMarker(54, new Float3(0f, -0.1f, 0f)),
+                new[] { new ShapeChannel(7u, 0f, 1f, 0f, 0f), new ShapeChannel(8u, 0f, 1f, 0f, 0f), new ShapeChannel(9u, 0f, 1f, 0f, 0f) },
+                new[] { new OffsetEffect(0, bone, Float3.Zero, sign * .5f), new OffsetEffect(1, bone, Float3.Zero, 1073741824f),
+                    new OffsetEffect(1, bone, Float3.Zero, -1073741824f), new OffsetEffect(2, additiveBone, delta, 0f) },
+                Array.Empty<SkinEffect>(), Array.Empty<ShapeMorph>(), Array.Empty<MorphEffect>(), .5f, 2f);
+            var rig = Shape(scene, SharedFamilyJobTests.Rig(stage, parents, table, new[] { clip }, new[] { 1f }, 0f), definition, false);
+            var manager = stage.World.EntityManager;
+            stage.System = stage.World.GetOrCreateSystemManaged<SharedFamilySystem>();
+            scene.Timeline = stage.World.GetOrCreateSystemManaged<ShapeTimelineSystem>();
+
+            scene.Step(0f);
+            scene.Step(1f / 60f);
+            var initial = manager.GetComponentData<ShapePoseState>(rig);
+            Assert.AreEqual(1, initial.Native);
+            Assert.AreEqual(1, initial.HasGeometry);
+            Assert.AreEqual(AnimationError.None, initial.Smooth);
+            Assert.AreEqual(0UL, manager.GetComponentData<ShapeState>(rig).Revision);
+            foreach (var index in new[] { bone, 53 })
+            {
+                Assert.AreEqual(1f, manager.GetBuffer<ShapeScalar>(rig, true)[index].Value);
+                Assert.AreEqual(reference[index].Position, manager.GetBuffer<ShapeBoneOffset>(rig, true)[index].Value);
+            }
+            Request(scene, 0, 7u, 1f);
+            Request(scene, 0, 8u, 1f);
+            ulong revision = 0;
+            foreach (var amount in new[] { 0f, 1f, 0f, .5f })
+            {
+                Request(scene, 0, 9u, amount);
+                scene.Step(1f / 60f);
+                var actual = manager.GetComponentData<ShapePoseState>(rig);
+                Assert.AreEqual(1, actual.Native, "the mixed recovery did not execute as native code");
+                Assert.AreEqual(1, actual.HasGeometry);
+                Assert.AreEqual(AnimationError.None, actual.Smooth);
+                Assert.AreEqual(++revision, manager.GetComponentData<ShapeState>(rig).Revision);
+                Assert.AreEqual(revision, actual.Geometry.Revision);
+                var channels = manager.GetBuffer<ShapeChannelState>(rig, true);
+                Assert.AreEqual(1f, channels[0].Value);
+                Assert.AreEqual(1f, channels[1].Value);
+                Assert.AreEqual(amount, channels[2].Value);
+                Assert.AreEqual(0f, channels[2].Velocity);
+                foreach (var index in new[] { bone, 53 })
+                {
+                    var bits = index == bone ? expectedBits : 0x3f800000;
+                    var expected = reference[index].Position * BitConverter.Int32BitsToSingle(bits) + (index == additiveBone ? delta * amount : Float3.Zero);
+                    Assert.AreEqual(bits, BitConverter.SingleToInt32Bits(manager.GetBuffer<ShapeScalar>(rig, true)[index].Value));
+                    Assert.AreEqual(expected, manager.GetBuffer<ShapeBoneOffset>(rig, true)[index].Value);
+                }
+            }
+        }
+
         [Test]
         public void TheShapePaletteStagingHoldsOnlyShapedSkins()
         {
