@@ -6,7 +6,7 @@ Two Robot Kyles in one scene, running headless-verified in Unity 7000.0.0a12.
 
 **Left, inertialized transitions.** Idle, walk, run and sprint switch every four seconds with a 0.4 s inertialized request and no transition clips. The previous clip is not kept alive.
 
-**Right, automatic ragdoll.** One `RagdollAuthoring` component. A light shove, a shove from the front, a head hit and a knockdown arrive on a timer (keys 1 to 4 do the same). Small hits stagger and recover; the knockdown goes limp, lies on the floor for four seconds, then resets and stands.
+**Right, automatic ragdoll.** One `RagdollAuthoring` component. A light shove, a shove from the front, a head hit and a knockdown arrive on a timer (keys 1 to 4 do the same). Small hits stagger and recover; the knockdown goes limp, lies on the floor for four seconds, then resets and stands. Kyle has no get-up clip; the UAL demo gets up from its back instead.
 
 ## Verified
 
@@ -33,5 +33,5 @@ Frames in the image above come from `capture game_view` of the same run.
 - It is **physical animation**, not a GTA-style balance controller. Standing comes from tracking toward the animation. Nothing steps, braces or catches a fall.
 - The controller port (`SA.ReactionControl`, packets R1 to R8) is merged and tested but **not connected** to this demo.
 - Cone-and-twist joint limits are unstable under a hard knockdown, so the demo uses ball joints. Limp limbs can bend further than a person's would.
-- There is no get-up animation, so recovery is a reset.
+- Get-up works from the back only. The UAL demo plays it when the character lands on its back; face down or on its side it stays down. A character with no get-up clip blends back to its animation instead.
 - Single character measured; no crowd or frame-time figures exist for this path.

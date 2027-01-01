@@ -7,7 +7,7 @@ Physics-driven characters for Unity Physics (Entities 6.7, Unity 7000.0).
 - `RagdollAuthoring` on a rig builds a 15-body ragdoll automatically: colliders, masses (published segment fractions), joints and per-joint drives. A humanoid Animator is used when there is one; otherwise the names are mapped by `SA.Humanoid` and validated (Robot Kyle is a generic rig and works that way).
 - Each tick the ragdoll is pulled toward the animation by two things: per-joint angular drives (`PoseDriveSystem`) and velocity tracking of every body toward its animated pose (`PoseTrackSystem`). Strength scales both.
 - `RagdollHit` buffer elements push the character. The impulse spreads over the whole body by mass, a share goes to the struck body, and strength drops with the size of the hit. A big enough hit makes the character limp.
-- After `LimpSeconds` the ragdoll is reset to the animation pose and strength ramps back.
+- After `LimpSeconds` a character with no get-up clip is reset to the animation pose and strength ramps back. With a clip it gets up from its back instead (see Limits).
 - Bones keep their animated lengths. Physics supplies rotations, plus the pelvis translation which moves the whole skeleton.
 
 ## Setup
@@ -28,5 +28,5 @@ Tap **Shove**, **Front**, **Head** or **Knockdown**, or press 1 to 4. Tap **Auto
 
 - Not a balance controller. The character stands because it is tracked toward its animation, not because it steps or shifts weight. The ported balance code in `SA.ReactionControl` is merged but not wired in.
 - Joints are cone-and-twist with limits in the range of Unity's own ragdoll wizard (cone up to 63 degrees, twist -50 to 70). Cones near 170 degrees explode under a hard knockdown; `RagdollAuthoring.JointMode` 1 gives ball-and-socket.
-- No get-up animation: after a knockdown the pose is reset.
+- Get-up from the back only. With a clip in **Get Up From Back** (the UAL demo sets one), a character that lies on its back gets up where it lies. Face down or on its side it stays down and the Console says why. Without a clip it blends back to the animation where it stood.
 - One unit-scale rig per ragdoll; pooled instances share collision groups.
