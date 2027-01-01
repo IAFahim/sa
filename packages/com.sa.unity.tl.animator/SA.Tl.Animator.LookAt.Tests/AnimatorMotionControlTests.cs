@@ -17,7 +17,7 @@ namespace SA.Tl.Tests
 {
     public sealed class AnimatorMotionControlTests
     {
-        enum StopMode { Continue, Evaluated, Queued, RootMotion, Disabled, Inactive, ActionOnly, Reentrant, Rebind, RebindControl }
+        enum StopMode { Continue, Evaluated, Queued, RootMotion, Disabled, Inactive, ActionOnly, Reentrant, Rebind, RebindControl, Removed }
 
         Scene stage;
         AsyncOperation stageUnload;
@@ -91,6 +91,13 @@ namespace SA.Tl.Tests
         {
             yield return new EnterPlayMode();
             yield return RunMatching(StopMode.Rebind);
+        }
+
+        [UnityTest]
+        public IEnumerator DestroyingTheDrivenActorLeavesItsNeighborAlone()
+        {
+            yield return new EnterPlayMode();
+            yield return RunMatching(StopMode.Removed);
         }
 
         [UnityTest]
@@ -206,6 +213,26 @@ namespace SA.Tl.Tests
                     Assert.That(animator.GetCurrentAnimatorStateInfo(1).IsName("Action.Turn"), Is.True);
                     animator.Update(0);
                     Assert.That(animator.GetCurrentAnimatorStateInfo(1).IsName("Action.External Action"), Is.True);
+                }
+                else if (stop == StopMode.Removed)
+                {
+                    var neighbor = Object.Instantiate(actor, host.transform).GetComponent<Animator>();
+                    neighbor.Rebind();
+                    neighbor.Update(0);
+                    neighbor.Play(baseLayer.name + ".External", 0, 0.5f);
+                    neighbor.SetLayerWeight(1, 0.75f);
+                    neighbor.Update(0);
+                    director.Seek(0.125);
+                    animator.Update(0);
+                    Expect("Sprint", 0.25f);
+                    Object.DestroyImmediate(actor);
+                    director.Seek(0.5);
+                    yield return null;
+                    yield return null;
+                    director.Stop();
+                    yield return null;
+                    Assert.That(neighbor.GetCurrentAnimatorStateInfo(0).IsName(baseLayer.name + ".External"), Is.True);
+                    Assert.That(neighbor.GetLayerWeight(1), Is.EqualTo(0.75f).Within(0.001f));
                 }
                 else if (stop != StopMode.Continue)
                 {

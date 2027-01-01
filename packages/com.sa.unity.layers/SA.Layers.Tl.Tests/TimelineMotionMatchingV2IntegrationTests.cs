@@ -288,5 +288,66 @@ namespace SA.Layers.Tests
                 DisposeAssets(skeleton, clips, masks, skin);
             }
         }
+
+        [Test]
+        public void TimelineMotionWarpOnADestroyedActorLeavesItsNeighborAndStartsAReplacementClean()
+        {
+            BuildMirroredHumanoidRigAndClips(out var skeleton, out var clips, out var masks, out var skin, out _);
+            using var world = new World("SA.Layers.Tests.WarpRemoval");
+            var manager = world.EntityManager;
+            try
+            {
+                var bridge = world.CreateSystem<PostAnimBridgeSystem>();
+                Entity Warped(float at, float offset)
+                {
+                    var actor = manager.CreateEntity(typeof(Rig), typeof(LocalTransform), typeof(MotionBlackboard), typeof(MotionWarpTarget), typeof(TimelineMotionWarpState));
+                    manager.SetComponentEnabled<MotionWarpTarget>(actor, false);
+                    manager.SetComponentData(actor, new Rig { Value = skeleton });
+                    manager.SetComponentData(actor, LocalTransform.FromPosition(at, 0f, 0f));
+                    manager.SetComponentData(actor, MotionBlackboard.Default);
+                    var cBuf = manager.AddBuffer<ClipAsset>(actor);
+                    foreach (var c in clips) cBuf.Add(c);
+                    var sBuf = manager.AddBuffer<ClipState>(actor);
+                    sBuf.Add(new ClipState { Clip = Names.ClipAt(clips, 0), Layer = 0, Wrap = global::SA.Wrap.Clamp, Phase = 0.2f, Weight = 1f, Fade = 1f, Speed = 1f });
+                    manager.SetComponentData(actor, new TimelineMotionWarpState
+                    {
+                        TargetLocalOffset = new float3(offset, 0f, 0f),
+                        WatchLayer = 0,
+                        StartPhase = 0.1f,
+                        EndPhase = 1f,
+                        WarpTranslation = true,
+                        Active = true,
+                        Version = 1
+                    });
+                    return actor;
+                }
+                void Update()
+                {
+                    bridge.Update(world.Unmanaged);
+                    manager.CompleteAllTrackedJobs();
+                }
+                float Target(Entity actor) => manager.GetComponentData<MotionWarpTarget>(actor).TargetPosition.x;
+
+                var first = Warped(1f, 2f);
+                var neighbor = Warped(10f, 5f);
+                Update();
+                Assert.That(Target(first), Is.EqualTo(3f).Within(1e-4f));
+                Assert.That(Target(neighbor), Is.EqualTo(15f).Within(1e-4f));
+
+                manager.DestroyEntity(first);
+                Update();
+                Assert.That(manager.IsComponentEnabled<MotionWarpTarget>(neighbor), Is.True);
+                Assert.That(Target(neighbor), Is.EqualTo(15f).Within(1e-4f));
+
+                var replacement = Warped(20f, 2f);
+                Update();
+                Assert.That(Target(replacement), Is.EqualTo(22f).Within(1e-4f));
+                Assert.That(Target(neighbor), Is.EqualTo(15f).Within(1e-4f));
+            }
+            finally
+            {
+                DisposeAssets(skeleton, clips, masks, skin);
+            }
+        }
     }
 }
