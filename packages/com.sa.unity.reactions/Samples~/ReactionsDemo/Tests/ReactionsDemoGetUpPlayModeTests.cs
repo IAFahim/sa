@@ -159,6 +159,7 @@ namespace SA.Reactions.Samples.Tests
             yield return TearDown();
             manager.CompleteAllTrackedJobs();
             Assert.AreEqual(0, Owned(manager), "Closing the demo removes every body and joint.");
+            Assert.AreEqual(0, Retired(manager), "Closing the demo leaves no cleanup entity.");
 
             yield return OpenDemo(ready => session = ready);
             Assert.AreEqual(bodies, OwnedBy(manager, session.Rig), "The second opening builds the same set.");
