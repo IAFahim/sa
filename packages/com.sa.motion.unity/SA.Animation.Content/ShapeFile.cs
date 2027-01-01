@@ -116,18 +116,11 @@ namespace SA.Animation.Content
             for (int i = 0; i < bones.Length; i++)
             {
                 string candidate = targetBones[i];
-                if (string.IsNullOrEmpty(candidate))
+                if (string.IsNullOrEmpty(candidate) || !ContentIdentity.WellFormed(candidate))
                 {
                     return AnimationError.InvalidTable;
                 }
-                try
-                {
-                    candidate = candidate.Normalize(NormalizationForm.FormC);
-                }
-                catch (ArgumentException)
-                {
-                    return AnimationError.InvalidTable;
-                }
+                candidate = candidate.Normalize(NormalizationForm.FormC);
                 for (int j = 0; j < i; j++)
                 {
                     if (bones[j].Equals(candidate, StringComparison.Ordinal))
@@ -140,7 +133,7 @@ namespace SA.Animation.Content
             string[] mesh = new string[meshMorphs.Length];
             for (int i = 0; i < mesh.Length; i++)
             {
-                if (meshMorphs[i] == null)
+                if (meshMorphs[i] == null || !ContentIdentity.WellFormed(meshMorphs[i]))
                 {
                     return AnimationError.InvalidTable;
                 }
@@ -411,7 +404,7 @@ namespace SA.Animation.Content
             size += 4;
             for (int i = 0; i < morphNames.Length; i++)
             {
-                if (morphNames[i] == null)
+                if (morphNames[i] == null || !ContentIdentity.WellFormed(morphNames[i]))
                 {
                     return AnimationError.InvalidFormat;
                 }
@@ -982,7 +975,7 @@ namespace SA.Animation.Content
                     if (c == '"')
                     {
                         value = builder.ToString();
-                        return AnimationError.None;
+                        return ContentIdentity.WellFormed(value) ? AnimationError.None : AnimationError.InvalidFormat;
                     }
                     if (c == '\\')
                     {
