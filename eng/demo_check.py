@@ -1,4 +1,5 @@
 import csv
+import json
 import os
 import subprocess
 import sys
@@ -25,8 +26,22 @@ seconds = args[0] if args else "30"
 telemetry = project / "Temp/sa/demo_telemetry.csv"
 
 
+class UnityError(RuntimeError):
+    def __init__(self, args, result):
+        self.code = result.returncode
+        message = f"Unity {' '.join(args[:2])} failed (exit {self.code}): {result.stderr.strip()}\n{result.stdout.strip()}"
+        if args == ("editor.playmode", "start") and self.code in (6, 14):
+            message += "\nPlay may have started; check the Editor before another run. Start was not retried."
+        if args == ("editor.playmode", "stop"):
+            message += "\nPlay state is unconfirmed; check the Editor before another run. Stop was not retried."
+        super().__init__(message)
+
+
 def unity(*args, timeout=120):
-    return subprocess.run(["unity", "command", "--caller", "plugin", "--skill", "unity-cli", "--project-path", str(project), "--result-only", f"--timeout={timeout}", *args], cwd=project, capture_output=True, text=True)
+    result = subprocess.run(["unity", "command", "--caller", "plugin", "--skill", "unity-cli", "--project-path", str(project), "--result-only", f"--timeout={timeout}", *args], cwd=project, capture_output=True, text=True)
+    if result.returncode:
+        raise UnityError(args, result)
+    return result.stdout
 
 
 SET_STOP = """
@@ -37,17 +52,16 @@ foreach (var behaviour in UnityEngine.Object.FindObjectsByType<UnityEngine.MonoB
     var serialized = new UnityEditor.SerializedObject(behaviour);
     serialized.FindProperty("StopAfterSeconds").floatValue = SECONDS;
     serialized.ApplyModifiedPropertiesWithoutUndo();
-    return "stop after " + SECONDS;
+    return "stop configured";
 }
 return "no ReactionsDemo in the open scene";
 """
 
 
 def set_stop_after(seconds):
-    with tempfile.TemporaryDirectory() as directory:
-        code = Path(directory) / "stop.cs"
-        code.write_text(SET_STOP.replace("SECONDS", f"{float(seconds)}f"))
-        return unity("script", "eval_file", "--file", str(code)).stdout
+    if run_code(SET_STOP.replace("SECONDS", f"{float(seconds)}f"), timeout=120) != "stop configured":
+        raise RuntimeError("ReactionsDemo did not acknowledge the stop time")
+    print(f"stop after {seconds}")
 
 
 PAUSE = """
@@ -90,52 +104,82 @@ for (var i = 0; i < FRAMES; i++)
     presentation.Update();
 }
 System.AppDomain.CurrentDomain.SetData("sa.clock", clock);
-return "clock=" + clock.ToString("F2");
+return "stepped=" + FRAMES;
 """
 
 
 def run_code(text, timeout=240):
     with tempfile.TemporaryDirectory() as directory:
-        code = Path(directory) / "snippet.cs"
-        code.write_text(text)
-        return unity("script", "eval_file", "--file", str(code), timeout=timeout).stdout
+        code = Path(directory).resolve() / "snippet.cs"
+        code.write_text(text, encoding="utf-8")
+        result = json.loads(unity("script", "eval", "--file", str(code), timeout=timeout))
+    if isinstance(result, dict):
+        if result.get("errorCode") is not None:
+            raise RuntimeError(f"Unity eval failed: {result['errorCode']}")
+        result = result.get("result")
+    if not isinstance(result, str):
+        raise RuntimeError("Unity eval did not return a string")
+    return result
+
+
+def run_play(action):
+    unity("editor.playmode", "start")
+    try:
+        action()
+    except BaseException:
+        try:
+            unity("editor.playmode", "stop")
+        except Exception as cleanup:
+            print(f"Demo cleanup failed: {cleanup}", file=sys.stderr)
+        raise
+    unity("editor.playmode", "stop")
+
+
+def wait_for_telemetry(polls):
+    for _ in range(polls):
+        if telemetry.is_file():
+            return
+        time.sleep(0.5)
+    raise RuntimeError("Timed out waiting for demo telemetry")
 
 
 def play_throttled():
-    unity("editor.playmode", "start")
-    for _ in range(480):
-        if telemetry.exists():
-            break
-        time.sleep(0.5)
-    unity("editor.playmode", "stop")
+    run_play(lambda: wait_for_telemetry(480))
 
 
 def play_stepped(game_seconds):
-    unity("editor.playmode", "start")
-    for _ in range(240):
-        if '"paused"' in run_code(PAUSE):
-            break
-        time.sleep(0.5)
-    remaining = int(float(game_seconds) * 60)
-    while remaining > 0:
-        chunk = min(600, remaining)
-        run_code(STEP.replace("FRAMES", str(chunk)))
-        remaining -= chunk
-    unity("editor.playmode", "stop")
-    for _ in range(40):
-        if telemetry.exists():
-            break
-        time.sleep(0.5)
+    def advance():
+        for _ in range(240):
+            result = run_code(PAUSE)
+            if result == "paused":
+                break
+            if result != "waiting":
+                raise RuntimeError(f"Unexpected pause result: {result}")
+            time.sleep(0.5)
+        else:
+            raise RuntimeError("Timed out waiting to pause the demo")
+        remaining = int(float(game_seconds) * 60)
+        while remaining > 0:
+            chunk = min(600, remaining)
+            if run_code(STEP.replace("FRAMES", str(chunk))) != f"stepped={chunk}":
+                raise RuntimeError(f"Demo did not acknowledge {chunk} stepped frames")
+            remaining -= chunk
+    run_play(advance)
+    wait_for_telemetry(40)
 
 
-unity("scene", "open", "--path", scene)
-telemetry.unlink(missing_ok=True)
-if stepped:
-    play_stepped(seconds)
-else:
-    print(set_stop_after(seconds).strip())
-    play_throttled()
-unity("scene", "open", "--path", scene)
+try:
+    unity("scene", "open", "--path", scene)
+    telemetry.unlink(missing_ok=True)
+    if stepped:
+        play_stepped(seconds)
+    else:
+        set_stop_after(seconds)
+        play_throttled()
+    unity("scene", "open", "--path", scene)
+except UnityError as error:
+    print(error, file=sys.stderr)
+    sys.exit(error.code)
 rows = [{k: (float(v) if k not in ("mode", "event") else v) for k, v in row.items()} for row in csv.DictReader(telemetry.open())]
 if not rows:
     print("no telemetry rows")
