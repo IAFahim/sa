@@ -839,6 +839,329 @@ namespace SA.Tests
             AssertWarpBits(result.Predicted, 0u, y, 0u, "predicted");
         }
 
+        struct StrictTinyWarpInput
+        {
+            public Float3 Position;
+            public Float3 Root;
+            public Float3 Target;
+            public float Cap;
+            public float PreviousPhase;
+            public float NextPhase;
+            public float StartPhase;
+            public float EndPhase;
+            public byte PreserveVertical;
+        }
+
+        struct StrictTinyWarpResult
+        {
+            public int Native;
+            public StrictTinyWarpInput Input;
+            public Float3 Correction;
+            public Float3 OldCorrection;
+            public Float3 Old;
+            public float PreviousAlpha;
+            public float NextAlpha;
+            public float Fraction;
+            public float LengthSquared;
+            public double CorrectionLength;
+            public double RoundedSquared;
+            public double Bound;
+            public double TailX;
+            public double TailY;
+            public float Gap32;
+            public float Margin32;
+            public MotionWarpStep Step;
+        }
+
+        [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Strict)]
+        struct StrictTinyWarpJob : IJob
+        {
+            [ReadOnly] public NativeArray<StrictTinyWarpInput> Input;
+            public NativeArray<StrictTinyWarpResult> Result;
+
+            [BurstDiscard]
+            static void Managed(ref int native) => native = 0;
+
+            static double DifferenceTail(double a, double b, double difference)
+            {
+                var tail = difference - a;
+                return (a - (difference - tail)) + (b - tail);
+            }
+
+            public void Execute()
+            {
+                var input = Input[0];
+                var result = new StrictTinyWarpResult { Native = 1, Input = input };
+                Managed(ref result.Native);
+                result.PreviousAlpha = MotionWarp.SmoothAlpha(input.PreviousPhase, input.StartPhase, input.EndPhase);
+                result.NextAlpha = MotionWarp.SmoothAlpha(input.NextPhase, input.StartPhase, input.EndPhase);
+                var remaining = 1f - result.PreviousAlpha;
+                var fraction = remaining > 1e-4f ? (result.NextAlpha - result.PreviousAlpha) / remaining : 1f;
+                result.Fraction = fraction < 0f ? 0f : fraction > 1f ? 1f : fraction;
+                var error = input.Target - (input.Position + input.Root);
+                if (input.PreserveVertical != 0)
+                    error.Y = 0f;
+                result.Correction = error * result.Fraction;
+                result.LengthSquared = result.Correction.LengthSquared;
+                double cx = result.Correction.X, cy = result.Correction.Y, cz = result.Correction.Z;
+                result.CorrectionLength = Math.Sqrt(cx * cx + cy * cy + cz * cz);
+                result.OldCorrection = result.Correction;
+                if (result.LengthSquared > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
+                    result.OldCorrection = result.OldCorrection * (input.Cap / (float)Math.Sqrt(result.LengthSquared));
+                result.Old = input.Root + result.OldCorrection;
+                var x = (double)result.Old.X - input.Root.X;
+                var y = (double)result.Old.Y - input.Root.Y;
+                var z = (double)result.Old.Z - input.Root.Z;
+                result.RoundedSquared = x * x + y * y + z * z;
+                result.Bound = (double)input.Cap * input.Cap;
+                result.TailX = DifferenceTail(result.Old.X, -(double)input.Root.X, x);
+                result.TailY = DifferenceTail(result.Old.Y, -(double)input.Root.Y, y);
+                var roundedBound = input.Cap * input.Cap;
+                result.Gap32 = (result.Old - input.Root).LengthSquared - roundedBound;
+                result.Margin32 = roundedBound * (1f / (1 << 19)) + 32f * 1.17549435e-38f;
+                var window = new MotionWarpWindow
+                {
+                    TargetPosition = input.Target,
+                    StartPhase = input.StartPhase,
+                    EndPhase = input.EndPhase,
+                    WarpTranslation = 1,
+                    PreserveVerticalOffset = input.PreserveVertical,
+                    MaxTranslationPerStep = input.Cap
+                };
+                result.Step = MotionWarp.EvaluateStep(input.Position, Quaternion.Identity,
+                    input.PreviousPhase, input.NextPhase, window, input.Root);
+                Result[0] = result;
+            }
+        }
+
+        static System.Numerics.BigInteger TinyWarpUnits(float value)
+        {
+            var bits = WarpBits(value);
+            var exponent = (int)((bits >> 23) & 255u);
+            Assert.AreNotEqual(255, exponent);
+            System.Numerics.BigInteger significand = bits & 0x007fffffu;
+            if (exponent != 0)
+                significand = (significand + 0x00800000) << (exponent - 1);
+            return (bits & 0x80000000u) != 0 ? -significand : significand;
+        }
+
+        static System.Numerics.BigInteger TinyWarpAppliedSquared(Float3 before, Float3 after)
+        {
+            var x = TinyWarpUnits(after.X) - TinyWarpUnits(before.X);
+            var y = TinyWarpUnits(after.Y) - TinyWarpUnits(before.Y);
+            var z = TinyWarpUnits(after.Z) - TinyWarpUnits(before.Z);
+            return x * x + y * y + z * z;
+        }
+
+        [TestCase(false, 0)]
+        [TestCase(false, 1)]
+        [TestCase(false, 2)]
+        [TestCase(false, 3)]
+        [TestCase(false, 4)]
+        [TestCase(false, 5)]
+        [TestCase(true, 0)]
+        [TestCase(true, 1)]
+        [TestCase(true, 2)]
+        [TestCase(true, 3)]
+        [TestCase(true, 4)]
+        [TestCase(true, 5)]
+        public void BurstStrictTinyFiniteWarpPreservesExactAppliedCap(bool negative, int row)
+        {
+            var root = Float3.Zero;
+            uint tx, ty, tz = 0, cap, rawLength, margin, ex, ey, ez = 0;
+            switch (row)
+            {
+                case 0:
+                    tx = 0x30800000u;
+                    ty = 0x12800000u;
+                    cap = 0x30800000u;
+                    rawLength = 0x21800000u;
+                    margin = 0x18000000u;
+                    ex = 0x307ffffeu;
+                    ey = 0x127ffffeu;
+                    break;
+                case 1:
+                    root = new Float3(WarpValue(0x17200000u, !negative), WarpValue(0x17c00000u, negative), 0f);
+                    tx = 0x32400000u;
+                    ty = 0x31a00000u;
+                    cap = 0x32500000u;
+                    rawLength = 0x25290000u;
+                    margin = 0x1ba90000u;
+                    ex = 0x323ffffeu;
+                    ey = 0x319ffffeu;
+                    break;
+                case 2:
+                case 3:
+                    if (row == 3)
+                        root.X = WarpValue(0x12800000u, !negative);
+                    tx = 0x31400000u;
+                    ty = 0x31800000u;
+                    cap = 0x31a00000u;
+                    rawLength = 0x23c80000u;
+                    margin = 0x1a480000u;
+                    ex = row == 3 ? 0x313ffffeu : tx;
+                    ey = row == 3 ? 0x317ffffeu : ty;
+                    break;
+                case 4:
+                case 5:
+                    if (row == 5)
+                        root.X = WarpValue(0x12800000u, !negative);
+                    tx = 0x31000000u;
+                    ty = 0x31400000u;
+                    tz = 0x31c00000u;
+                    cap = 0x31e00000u;
+                    rawLength = 0x24440000u;
+                    margin = 0x1ac40000u;
+                    ex = row == 5 ? 0x30fffffeu : tx;
+                    ey = row == 5 ? 0x313ffffeu : ty;
+                    ez = row == 5 ? 0x31bffffeu : tz;
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(row));
+            }
+
+            var target = new Float3(WarpValue(tx, negative), WarpValue(ty, negative), WarpValue(tz, negative));
+            var capValue = WarpValue(cap);
+            var inputValue = new StrictTinyWarpInput
+            {
+                Root = root, Target = target, Cap = capValue, NextPhase = 1f, EndPhase = 1f
+            };
+            using var input = new NativeArray<StrictTinyWarpInput>(new[] { inputValue }, Allocator.TempJob);
+            using var output = new NativeArray<StrictTinyWarpResult>(1, Allocator.TempJob);
+            new StrictTinyWarpJob { Input = input, Result = output }.Schedule().Complete();
+            var result = output[0];
+
+            Assert.AreEqual(1, result.Native, "This test must run the strict Burst job.");
+            AssertWarpBits(result.Input.Root, WarpBits(root.X), WarpBits(root.Y), WarpBits(root.Z), "native root");
+            AssertWarpBits(result.Input.Target, WarpBits(target.X), WarpBits(target.Y), WarpBits(target.Z), "native target");
+            Assert.AreEqual(cap, WarpBits(result.Input.Cap));
+            AssertWarpBits(result.Correction, WarpBits(target.X), WarpBits(target.Y), WarpBits(target.Z), "native correction");
+            AssertWarpBits(result.Old, WarpBits(target.X), WarpBits(target.Y), WarpBits(target.Z), "native old");
+            Assert.AreEqual(rawLength, WarpBits(result.LengthSquared));
+            Assert.That(result.LengthSquared > 0f && result.LengthSquared < Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon, Is.True);
+            Assert.That(capValue > 0f && capValue < Scalar.MagnitudeEpsilon, Is.True);
+
+            Assert.AreEqual((double)capValue, result.CorrectionLength, "Strict square-root calibration");
+            Assert.AreEqual((double)capValue * capValue, result.Bound);
+            Assert.AreEqual(row == 1 ? 1L : 0L,
+                BitConverter.DoubleToInt64Bits(result.Bound) - BitConverter.DoubleToInt64Bits(result.RoundedSquared),
+                "Strict binary64 rounding calibration");
+            Assert.AreEqual(-(double)root.X, result.TailX, "Strict TwoSum X calibration");
+            Assert.AreEqual(row == 1 ? (double)WarpValue(0x17000000u, negative) : 0d, result.TailY,
+                "Strict TwoSum Y calibration");
+            Assert.AreEqual(0u, WarpBits(result.Gap32), "Strict binary32 interval calibration");
+            Assert.AreEqual(margin, WarpBits(result.Margin32));
+            Assert.That(result.Margin32 > 0f && Math.Abs(result.Gap32) <= result.Margin32, Is.True);
+
+            var capUnits = TinyWarpUnits(capValue);
+            var capSquared = capUnits * capUnits;
+            var oldSquared = TinyWarpAppliedSquared(root, result.Old);
+            var unit = TinyWarpUnits(WarpValue(0x30800000u));
+            var tail = TinyWarpUnits(WarpValue(0x12800000u));
+            var expectedExcess = row == 0 ? tail * tail
+                : row == 1 ? TinyWarpAppliedSquared(Float3.Zero, root)
+                : row == 3 ? 6 * unit * tail + tail * tail
+                : row == 5 ? 4 * unit * tail + tail * tail
+                : System.Numerics.BigInteger.Zero;
+            Assert.AreEqual(expectedExcess, oldSquared - capSquared);
+            Assert.That(10000 * oldSquared < 10201 * capSquared, Is.True);
+
+            TestContext.WriteLine($"Strict tiny row={row}, negative={negative}, native={result.Native}, rawLength={WarpBits(result.LengthSquared):x8}, correctionLength={BitConverter.DoubleToInt64Bits(result.CorrectionLength):x16}, gap64={BitConverter.DoubleToInt64Bits(result.Bound) - BitConverter.DoubleToInt64Bits(result.RoundedSquared)}, tailX={BitConverter.DoubleToInt64Bits(result.TailX):x16}, tailY={BitConverter.DoubleToInt64Bits(result.TailY):x16}, gap32={WarpBits(result.Gap32):x8}, margin32={WarpBits(result.Margin32):x8}, stored={WarpBits(result.Step.DeltaPosition.X):x8}/{WarpBits(result.Step.DeltaPosition.Y):x8}/{WarpBits(result.Step.DeltaPosition.Z):x8}");
+            Assert.That(result.Step.DeltaPosition.IsFinite, Is.True);
+            Assert.AreEqual((byte)1, result.Step.Active);
+            Assert.AreEqual(0x3f800000u, WarpBits(result.Step.Alpha));
+            Assert.AreEqual(Quaternion.Identity, result.Step.NewRotation);
+            var appliedSquared = TinyWarpAppliedSquared(root, result.Step.DeltaPosition);
+            Assert.That(appliedSquared > System.Numerics.BigInteger.Zero, Is.True);
+            Assert.That(appliedSquared <= capSquared, Is.True, "The exact stored change exceeds the strict positive cap.");
+            AssertWarpBits(result.Step.DeltaPosition, WarpSignedBits(ex, negative),
+                WarpSignedBits(ey, negative), WarpSignedBits(ez, negative), "native stored");
+        }
+
+        [TestCase(3)]
+        [TestCase(19)]
+        public void BurstStrictTinyCohortRowsPreserveClearIntervalDecisions(int ordinal)
+        {
+            if (ordinal != 3 && ordinal != 19)
+                throw new ArgumentOutOfRangeException(nameof(ordinal));
+            var outside = ordinal == 19;
+            var data = new StrictTinyWarpInput
+            {
+                Position = outside
+                    ? new Float3(WarpValue(0x418534fcu), WarpValue(0x3edbf6ebu), WarpValue(0x41416b50u))
+                    : new Float3(WarpValue(0xc0564b50u), WarpValue(0x3fb88ffbu), WarpValue(0x418374d4u)),
+                Root = outside
+                    ? new Float3(WarpValue(0xbc413864u), WarpValue(0x3c11c75au), WarpValue(0x3bbfda90u))
+                    : new Float3(WarpValue(0xb9fd9180u), WarpValue(0x3be4729cu), WarpValue(0x3d256dc1u)),
+                Target = outside
+                    ? new Float3(WarpValue(0x4193a865u), WarpValue(0x3f057a73u), WarpValue(0x416d9d79u))
+                    : new Float3(WarpValue(0xbfadb68au), WarpValue(0x40198ec4u), WarpValue(0x4191c431u)),
+                PreviousPhase = WarpValue(outside ? 0x3ed71104u : 0x3eaa0be4u),
+                NextPhase = WarpValue(outside ? 0x3ee14e75u : 0x3eb44955u),
+                StartPhase = WarpValue(0x3dcccccdu),
+                EndPhase = WarpValue(0x3f666666u),
+                Cap = WarpValue(0x3089705fu),
+                PreserveVertical = 1
+            };
+            using var input = new NativeArray<StrictTinyWarpInput>(new[] { data }, Allocator.TempJob);
+            using var output = new NativeArray<StrictTinyWarpResult>(1, Allocator.TempJob);
+            new StrictTinyWarpJob { Input = input, Result = output }.Schedule().Complete();
+            var result = output[0];
+
+            Assert.AreEqual(1, result.Native, "This test must run the strict Burst job.");
+            AssertWarpBits(result.Input.Position, WarpBits(data.Position.X), WarpBits(data.Position.Y),
+                WarpBits(data.Position.Z), "native position");
+            AssertWarpBits(result.Input.Root, WarpBits(data.Root.X), WarpBits(data.Root.Y),
+                WarpBits(data.Root.Z), "native root");
+            AssertWarpBits(result.Input.Target, WarpBits(data.Target.X), WarpBits(data.Target.Y),
+                WarpBits(data.Target.Z), "native target");
+            Assert.AreEqual(WarpBits(data.PreviousPhase), WarpBits(result.Input.PreviousPhase));
+            Assert.AreEqual(WarpBits(data.NextPhase), WarpBits(result.Input.NextPhase));
+            Assert.AreEqual(WarpBits(data.StartPhase), WarpBits(result.Input.StartPhase));
+            Assert.AreEqual(WarpBits(data.EndPhase), WarpBits(result.Input.EndPhase));
+            Assert.AreEqual(WarpBits(data.Cap), WarpBits(result.Input.Cap));
+            Assert.AreEqual((byte)1, result.Input.PreserveVertical);
+            Assert.AreEqual(outside ? 0x3eb4458bu : 0x3e509976u, WarpBits(result.PreviousAlpha));
+            Assert.AreEqual(outside ? 0x3ec6e16bu : 0x3e710265u, WarpBits(result.NextAlpha));
+            Assert.AreEqual(outside ? 0x3d65c5b9u : 0x3d22cdf9u, WarpBits(result.Fraction));
+            AssertWarpBits(result.Correction, outside ? 0x3dd0e13cu : 0x3da220f4u, 0u,
+                outside ? 0x3e1e55edu : 0x3d8e521fu, "native correction");
+            Assert.AreEqual(outside ? 0x3d0c89e0u : 0x3c35cceeu, WarpBits(result.LengthSquared));
+            Assert.That(Scalar.IsFinite(result.LengthSquared)
+                && result.LengthSquared > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon, Is.True);
+            Assert.That(data.Cap > 0f && data.Cap < Scalar.MagnitudeEpsilon, Is.True);
+            AssertWarpBits(result.OldCorrection, outside ? 0x30175a26u : 0x304e93bfu, 0u,
+                outside ? 0x306574ecu : 0x303556b8u, "native legacy correction");
+            AssertWarpBits(result.Old, outside ? 0xbc413863u : 0xb9fd9166u,
+                WarpBits(data.Root.Y), outside ? 0x3bbfda92u : 0x3d256dc1u, "native old");
+            Assert.AreEqual(outside ? 0x3c40000000000000L : 0x3c25200000000000L,
+                BitConverter.DoubleToInt64Bits(result.RoundedSquared));
+            Assert.AreEqual(0x3c32725dc050d040L, BitConverter.DoubleToInt64Bits(result.Bound));
+            Assert.AreEqual(0d, result.TailX);
+            Assert.AreEqual(0d, result.TailY);
+            Assert.AreEqual(outside ? 0x2158da24u : 0xa0fc4bb8u, WarpBits(result.Gap32));
+            Assert.AreEqual(0x181392eeu, WarpBits(result.Margin32));
+            Assert.That(result.Margin32 > 0f && Math.Abs(result.Gap32) > result.Margin32, Is.True);
+            Assert.AreEqual(outside, result.Gap32 > 0f);
+
+            var capUnits = TinyWarpUnits(data.Cap);
+            var capSquared = capUnits * capUnits;
+            var oldSquared = TinyWarpAppliedSquared(data.Root, result.Old);
+            Assert.That(oldSquared > System.Numerics.BigInteger.Zero, Is.True);
+            Assert.AreEqual(outside, oldSquared > capSquared);
+
+            TestContext.WriteLine($"Strict tiny cohort ordinal={ordinal}, native={result.Native}, gap32={WarpBits(result.Gap32):x8}, margin32={WarpBits(result.Margin32):x8}, old={WarpBits(result.Old.X):x8}/{WarpBits(result.Old.Y):x8}/{WarpBits(result.Old.Z):x8}, stored={WarpBits(result.Step.DeltaPosition.X):x8}/{WarpBits(result.Step.DeltaPosition.Y):x8}/{WarpBits(result.Step.DeltaPosition.Z):x8}");
+            Assert.That(result.Step.DeltaPosition.IsFinite, Is.True);
+            Assert.AreEqual((byte)1, result.Step.Active);
+            Assert.AreEqual(WarpBits(result.NextAlpha), WarpBits(result.Step.Alpha));
+            Assert.AreEqual(Quaternion.Identity, result.Step.NewRotation);
+            var appliedSquared = TinyWarpAppliedSquared(data.Root, result.Step.DeltaPosition);
+            Assert.That(appliedSquared > System.Numerics.BigInteger.Zero, Is.True);
+            Assert.That(appliedSquared <= capSquared, Is.True, "The exact stored change exceeds the strict positive cap.");
+            AssertWarpBits(result.Step.DeltaPosition, outside ? 0xbc413864u : 0xb9fd9166u,
+                WarpBits(data.Root.Y), outside ? 0x3bbfda91u : 0x3d256dc1u, "native stored");
+        }
+
         struct RigEpochResult
         {
             public int Native;

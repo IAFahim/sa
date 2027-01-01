@@ -106,7 +106,12 @@ namespace SA.Animation
             {
                 var lengthSquared = correction.LengthSquared;
                 if (!Scalar.IsFinite(lengthSquared))
-                    return WideTranslationDelta(position, delta, window, fraction, cap);
+                {
+                    var wide = WideTranslationDelta(position, delta, window, fraction, cap);
+                    return cap < Scalar.MagnitudeEpsilon ? GuardTinyWide(delta, wide, cap) : wide;
+                }
+                if (cap < Scalar.MagnitudeEpsilon)
+                    return SmallCapDelta(delta, correction, cap, lengthSquared);
                 var capSquared = cap * cap;
                 if (lengthSquared > capSquared && lengthSquared > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
                     correction = correction * (cap / (float)Math.Sqrt(lengthSquared));
@@ -273,6 +278,165 @@ namespace SA.Animation
             var bits = BitConverter.SingleToInt32Bits(rounded);
             var towardZero = (rounded > 0f) == (rounded > delta);
             return BitConverter.Int32BitsToSingle(towardZero ? bits - 1 : bits + 1);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static Float3 SmallCapDelta(Float3 delta, Float3 correction, float cap, float lengthSquared)
+        {
+            var oldCorrection = correction;
+            if (lengthSquared > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
+                oldCorrection = oldCorrection * (cap / (float)Math.Sqrt(lengthSquared));
+            var old = delta + oldCorrection;
+            var bound = (double)cap * cap;
+            var roundedBound = cap * cap;
+            var gap32 = (old - delta).LengthSquared - roundedBound;
+            var margin32 = roundedBound * (1f / (1 << 19)) + 32f * 1.17549435e-38f;
+            if (Math.Abs(gap32) > margin32 ? gap32 < 0f : WithinTinyCap(delta, old, cap, bound))
+                return old;
+            return RepairTinyCap(delta, correction, cap, bound);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static Float3 RepairTinyCap(Float3 delta, Float3 correction, float cap, double bound)
+        {
+            var x = (double)correction.X;
+            var y = (double)correction.Y;
+            var z = (double)correction.Z;
+            var length = Math.Sqrt(x * x + y * y + z * z);
+            var factor = Math.Min(1d, cap / length);
+            x *= factor;
+            y *= factor;
+            z *= factor;
+            var snapped = new Float3((float)(delta.X + x), (float)(delta.Y + y), (float)(delta.Z + z));
+            if (WithinRepairedCap(delta, snapped, cap, bound))
+                return snapped;
+
+            var inward = new Float3(InwardAxis(delta.X, snapped.X, x), InwardAxis(delta.Y, snapped.Y, y),
+                InwardAxis(delta.Z, snapped.Z, z));
+            if (WithinRepairedCap(delta, inward, cap, bound))
+                return inward;
+
+            const double inwardSlack = 1d - 1d / (1 << 23);
+            x *= inwardSlack;
+            y *= inwardSlack;
+            z *= inwardSlack;
+            var shrunk = new Float3(InwardAxis(delta.X, (float)(delta.X + x), x),
+                InwardAxis(delta.Y, (float)(delta.Y + y), y), InwardAxis(delta.Z, (float)(delta.Z + z), z));
+            return WithinRepairedCap(delta, shrunk, cap, bound) ? shrunk : delta;
+        }
+
+        static bool WithinTinyCap(Float3 delta, Float3 result, float cap, double bound)
+        {
+            var x = (double)result.X - delta.X;
+            var y = (double)result.Y - delta.Y;
+            var z = (double)result.Z - delta.Z;
+            var squared = x * x + y * y + z * z;
+            if (!(squared <= bound))
+                return false;
+            var gap = BitConverter.DoubleToInt64Bits(bound) - BitConverter.DoubleToInt64Bits(squared);
+            return gap >= 5 || ExactTinyWide(delta, result, cap);
+        }
+
+        static bool WithinRepairedCap(Float3 delta, Float3 result, float cap, double bound)
+        {
+            if (!result.IsFinite)
+                return false;
+            var x = (double)result.X - delta.X;
+            var y = (double)result.Y - delta.Y;
+            var z = (double)result.Z - delta.Z;
+            if (x == 0d && y == 0d)
+                return AxisWithinCap(delta.Z, result.Z, z, cap);
+            if (x == 0d && z == 0d)
+                return AxisWithinCap(delta.Y, result.Y, y, cap);
+            if (y == 0d && z == 0d)
+                return AxisWithinCap(delta.X, result.X, x, cap);
+            const double margin = 1d - 1d / (1L << 45);
+            return x * x + y * y + z * z <= bound * margin;
+        }
+
+        static bool AxisWithinCap(float delta, float result, double difference, float cap)
+        {
+            var magnitude = Math.Abs(difference);
+            if (magnitude != cap)
+                return magnitude < cap;
+            var a = (double)result;
+            var b = -(double)delta;
+            var tail = difference - a;
+            var residual = (a - (difference - tail)) + (b - tail);
+            return difference > 0d ? residual <= 0d : residual >= 0d;
+        }
+
+        static float InwardAxis(float delta, float snapped, double movement)
+        {
+            if (Math.Abs((double)snapped - delta) <= Math.Abs(movement))
+                return snapped;
+            if (snapped == 0f)
+                return delta < 0f ? -float.Epsilon : float.Epsilon;
+            var bits = BitConverter.SingleToInt32Bits(snapped);
+            var nextUp = snapped < delta;
+            bits += (snapped > 0f) == nextUp ? 1 : -1;
+            return BitConverter.Int32BitsToSingle(bits);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static Float3 GuardTinyWide(Float3 delta, Float3 result, float cap)
+        {
+            if (!result.IsFinite)
+                return delta;
+            if (WithinTinyWide(delta, result, cap))
+                return result;
+
+            var inward = new Float3(InwardAxis(delta.X, result.X, 0d),
+                InwardAxis(delta.Y, result.Y, 0d), InwardAxis(delta.Z, result.Z, 0d));
+            return WithinTinyWide(delta, inward, cap) ? inward : delta;
+        }
+
+        static bool WithinTinyWide(Float3 delta, Float3 result, float cap)
+        {
+            if (!result.IsFinite)
+                return false;
+            return WithinRepairedCap(delta, result, cap, (double)cap * cap)
+                || ExactTinyWide(delta, result, cap);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static unsafe bool ExactTinyWide(Float3 delta, Float3 result, float cap)
+        {
+            double* terms = stackalloc double[10];
+            var count = 0;
+            GrowTinyWide(terms, ref count, -(double)cap * cap);
+            AddTinyWideAxis(terms, ref count, delta.X, result.X);
+            AddTinyWideAxis(terms, ref count, delta.Y, result.Y);
+            AddTinyWideAxis(terms, ref count, delta.Z, result.Z);
+            return count == 0 || terms[count - 1] <= 0d;
+        }
+
+        static unsafe void AddTinyWideAxis(double* terms, ref int count, float old, float result)
+        {
+            if (old == result)
+                return;
+            double x = result, y = old;
+            GrowTinyWide(terms, ref count, x * x);
+            GrowTinyWide(terms, ref count, -2d * (x * y));
+            GrowTinyWide(terms, ref count, y * y);
+        }
+
+        static unsafe void GrowTinyWide(double* terms, ref int count, double value)
+        {
+            var write = 0;
+            for (var i = 0; i < count; i++)
+            {
+                var a = terms[i];
+                var sum = value + a;
+                var tail = sum - value;
+                var error = (value - (sum - tail)) + (a - tail);
+                if (error != 0d)
+                    terms[write++] = error;
+                value = sum;
+            }
+            if (value != 0d)
+                terms[write++] = value;
+            count = write;
         }
 
         public static Pose WarpPoseWorld(in Pose currentPose, float previousPhase, float nextPhase, in MotionWarpWindow window)
