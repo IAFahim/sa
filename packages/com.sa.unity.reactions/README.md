@@ -7,7 +7,7 @@ Physics-driven characters for Unity Physics (Entities 6.7, Unity 7000.0).
 - `RagdollAuthoring` on a rig builds a 15-body ragdoll automatically: colliders, masses (published segment fractions), joints and per-joint drives. A humanoid Animator is used when there is one; otherwise the names are mapped by `SA.Humanoid` and validated (Robot Kyle is a generic rig and works that way).
 - Each tick the ragdoll is pulled toward the animation by two things: per-joint angular drives (`PoseDriveSystem`) and velocity tracking of every body toward its animated pose (`PoseTrackSystem`). Strength scales both.
 - `RagdollHit` buffer elements push the character. The impulse spreads over the whole body by mass, a share goes to the struck body, and strength drops with the size of the hit. A big enough hit makes the character limp.
-- After `LimpSeconds` the ragdoll is reset to the animation pose and strength ramps back.
+- After `LimpSeconds` a character with no get-up clip is reset to the animation pose and strength ramps back. With a clip it gets up from its back instead (see Limits).
 - Bones keep their animated lengths. Physics supplies rotations, plus the pelvis translation which moves the whole skeleton.
 
 ## Setup

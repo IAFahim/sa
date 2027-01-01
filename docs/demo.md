@@ -6,7 +6,7 @@ Two Robot Kyles in one scene, running headless-verified in Unity 7000.0.0a12.
 
 **Left, inertialized transitions.** Idle, walk, run and sprint switch every four seconds with a 0.4 s inertialized request and no transition clips. The previous clip is not kept alive.
 
-**Right, automatic ragdoll.** One `RagdollAuthoring` component. A light shove, a shove from the front, a head hit and a knockdown arrive on a timer (keys 1 to 4 do the same). Small hits stagger and recover; the knockdown goes limp, lies on the floor for four seconds, then resets and stands.
+**Right, automatic ragdoll.** One `RagdollAuthoring` component. A light shove, a shove from the front, a head hit and a knockdown arrive on a timer (keys 1 to 4 do the same). Small hits stagger and recover; the knockdown goes limp, lies on the floor for four seconds, then resets and stands. Kyle has no get-up clip; the UAL demo gets up from its back instead.
 
 ## Verified
 
