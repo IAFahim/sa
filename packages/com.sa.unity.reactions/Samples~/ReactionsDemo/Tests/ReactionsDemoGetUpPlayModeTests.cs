@@ -117,6 +117,8 @@ namespace SA.Reactions.Samples.Tests
             Assert.AreEqual(bodies, OwnedBy(manager, neighbor), "The neighbor has its own full set.");
             Assert.AreEqual(bodies, OwnedBy(manager, rig), "Spawning a neighbor does not touch the first set.");
 
+            var released = OwnedColliders(manager, rig);
+            Assert.AreEqual(Roles.Count, released.Length);
             manager.DestroyEntity(rig);
             for (var i = 0; i < 30; i++)
                 yield return null;
@@ -134,17 +136,15 @@ namespace SA.Reactions.Samples.Tests
                 Assert.IsTrue(manager.GetComponentData<PhysicsCollider>(body).Value.IsCreated, "neighbor collider " + role);
                 Assert.IsTrue(math.all(math.isfinite(manager.GetComponentData<LocalTransform>(body).Position)), "neighbor position " + role);
             }
-            using (var retired = manager.CreateEntityQuery(new EntityQueryDesc
-            {
-                All = new[] { ComponentType.ReadOnly<RagdollRefitTag>() },
-                None = new[] { ComponentType.ReadOnly<PhysicsCollider>() },
-                Options = EntityQueryOptions.IncludeDisabledEntities
-            }))
-                Assert.AreEqual(0, retired.CalculateEntityCount(), "Destroyed bodies released their colliders.");
+            Assert.AreEqual(0, Retired(manager), "Destroyed bodies left no cleanup entity.");
+            foreach (var collider in released)
+                Assert.Throws<InvalidOperationException>(() => _ = collider.Value.Type, "Destroyed bodies disposed their colliders.");
             manager.DestroyEntity(neighbor);
             for (var i = 0; i < 30; i++)
                 yield return null;
+            manager.CompleteAllTrackedJobs();
             Assert.AreEqual(0, OwnedBy(manager, neighbor));
+            Assert.AreEqual(0, Retired(manager), "The last ragdoll left no cleanup entity.");
         }
 
         [UnityTest]
@@ -163,6 +163,27 @@ namespace SA.Reactions.Samples.Tests
             yield return OpenDemo(ready => session = ready);
             Assert.AreEqual(bodies, OwnedBy(manager, session.Rig), "The second opening builds the same set.");
             Assert.AreEqual(bodies, Owned(manager), "Nothing from the first opening remains.");
+        }
+
+        static BlobAssetReference<Unity.Physics.Collider>[] OwnedColliders(EntityManager manager, Entity rig)
+        {
+            var bodies = manager.GetBuffer<RagdollBody>(rig, true).ToNativeArray(Allocator.Temp);
+            var colliders = new BlobAssetReference<Unity.Physics.Collider>[bodies.Length];
+            for (var role = 0; role < bodies.Length; role++)
+                colliders[role] = manager.GetComponentData<RagdollRefitTag>(bodies[role].Body).Owned;
+            bodies.Dispose();
+            return colliders;
+        }
+
+        static int Retired(EntityManager manager)
+        {
+            using var query = manager.CreateEntityQuery(new EntityQueryDesc
+            {
+                All = new[] { ComponentType.ReadOnly<RagdollRefitTag>() },
+                None = new[] { ComponentType.ReadOnly<PhysicsCollider>() },
+                Options = EntityQueryOptions.IncludeDisabledEntities
+            });
+            return query.CalculateEntityCount();
         }
 
         static int Owned(EntityManager manager)
