@@ -118,16 +118,33 @@ namespace SA.Animation
         static Float3 SmallCapDelta(Float3 delta, Float3 correction, float cap)
         {
             var lengthSquared = correction.LengthSquared;
+            var finite = Scalar.IsFinite(lengthSquared);
+            if (finite)
+            {
+                var capExponent = BitConverter.SingleToInt32Bits(cap) >> 23;
+                var threshold = (capExponent + 24) << 23;
+                if (NoAcceptedMove(delta.X, correction.X, threshold) &&
+                    NoAcceptedMove(delta.Y, correction.Y, threshold) &&
+                    NoAcceptedMove(delta.Z, correction.Z, threshold))
+                    return delta;
+            }
             var oldCorrection = correction;
             if (lengthSquared > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
                 oldCorrection = oldCorrection * (cap / (float)Math.Sqrt(lengthSquared));
             var old = delta + oldCorrection;
-            if (!Scalar.IsFinite(lengthSquared))
+            if (!finite)
                 return old;
             var bound = (double)cap * cap;
             if (WithinTinyCap(delta, old, bound))
                 return old;
             return RepairTinyCap(delta, correction, cap, bound);
+        }
+
+        static bool NoAcceptedMove(float delta, float correction, int threshold)
+        {
+            var magnitude = BitConverter.SingleToInt32Bits(delta) & 0x7fffffff;
+            return magnitude >= 0x00800000 && magnitude < 0x7f800000 &&
+                (magnitude > threshold || (BitConverter.SingleToInt32Bits(correction) & 0x7fffffff) == 0);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
