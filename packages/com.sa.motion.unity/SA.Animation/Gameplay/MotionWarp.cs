@@ -121,7 +121,6 @@ namespace SA.Animation
             var maxSq = cap * cap;
             if (Scalar.IsFinite(lenSq))
                 return TinyCapDelta(delta, correction, lenSq, maxSq, cap);
-            // Keep the original result for a non-finite squared length.
             if (lenSq > maxSq && lenSq > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
                 correction = correction * (cap / (float)Math.Sqrt(lenSq));
             return delta + correction;
