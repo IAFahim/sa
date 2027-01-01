@@ -7,12 +7,27 @@ SLOTS = ("A1-stock", "B1-candidate", "B2-candidate", "A2-stock")
 NAMES = ("ordinary8", "mixed17", "upper", "lower", "neutral", "sum-overflow", "exp-overflow")
 COMMON = set(NAMES[:2])
 SHA = {"stock": "900f942295a9b4ad7df53fa0303c3816cf7c0c1e1be33d47cb26e347a30c42a3",
-       "candidate": "a430e4ed4980d00aee11e89eb844b436f903d40714c8e126b5293b5d3c571e55"}
+       "candidate": "56fbcaa3e1ce44efa6b40f962aaf1f960a1ba084af1825e5ce6eb172d72d0038"}
 REFS = {"stock": ("d456f4da54c435f6959d3eb37a80d7f440fa92c3", "dea7bb9de68b3c9c2b24b27f8da08ffee74b7b09"),
-        "candidate": ("af5c460ff5d19ef663867cfd6dc3b6d58a87aebe", "7591193f5ebeaaea8ed932711ccda5bf92ceeadb")}
+        "candidate": ("81960308e849e536cde60badc4e34ef20feed7a5", "64fb757a8284ab5f258a238ad72bb0897d416ff7")}
 ARTIFACT = {"stock": "0a044ea35047173dfa0d684cca6840660230eabdb1e2d4ba0ceb271f25d3288b",
-            "candidate": "2acb583d8e3e11af080b608f04d9d8507dbc4c5746b557f8ae838902fcafdc1e"}
-FIXTURE = {"MatchedShapeCostTests.cs": "316b4aa18728c25a1844ed5334d10cc81dbc9131b08534114c9685b6ac8de3b8",
+            "candidate": "edee89be7912c8c3b7ceb9613c33e1dbae4cd86f368042ca4bb5329df489db98"}
+MATH_SHA = {"stock": "4329526fecabde6f401a4ca848aaaa94c8175281bdce20c8027decc9981877b7",
+            "candidate": "72855e694bfcc5eec06e5f388211dcd62ee9a05338b04de7ac24d14462cc846a"}
+PERMANENT = "tests/SA.Shape.Tests/ShapeIdentityDeformationTests.cs"
+PERMANENT_SHA = "5ae2756699538499a0d8a6aaf8746b318649bdb7089d89e8d76684882dd5d6b6"
+PARENT = "af5c460ff5d19ef663867cfd6dc3b6d58a87aebe"
+PARENT_DELTA = (
+    ":100644 100644 596615d9a0bd160643cf7417ad999926b370a81e 6c25be7ca77d98474bb354a9ac82dfb625408b98 M\tpackages/com.sa.motion.unity/SA.Shape/ShapeMath.cs\n"
+    ":100644 100644 81d65b18749b2091b033eb79558b0c53f9693201 f0fe06096c178df398fa7c8d8536bde2c0716c90 M\tpackages/com.sa.motion.unity/SA.Shape/ShapeRig.cs\n"
+    ":100644 100644 39c0a0ddfa38f1c0a9b86d7a99535a2a7a00f05b 9fb8cafb97d778e07779ecaae4ba2fa74c19264c M\tpackages/com.sa.motion.unity/artifact.json\n"
+    ":100644 100644 596615d9a0bd160643cf7417ad999926b370a81e 6c25be7ca77d98474bb354a9ac82dfb625408b98 M\tsrc/SA.Shape/ShapeMath.cs\n"
+    ":100644 100644 81d65b18749b2091b033eb79558b0c53f9693201 f0fe06096c178df398fa7c8d8536bde2c0716c90 M\tsrc/SA.Shape/ShapeRig.cs\n"
+    ":000000 100644 0000000000000000000000000000000000000000 f59978c3f0cc41ffe96e69d39c81924182c469fa A\ttests/SA.Shape.Tests/ShapeIdentityDeformationTests.cs\n"
+)
+PARENT_RECEIPT = (REFS["candidate"][0]+" "+PARENT+"\n"+PARENT_DELTA).encode("ascii")
+PARENT_PHASES = ("before", "after", "closed")
+FIXTURE = {"MatchedShapeCostTests.cs": "9e963c46c2962e72c32a54f33de520d5518ed4a2808f21964734dc1dff105fd8",
            "SA94.CostProbe.Tests.asmdef": "aa6b071e01143028ae34a4bf8696e145fa9f6e2cb01c8c96f140f6702e55943a"}
 VERSIONS = {"com.sa.motion.unity":"0.1.4", "com.sa.unity":"0.4.2",
             "com.unity.entities":"7.0.0", "com.unity.entities.graphics":"7.0.0",
@@ -58,8 +73,24 @@ def load(root, slot):
             and identity.read_bytes()==f"commit={ref}\ntree={tree}\n".encode("ascii"), f"{slot}: source identity mismatch")
     for path in ("src/SA.Shape/ShapeRig.cs", "packages/com.sa.motion.unity/SA.Shape/ShapeRig.cs"):
         pinned(p/"source"/path, SHA[arm])
+    for path in ("src/SA.Shape/ShapeMath.cs", "packages/com.sa.motion.unity/SA.Shape/ShapeMath.cs"):
+        pinned(p/"source"/path, MATH_SHA[arm])
     artifact=p/"source"/"packages/com.sa.motion.unity/artifact.json"
     pinned(artifact,ARTIFACT[arm])
+    permanent=p/"source"/PERMANENT
+    parent_proof={}
+    if stock:
+        require(not permanent.exists() and not permanent.is_symlink(),f"{slot}: stock contains candidate permanent tests")
+    else:
+        pinned(permanent,PERMANENT_SHA)
+    for phase in PARENT_PHASES:
+        receipt=p/("source-parent."+phase+".txt")
+        if stock:
+            require(not receipt.exists() and not receipt.is_symlink(),f"{slot}: unexpected candidate parent receipt")
+        else:
+            require(receipt.is_file() and not receipt.is_symlink() and receipt.read_bytes()==PARENT_RECEIPT,
+                    f"{slot}: effective parent delta mismatch ({phase})")
+            parent_proof[phase]=sha(receipt)
     for name,digest in FIXTURE.items():
         pinned(p/"project"/"Assets"/"SA94CostProbe"/"Editor"/name,digest)
     initial={"projectBefore":p/"project-inputs.before.sha256", "manifestBefore":p/"manifest.before.json",
@@ -161,13 +192,14 @@ def load(root, slot):
            "manifest":sha(p/"manifest.json"),"lock":sha(p/"packages-lock.json"),
            "loaded":assembly[0],"sampleCount":len(samples),"stablePaths":path_line,
            "commit":ref,"tree":tree,"sourceIdentity":sha(identity),"loadedPaths":loaded,"artifact":sha(artifact),
+           "shapeMath":MATH_SHA[arm],"permanentFixture":None if stock else sha(permanent),"parentDelta":parent_proof,
            **{key:sha(f) for key,f in initial.items()}}
     return {"host":header[0].split(" unity=",1)[1],"machine":machine[0],"clock":(resolution,hz),
             "packages":packages,"manifest":manifest,"lock":lock,"bits":bitrows,"samples":samples,"proof":proof}
 
 def main():
     require(re.fullmatch(r"[0-9a-f]{40}",REFS["candidate"][0]) is not None
-            and REFS["candidate"][0] not in (REFS["stock"][0],"e0cf9a8ee6124357f9ebdcd2da1406d0370b2c14","d24f1b2934e54486d285b02361ce6a57306cf94f"),
+            and REFS["candidate"][0] not in (REFS["stock"][0],PARENT,"e0cf9a8ee6124357f9ebdcd2da1406d0370b2c14","d24f1b2934e54486d285b02361ce6a57306cf94f"),
             "candidate direct-child commit is not bound; no comparison")
     require(len(sys.argv)==2,"usage: compare.py <owned absolute scratch root>")
     root=Path(sys.argv[1])

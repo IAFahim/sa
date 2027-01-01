@@ -156,9 +156,21 @@ namespace SA94.CostProbe
             VerifyPackage(typeof(global::SA.Shape.Unity.ShapeTimelineSystem), "com.sa.unity", root);
             string expectedSha = stock
                 ? "900f942295a9b4ad7df53fa0303c3816cf7c0c1e1be33d47cb26e347a30c42a3"
-                : "a430e4ed4980d00aee11e89eb844b436f903d40714c8e126b5293b5d3c571e55";
+                : "56fbcaa3e1ce44efa6b40f962aaf1f960a1ba084af1825e5ce6eb172d72d0038";
+            string expectedMathSha = stock
+                ? "4329526fecabde6f401a4ca848aaaa94c8175281bdce20c8027decc9981877b7"
+                : "72855e694bfcc5eec06e5f388211dcd62ee9a05338b04de7ac24d14462cc846a";
+            string expectedArtifactSha = stock
+                ? "0a044ea35047173dfa0d684cca6840660230eabdb1e2d4ba0ceb271f25d3288b"
+                : "edee89be7912c8c3b7ceb9613c33e1dbae4cd86f368042ca4bb5329df489db98";
             Assert.AreEqual(expectedSha, Sha(Path.Combine(motion, "SA.Shape", "ShapeRig.cs")));
             Assert.AreEqual(expectedSha, Sha(Path.Combine(root, "source", "src", "SA.Shape", "ShapeRig.cs")));
+            Assert.AreEqual(expectedMathSha, Sha(Path.Combine(motion, "SA.Shape", "ShapeMath.cs")));
+            Assert.AreEqual(expectedMathSha, Sha(Path.Combine(root, "source", "src", "SA.Shape", "ShapeMath.cs")));
+            Assert.AreEqual(expectedArtifactSha, Sha(Path.Combine(motion, "artifact.json")));
+            string permanent = Path.Combine(root, "source", "tests", "SA.Shape.Tests", "ShapeIdentityDeformationTests.cs");
+            if (stock) Assert.IsFalse(File.Exists(permanent));
+            else Assert.AreEqual("5ae2756699538499a0d8a6aaf8746b318649bdb7089d89e8d76684882dd5d6b6", Sha(permanent));
 
             Assert.AreEqual(0, ClockResolution(ClockThreadCpu, out var res));
             long resolution = Nanos(res);
