@@ -104,13 +104,19 @@ namespace SA94.CostProbe
             return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
         }
 
-        static string LoadedSha(Type type, string project)
+        static string PathSha(string path)
+        {
+            using var sha = SHA256.Create();
+            return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(Path.GetFullPath(path)))).Replace("-", "").ToLowerInvariant();
+        }
+
+        static string LoadedSha(Type type, string project, out string relative)
         {
             var assembly = type.Assembly;
             var loaded = assembly.GetLoadedAssemblyPath();
             Assert.IsFalse(string.IsNullOrEmpty(loaded), "Unity did not report loaded assembly path");
             string path = Path.GetFullPath(loaded);
-            string relative = Path.GetRelativePath(project, path);
+            relative = Path.GetRelativePath(project, path);
             Assert.IsTrue(relative.StartsWith("Library" + Path.DirectorySeparatorChar, StringComparison.Ordinal),
                 "loaded assembly is outside the owned project Library");
             Assert.AreEqual(assembly.GetName().Name + ".dll", Path.GetFileName(path));
@@ -142,14 +148,15 @@ namespace SA94.CostProbe
             string project = Directory.GetParent(Application.dataPath).FullName;
             Assert.AreEqual("project", Path.GetFileName(project));
             string root = Directory.GetParent(project).FullName;
-            string slot = Path.GetFileName(root);
+            Assert.AreEqual("active", Path.GetFileName(root));
+            string slot = File.ReadAllText(Path.Combine(root, "slot.txt"), Encoding.UTF8);
             bool stock = slot == "A1-stock" || slot == "A2-stock";
             Assert.IsTrue(stock || slot == "B1-candidate" || slot == "B2-candidate");
             string motion = VerifyPackage(typeof(ShapeRig), "com.sa.motion.unity", root);
             VerifyPackage(typeof(global::SA.Shape.Unity.ShapeTimelineSystem), "com.sa.unity", root);
             string expectedSha = stock
                 ? "900f942295a9b4ad7df53fa0303c3816cf7c0c1e1be33d47cb26e347a30c42a3"
-                : "abac166e7524c1381145c99e7d2da7c74db6956231c7329efd646e3a6e5960ed";
+                : "8f31ba570891628ad1ff8fdbfb928eff3adb09c46368f94f2023a7ba00c9dae9";
             Assert.AreEqual(expectedSha, Sha(Path.Combine(motion, "SA.Shape", "ShapeRig.cs")));
             Assert.AreEqual(expectedSha, Sha(Path.Combine(root, "source", "src", "SA.Shape", "ShapeRig.cs")));
 
@@ -173,13 +180,18 @@ namespace SA94.CostProbe
             using var log = new StreamWriter(file, new UTF8Encoding(false)) { AutoFlush = true };
             log.WriteLine("HEADER slot=" + slot + " source=" + expectedSha + " unity=" + Application.unityVersion +
                 " runtime=" + RuntimeInformation.FrameworkDescription + " arch=" + RuntimeInformation.ProcessArchitecture);
+            log.WriteLine("PATH root=" + PathSha(root) + " project=" + PathSha(project) + " source=" + PathSha(Path.Combine(root, "source")));
             log.WriteLine("MACHINE cpu=" + SystemInfo.processorType + " processors=" + SystemInfo.processorCount +
                 " workers=" + Unity.Jobs.LowLevel.Unsafe.JobsUtility.JobWorkerCount);
             log.WriteLine("CLOCK resolutionNs=" + resolution + " stopwatchHz=" + Stopwatch.Frequency +
                 " tid=" + tid + " managedThread=" + managedThread + " gcCalibration=" + cal);
             foreach (var p in PackageInfo.GetAllRegisteredPackages().OrderBy(x => x.name, StringComparer.Ordinal))
                 log.WriteLine("PACKAGE " + p.name + "|" + p.version + "|" + p.source);
-            log.WriteLine("ASSEMBLY Shape=" + LoadedSha(typeof(ShapeRig),project) + " Probe=" + LoadedSha(typeof(MatchedShapeCostTests),project));
+            string shape = LoadedSha(typeof(ShapeRig), project, out var shapePath);
+            string probe = LoadedSha(typeof(MatchedShapeCostTests), project, out var probePath);
+            log.WriteLine("ASSEMBLY Shape=" + shape + " Probe=" + probe);
+            log.WriteLine("LOADED_PATHS Shape=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(shapePath)) +
+                " Probe=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(probePath)));
             for (int cohort = 0; cohort < Names.Length; cohort++)
                 RunCohort(log, stock, cohort, resolution, tid, managedThread);
             log.WriteLine("COMPLETE slot=" + slot + " samples=" + (stock ? 10 : 35));

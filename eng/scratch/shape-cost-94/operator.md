@@ -1,59 +1,183 @@
-# SA #94 matched Linux b2 scratch cost probe (review/approval required; not executed)
-This supplemental CPU-only fixture does not change SA, Studio, the normal test suite or a runner. It is not a release/merge approval. Prior exact correctness receipt: https://github.com/IAFahim/Studio/issues/90#issuecomment-8251192874 (297 pass, 85 known skips, no failure). The owner must first confirm the actual existing b2 licensed Linux host is available and quiet. No concurrent Editor, benchmark/render/build or runner job; no new admin hook, settings, lock, CPU pinning, JIT/Burst/profiler mode change or process signalling. Use the existing approved Studio/SA host reservation and SA lock. If any source/graph/compile/counter/resource proof fails, retain raw evidence, stop and report HOLD. Do not retry or substitute a different Editor, host, clock or fixture. No GPU, media, models or external asset requirements.
+# SA #94 path-stable matched Linux b2 scratch cost probe (review/approval required; not executed)
+This supplemental CPU-only fixture does not change SA, Studio, the normal test suite or a runner. It is not a release/merge approval. Historical correctness receipt for 075b only: https://github.com/IAFahim/Studio/issues/90#issuecomment-8251192874 (297 pass, 85 known skips, no failure). Historical 38cb36ce matched-cost run https://github.com/IAFahim/studio/issues/90#issuecomment-8269058520 stopped at exact same-arm loaded DLL mismatch. Retain that HOLD and all reported timings/adverse rows; the tester's relaxed diagnostic comparison is not accepted. This new isolated comparison is for e0cf (separately published follow-up branch, not live PR94 head or merged candidate) versus d456 only, after actual e0cf correctness and other reservations finish; not a reinterpretation or rerun of old paths. The owner must first confirm the actual existing b2 licensed Linux host is available and quiet. No concurrent Editor, benchmark/render/build or runner job; no new admin hook, settings, lock, CPU pinning, JIT/Burst/profiler mode change or process signalling. Use the existing approved Studio/SA host reservation and SA lock. If any source/graph/compile/counter/resource proof fails, retain raw evidence, stop and report HOLD. Do not retry or substitute a different Editor, host, clock or fixture. No GPU, media, models or external asset requirements.
 
 ## Exact inputs and four sequential arms
-- Stock accepted https://github.com/IAFahim/sa/commit/0fbaefebe38920495a582b268c807c82d6b7c010 (tree67c7e255af4f6c11db15092c49cf022cb2871ee7), canonical/mirror ShapeRig Git1a7a8110efdfacc5261381d762f8792fa319fb19 SHA256 900f942295a9b4ad7df53fa0303c3816cf7c0c1e1be33d47cb26e347a30c42a3.
-- Candidate https://github.com/IAFahim/sa/commit/075b383ac7279129e31358134628f5acb7fad9e6 (tree3437b12af835405a5bd795bad5f672504206c09d), canonical/mirror3dcd2c7a530a00e1a01ac69d2d872daef55cc7fc SHA256 abac166e7524c1381145c99e7d2da7c74db6956231c7329efd646e3a6e5960ed.
-- Native fixture `Assets/SA94CostProbe/Editor/MatchedShapeCostTests.cs`: 22862 bytes SHA256 5bfbb8aa96d6d1e999674f0aebadcb90e98c5e8ad2ef4efa6fa589f55e778da9 Git65c0e2cf290a338df29bad613e2a1c706f421452. Assembly definition `Assets/SA94CostProbe/Editor/SA94.CostProbe.Tests.asmdef` 541 bytes SHA256 aa6b071e01143028ae34a4bf8696e145fa9f6e2cb01c8c96f140f6702e55943a Git7baf50ae7612aeaa286e80d6a96df6ff3d47259f. Common exact comparator `compare.py` 10143 bytes SHA256 07678bb846e429e2d6d288335da6c5245be65b01d7356461136f1a16dd141d7c Git3321b2420fbdc2d0524df994beee7150e0d73ed1. Literals provided with review, do not synthesize or modify. Only fixture files go in fresh project Assets, let actual Unity generate .meta, never handwrite package metadata.
-- Use one fresh canonical task-owned root with arm folders `A1-stock`, `B1-candidate`, `B2-candidate`, `A2-stock` in that exact execution order. Within each, `source/` is an independent clean public SA checkout of the exact arm ref and `project/` is a new isolated b2 project skeleton supplied through the actual approved owner setup (ProjectSettings/ProjectVersion.txt exact b2; prepared Packages/manifest.json and lock); not an arbitrary empty directory; no shared Library, source folder or other project reuse. Record actual SHA/tree, source and fixture hashes, and clean tracked status before the Editor. Do not fetch or copy unrelated private data/model/media. Use exact ordinary package source/mirror, no production change.
+- Stock accepted https://github.com/IAFahim/sa/commit/d456f4da54c435f6959d3eb37a80d7f440fa92c3 (tree dea7bb9de68b3c9c2b24b27f8da08ffee74b7b09), canonical/mirror ShapeRig Git1a7a8110efdfacc5261381d762f8792fa319fb19 SHA256 900f942295a9b4ad7df53fa0303c3816cf7c0c1e1be33d47cb26e347a30c42a3.
+- Candidate https://github.com/IAFahim/sa/commit/e0cf9a8ee6124357f9ebdcd2da1406d0370b2c14 (tree 30be09b9a1190643e8678f03d256ea6983f8bc94), canonical/mirror e82744c8fb634550fed6cff28523e084010b0152 SHA256 8f31ba570891628ad1ff8fdbfb928eff3adb09c46368f94f2023a7ba00c9dae9.
+- Native fixture `Assets/SA94CostProbe/Editor/MatchedShapeCostTests.cs`: 23681 bytes SHA256 71ff1bd5a7a1d1abe52ead6ba31d8ffd04de0e436ffe306342aac83764500131 Gitb35363f10566d8c354a702989744fedfae5628b8. Assembly definition `Assets/SA94CostProbe/Editor/SA94.CostProbe.Tests.asmdef` 541 bytes SHA256 aa6b071e01143028ae34a4bf8696e145fa9f6e2cb01c8c96f140f6702e55943a Git7baf50ae7612aeaa286e80d6a96df6ff3d47259f. Common exact comparator `compare.py` 13781 bytes SHA256 a913ea2a69d43657ed30c3e99264d14fda23c457d8b6c1689ab6c8cb02055b32 Gitc17920ebef24cb905803260d11e5a506d1062df6. Literals provided with review, do not synthesize or modify. Only fixture files go in fresh project Assets, let actual Unity generate .meta, never handwrite package metadata.
+- Use one **new canonical absolute task-owned ROOT**, not the old completed root. Execution always occurs at the exact same `ROOT/active/source` and `ROOT/active/project` paths. A1-stock, B1-candidate, B2-candidate, A2-stock are archival labels only, in that order, never compiler inputs or project directory names. For each arm create a fresh, previously absent active directory on this single filesystem, independently populate the exact clean public SA checkout and the same approved fresh b2 skeleton (ProjectSettings/ProjectVersion.txt, full ProjectSettings, initial Packages/manifest.json and lock, approved Assets plus only the two fixture inputs). The project must not contain a reused Library, Temp, previous logs, hidden link to earlier project, or manually generated metadata. Record and compare the complete initial ProjectSettings/Packages/Assets file-hash census and raw initial manifest/lock across all arms. The independent plain slot.txt outside the project names the arm, not a compile define or product switch; it is read only by the scratch fixture. The fixture binds the actual loaded local package path and source hash, hashes the actual absolute active root, project and source paths, and records the actual loaded relative DLL paths and DLL byte hashes before timing. Keep exact Git ref/tree/source/fixture hashes and clean tracked status. Do not fetch or copy unrelated private data/model/media.
+- **No reuse**: after each terminal successful/recorded test, use the existing approved normal shutdown, prove the owned Editor and its project helpers are terminal, endpoint unreachable, no active project lock/IPC or residual build, and host again quiet. Only then move the entire closed active directory to the previously nonexistent archival slot on this same filesystem without deleting or modifying anything. Preserve inode identity and raw evidence. Recreate a new active directory and fresh source/project at exactly the same absolute paths for the next arm. A source/project directory rename while the Editor is alive, stale reachable endpoint, missing log, remaining process, reused Library, unexplained package or fixture byte drift is HOLD. Same path alone does not guarantee deterministic binaries; exact same-arm loaded byte equality remains absolute; never normalize, strip debug paths, rebuild an archived arm or weaken the comparison.
 - Use the actual successful owner's prior b2 project package manifest/version pins, not remembered defaults. Preserve all declared dependency versions and effective registry/builtin source/version/depth; both direct SA references are exactly `file:../../source/packages/com.sa.motion.unity` and `file:../../source/packages/com.sa.unity` relative to project/Packages, with local source/depth0. The same relative manifest across all arms; no absolute-path rewrite or version fallback. Testables for both SA packages as in successful project. Prior reported effective Entities/Graphics/Collections7.0.0, Burst2.0.0, Test Framework1.9.0, URP17.7.0, Newtonsoft3.2.2, Pipeline1.2.0 (preserve actual Pipeline package ID and complete graph from that approved manifest/lock; no assumption about its ID). SA declared versions0.1.4/0.4.2. Require actual raw final manifest and lock plus registered package rows equal across arms. If original manifest/lock unavailable, or any effective graph changes, stop rather than inventing pins. Do not copy caches, Library or editor logs from old project into fresh project. The existing unity_start.sh does not create or configure projects; if the actual skeleton and exact manifest/lock are not available, HOLD, no installation or guessed setup.
 - Exact licensed Unity Linux x64 b2 revision60b2a45256de. Record actual executable SHA256, Editor log revision, CPU/architecture/OS, processor/worker count, real MemAvailable/disk and quiet admission before/after each arm with existing host policy. Kernel test native output storage max approximately 8 MiB and all NativeArrays allocated outside job; Unity import separately needs actual resources. No assumption cloud is eligible. No editor count duplication; one fresh Editor invocation/arm and ordinary authorized close/finish before next arm; no signalling unknown helpers or manually invoking administrator hook.
 
 ## Existing project/CLI entry point, only after independent source GO and operator admission
-For each of the four arms, set `arm` to its canonical absolute arm folder and `SA_UNITY_EDITOR` to the actual previously approved b2 executable. First confirm exact ref, tree, source SHA, fixture SHA, clean tracked source, fresh project, previous Editor closed, idle host and no competing job. Run public source/mirror check and approved existing package preparation. Start the pilot only through existing `eng/unity_start.sh` route with `SA_PROJECT="$arm/project"`, `SA_UNITY_LOG="$arm/editor.log"`, `SA_UNITY_EDITOR` and original `SA_UNITY_LOCK` if set. Confirm log actual revision, effective package pins and no diagnostics; no compile or test before route is ready.
+The operator owns the quiet reserved host and the fresh canonical ROOT and has actual source/skeleton inputs. Only the same owner-approved Editor/CLI and normal close route may be used. Prepare each active directory **once**, in ABBA order, with the exact independent source checkout and approved new skeleton (no Library or Temp). The old unity_start.sh intentionally accepts "already reachable" or waits for another Editor: both are a HOLD in this fresh-arm protocol. Confirm previous owned Editor process/PID+start identity terminal and full same-project helper/session/IPC state clear, not just a failed CLI status. No stale process signals or lock deletion. The actual owner-controlled quiet admission must be checked again before every new arm.
+
 ```bash
-# run ONLY within approved quiet reservation, one arm at a time
+# Run only in the approved quiet reservation. ROOT is canonical, absolute and newly owned.
+# Set slot to next archival label, not a path. The following is the setup admission.
 set -euo pipefail
-cd "$arm/source"
-slot="$(basename "$arm")"
+test -n "${ROOT:-}"; test -d "$ROOT"; test ! -L "$ROOT"
+test "$ROOT" = "$(realpath -e -- "$ROOT")"
+slots=(A1-stock B1-candidate B2-candidate A2-stock)
 case "$slot" in
-  A1-stock|A2-stock) ref=0fbaefebe38920495a582b268c807c82d6b7c010; tree=67c7e255af4f6c11db15092c49cf022cb2871ee7; shape=900f942295a9b4ad7df53fa0303c3816cf7c0c1e1be33d47cb26e347a30c42a3;;
-  B1-candidate|B2-candidate) ref=075b383ac7279129e31358134628f5acb7fad9e6; tree=3437b12af835405a5bd795bad5f672504206c09d; shape=abac166e7524c1381145c99e7d2da7c74db6956231c7329efd646e3a6e5960ed;;
+  A1-stock) ordinal=0;;
+  B1-candidate) ordinal=1;;
+  B2-candidate) ordinal=2;;
+  A2-stock) ordinal=3;;
+  *) exit 1;;
+esac
+active="$ROOT/active"
+archive="$ROOT/$slot"
+test ! -e "$active"; test ! -L "$active"
+for i in "${!slots[@]}"; do
+  other="$ROOT/${slots[i]}"
+  if [ "$i" -lt "$ordinal" ]; then
+    test -d "$other"; test ! -L "$other"
+  else
+    test ! -e "$other"; test ! -L "$other"
+  fi
+done
+mkdir -m 700 -- "$active"
+# At this point populate active/source with the independent exact clean checkout
+# and active/project with the approved fresh skeleton + exact two scratch inputs.
+# Stop here if these owner-provided inputs or any host prerequisite are not available.
+```
+
+After completing that actual setup, preserve the same shell ROOT/slot/active/archive values. The initial census includes the entire fresh project tree, all fixture inputs and ProjectSettings; no symlinks, old UserSettings/obj or reused cache. Additional project files must be owner-approved skeleton inputs and present in the same exact inventory, not inferred or created to fill a discrepancy. Record source and project inode, real host admission and actual approved Editor SHA before the documented wrapper commands.
+
+```bash
+# Run only after the above fresh setup and previous Editor/process termination checks.
+set -euo pipefail
+test "$(realpath -e -- "$active")" = "$ROOT/active"
+test -d "$active/source"; test ! -L "$active/source"
+test -d "$active/project"; test ! -L "$active/project"
+test "$(realpath -e -- "$active/source")" = "$active/source"
+test "$(realpath -e -- "$active/project")" = "$active/project"
+test ! -e "$active/project/Library"; test ! -L "$active/project/Library"
+test ! -e "$active/project/Temp"; test ! -L "$active/project/Temp"
+test ! -e "$active/project/Logs"; test ! -L "$active/project/Logs"
+test ! -e "$active/project/obj"; test ! -L "$active/project/obj"
+test ! -e "$active/project/UserSettings"; test ! -L "$active/project/UserSettings"
+command -v unity >/dev/null
+cd "$active/source"
+case "$slot" in
+  A1-stock|A2-stock) ref=d456f4da54c435f6959d3eb37a80d7f440fa92c3; tree=dea7bb9de68b3c9c2b24b27f8da08ffee74b7b09; shape=900f942295a9b4ad7df53fa0303c3816cf7c0c1e1be33d47cb26e347a30c42a3;;
+  B1-candidate|B2-candidate) ref=e0cf9a8ee6124357f9ebdcd2da1406d0370b2c14; tree=30be09b9a1190643e8678f03d256ea6983f8bc94; shape=8f31ba570891628ad1ff8fdbfb928eff3adb09c46368f94f2023a7ba00c9dae9;;
   *) exit 1;;
 esac
 test "$(git rev-parse HEAD)" = "$ref"
-test "$(git rev-parse HEAD^{tree})" = "$tree"
-git diff --exit-code HEAD --                     # no tracked changes
-printf '%s  %s\n' "$shape" src/SA.Shape/ShapeRig.cs "$shape" packages/com.sa.motion.unity/SA.Shape/ShapeRig.cs | sha256sum -c -
-printf '%s  %s\n' 5bfbb8aa96d6d1e999674f0aebadcb90e98c5e8ad2ef4efa6fa589f55e778da9 "$arm/project/Assets/SA94CostProbe/Editor/MatchedShapeCostTests.cs" aa6b071e01143028ae34a4bf8696e145fa9f6e2cb01c8c96f140f6702e55943a "$arm/project/Assets/SA94CostProbe/Editor/SA94.CostProbe.Tests.asmdef" | sha256sum -c -
+test "$(git rev-parse 'HEAD^{tree}')" = "$tree"
+git diff --exit-code HEAD --
+status="$(git status --porcelain --untracked-files=all)"
+ignored="$(git ls-files --others --ignored --exclude-standard)"
+test -z "$status"
+test -z "$ignored"
+check_sources() {
+  printf '%s  %s\n' "$shape" src/SA.Shape/ShapeRig.cs "$shape" packages/com.sa.motion.unity/SA.Shape/ShapeRig.cs | sha256sum -c -
+  printf '%s  %s\n' 71ff1bd5a7a1d1abe52ead6ba31d8ffd04de0e436ffe306342aac83764500131 "$active/project/Assets/SA94CostProbe/Editor/MatchedShapeCostTests.cs" aa6b071e01143028ae34a4bf8696e145fa9f6e2cb01c8c96f140f6702e55943a "$active/project/Assets/SA94CostProbe/Editor/SA94.CostProbe.Tests.asmdef" | sha256sum -c -
+}
+check_sources
 tools/sync-unity.sh --check
 python3 eng/check_artifact.py
-test -f "$arm/project/ProjectSettings/ProjectVersion.txt"
-test -f "$arm/project/Packages/manifest.json" && test -f "$arm/project/Packages/packages-lock.json"
-test ! -e "$arm/editor.log" && test ! -e "$arm/compile.log"
-SA_PROJECT="$arm/project" SA_UNITY_LOG="$arm/editor.log" SA_UNITY_EDITOR="$SA_UNITY_EDITOR" eng/unity_start.sh
-SA_PROJECT="$arm/project" eng/unity.sh compile >"$arm/compile.log" 2>&1
-# Confirm actual compile result 0 errors / no new warnings and exact installed packages before next command.
-# Use the existing exact SA flock as the wrapper does. Direct raw list avoids prior known wrapper Summary parsing loss.
-test ! -e "$arm/test.json" && test ! -e "$arm/test.stderr.log"
-test ! -e "$arm/shape-cost.txt"
+test -f "$active/project/ProjectSettings/ProjectVersion.txt"
+test -f "$active/project/Packages/manifest.json"; test -f "$active/project/Packages/packages-lock.json"
+for f in slot.txt source.identity.txt project-inputs.before.sha256 manifest.before.json packages-lock.before.json prestart.log start.log editor.log compile.log source-status.after.txt source-ignored.after.txt source-status.closed.txt source-ignored.closed.txt test.json test.stderr.log shape-cost.txt manifest.json packages-lock.json; do
+  test ! -e "$active/$f"; test ! -L "$active/$f"
+done
+printf '%s' "$slot" >"$active/slot.txt"
+printf 'commit=%s\ntree=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" >"$active/source.identity.txt"
+(
+  cd "$active/project"
+  links="$(find . -type l -print -quit)"
+  test -z "$links"
+  find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
+) >"$active/project-inputs.before.sha256"
+test -s "$active/project-inputs.before.sha256"
+cp "$active/project/Packages/manifest.json" "$active/manifest.before.json"
+cp "$active/project/Packages/packages-lock.json" "$active/packages-lock.before.json"
+if [ "$ordinal" -ne 0 ]; then
+  for f in project-inputs.before.sha256 manifest.before.json packages-lock.before.json; do
+    cmp "$ROOT/A1-stock/$f" "$active/$f"
+  done
+fi
+# Before start, independently verify no old Editor or helpers remain or any stale endpoint/lock.
+# A successful old endpoint here is a HOLD, not evidence of a fresh Editor.
 (
   flock 9
-  unity command --caller plugin --skill unity-cli --project-path "$arm/project" --result-only \
+  if unity command --caller plugin --skill unity-cli --project-path "$active/project" --result-only console get --tail 1; then
+    echo "HOLD: old project endpoint reachable before fresh start"
+    exit 1
+  fi
+) 9>"${SA_UNITY_LOCK:-/tmp/sa-unity.lock}" >"$active/prestart.log" 2>&1
+SA_PROJECT="$active/project" SA_UNITY_LOG="$active/editor.log" SA_UNITY_EDITOR="$SA_UNITY_EDITOR" eng/unity_start.sh >"$active/start.log" 2>&1
+if grep -Ei 'already reachable|Waiting for the existing Editor|Unity holds the project lock' "$active/start.log"; then
+  echo "HOLD: start wrapper reused or waited for an existing Editor"
+  exit 1
+fi
+grep -Fxq 'unity editor reachable' "$active/start.log"
+test -s "$active/editor.log"
+# Confirm NEW owned Editor process, actual b2 executable/revision, editor log, no errors/no new warnings,
+# actual package resolution and effective graph (preserve source/depth/version).
+SA_PROJECT="$active/project" eng/unity.sh compile >"$active/compile.log" 2>&1
+# Confirm compile result/console, installed graph and actual domain reload settled before the single actual test.
+# No later pending compile or assembly write; any unexplained ongoing change HOLD.
+test ! -e "$active/test.json"; test ! -e "$active/test.stderr.log"; test ! -e "$active/shape-cost.txt"
+(
+  flock 9
+  unity command --caller plugin --skill unity-cli --project-path "$active/project" --result-only \
     --timeout 540 test run --mode EditMode --filter SA94.CostProbe.Tests --filter-type assembly
-) 9>"${SA_UNITY_LOCK:-/tmp/sa-unity.lock}" >"$arm/test.json" 2>"$arm/test.stderr.log"
-# Preserve authoritative raw test result from this single invocation. Never repeat after a parser error.
-# Retain exact actual post-import package graph before any subsequent arm. Use only fresh receipt file destinations.
-test ! -e "$arm/manifest.json" && test ! -e "$arm/packages-lock.json"
-cp "$arm/project/Packages/manifest.json" "$arm/manifest.json"
-cp "$arm/project/Packages/packages-lock.json" "$arm/packages-lock.json"
+) 9>"${SA_UNITY_LOCK:-/tmp/sa-unity.lock}" >"$active/test.json" 2>"$active/test.stderr.log"
+# Preserve authoritative raw single invocation. No retry after any parser/clock/compile failure.
+test ! -e "$active/manifest.json"; test ! -e "$active/packages-lock.json"
+cp "$active/project/Packages/manifest.json" "$active/manifest.json"
+cp "$active/project/Packages/packages-lock.json" "$active/packages-lock.json"
+if [ "$ordinal" -ne 0 ]; then
+  cmp "$ROOT/A1-stock/manifest.json" "$active/manifest.json"
+  cmp "$ROOT/A1-stock/packages-lock.json" "$active/packages-lock.json"
+fi
+test "$(git rev-parse HEAD)" = "$ref"
+test "$(git rev-parse 'HEAD^{tree}')" = "$tree"
 git diff --exit-code HEAD --
-# Record actual source package generated sidecar inventory as distinct from tracked input and compare actual safe file/hash records.
-# No broad ignore; unexplained additions or drift require source custody review. Confirm project/fixture and package sources still exact.
+check_sources
+git status --porcelain --untracked-files=all >"$active/source-status.after.txt"
+git ls-files --others --ignored --exclude-standard >"$active/source-ignored.after.txt"
+# Record actual generated sidecars separately from tracked source. No broad ignore:
+# unexplained extra code, metadata/fixture drift or package changes HOLD.
 ```
-Use the existing authorized normal Editor shutdown/host lifecycle, verify it and actual quiet state before next arm. No new process cleanup. Preserve actual editor, compile and test logs, SHA hashes of source/fixture/locks and any known generated sidecars, compiler diagnostics, current host resource and exact raw `shape-cost.txt`. No parallel compile/timing. If any required tool option, raw response or clock/graph guard fails, keep raw and stop. Do not run on different host to fill missing arms. No manual admin hook.
+
+Preserve all actual logs, counters, generated sidecar inventory, compiler warnings/errors, exact loaded assembly paths and hashes, initial/final graph, quiet admission and host identities. Use the existing authorized normal Editor shutdown. Verify old owned PID/start identity terminal, project helper/IPC drain, lock absent, endpoint unreachable and quiet host. Verify retained actual loaded DLL files still match timing receipt hashes after normal close. Also recheck exact source/ref/tree/fixture and final project manifest/lock after shutdown, and inspect both post-test and closed inventories for any unexplained generated changes. Do not run anything from a moved archive, delete a lock or signal unknown processes. Only after those independent observations close the arm by same-filesystem rename:
+
+```bash
+(
+  cd "$active/source"
+  test "$(git rev-parse HEAD)" = "$ref"
+  test "$(git rev-parse 'HEAD^{tree}')" = "$tree"
+  git diff --exit-code HEAD --
+  check_sources
+  git status --porcelain --untracked-files=all >"$active/source-status.closed.txt"
+  git ls-files --others --ignored --exclude-standard >"$active/source-ignored.closed.txt"
+)
+cmp "$active/manifest.json" "$active/project/Packages/manifest.json"
+cmp "$active/packages-lock.json" "$active/project/Packages/packages-lock.json"
+```
+
+Inspect the exact post-test and closed source sidecar inventories, generated file/hash receipts, settled editor logs and retained loaded DLL bytes now. Any unexplained change HOLD, keep the active directory. Only after this review and confirmed terminal closure perform the rename:
+
+```bash
+cd "$ROOT"
+test ! -e "$active/project/Temp/UnityLockfile"; test ! -e "$active/project/Temp/UnityLockFile"
+test ! -e "$archive"; test ! -L "$archive"
+test "$(stat -c '%d' -- "$active")" = "$(stat -c '%d' -- "$ROOT")"
+identity="$(stat -c '%d:%i' -- "$active")"
+mv -T -n -- "$active" "$archive"
+test ! -e "$active"; test ! -L "$active"
+test "$(stat -c '%d:%i' -- "$archive")" = "$identity"
+```
+
+Do not archive an unresolved Editor or overwrite another arm. On any failure retain active + all completed archives, stop and report HOLD without retry or switching environment. The next arm may be instantiated only after verified closure and this rename. No manual admin hook, resource waiver, copy of earlier Library, or settings/pipeline changes.
 
 ## Work and proof
-Public exact ShapeRig.Evaluate inside synchronous strict/High Burst IJob.Run. Unity documents same-thread immediate run (https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Unity.Jobs.IJobExtensions.Run.html); actual b2 compile/exec not yet verified. Managed direct negative sentinel=0, actual Ran Burst sentinel=1 and returned count. First two ordinary cohorts 8-bone repeated and 17-bone mixed calibrated rig, nine changing inputs, identical across arms and aligned to separately verified managed companion. One public geometry Evaluate per call; no settled ECS elision. Every invocation writes its own six output arrays and geometry/status/revision in a preallocated slot (no hash in timed loop, no dead-store assumption). Per cohort: untimed managed sentinel, 64 native warm calls and full 4096-call untimed pretouch; five measured batches ×4096. All output float bits for first 9 inputs recorded in hex, every subsequent output compared fieldwise, revision/identity/status checked on every call. Every invocation has a distinct nonoverlapping revision base and poisoned marker/status before the clocks (including pre-touch); stale output/marker cannot stand in for measured work. Candidate boundary cohorts exact current +1/-1/0/2/3 with fixed amount1; stock expected native InvalidFrame actual 64 each, no stock timing for red paths; if not exact expected result, HOLD, not false red. Candidate fallback absolute only. Each measured interval actual Linux x64 glibc clock_getres/clock_gettime THREAD_CPUTIME_ID and elapsed Stopwatch, checked gettid + managed thread identity, valid resolution/deltas, no fallback/subtraction, actual 4096-byte managed allocation positive control outside, strict measured GC0 and zero collections, no forced GC. This reports calling-thread CPU of synchronous Run boundary and elapsed, not aggregate worker CPU, physical whole frame or GPU. Native allocation volume/peak not measured; preallocated benchmark storage ≠ product allocation.
+Public exact ShapeRig.Evaluate inside synchronous strict/High Burst IJob.Run. Unity documents same-thread immediate run (https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Unity.Jobs.IJobExtensions.Run.html); the original fixture executed historically on b2, but this changed fixture and current e0cf arm have not. Managed direct negative sentinel=0, actual Ran Burst sentinel=1 and returned count. First two ordinary cohorts 8-bone repeated and 17-bone mixed calibrated rig, nine changing inputs, identical across arms and aligned to separately verified managed companion. One public geometry Evaluate per call; no settled ECS elision. Every invocation writes its own six output arrays and geometry/status/revision in a preallocated slot (no hash in timed loop, no dead-store assumption). Per cohort: untimed managed sentinel, 64 native warm calls and full 4096-call untimed pretouch; five measured batches ×4096. All output float bits for first 9 inputs recorded in hex, every subsequent output compared fieldwise, revision/identity/status checked on every call. Every invocation has a distinct nonoverlapping revision base and poisoned marker/status before the clocks (including pre-touch); stale output/marker cannot stand in for measured work. Candidate boundary cohorts remain the original exact +1/-1/0/2/3 with fixed amount1; all seven original cohorts have finite channel subtraction. They therefore measure ordinary e0cf validation/branch cost and old fallback, **not** the newly admitted wide-endpoint cold path. No additional cohort or tolerance. Stock expected native InvalidFrame actual 64 each, no stock timing for red paths; if not exact expected result, HOLD, not false red. Candidate fallback absolute only. Each measured interval actual Linux x64 glibc clock_getres/clock_gettime THREAD_CPUTIME_ID and elapsed Stopwatch, checked gettid + managed thread identity, valid resolution/deltas, no fallback/subtraction, actual 4096-byte managed allocation positive control outside, strict measured GC0 and zero collections, no forced GC. This reports calling-thread CPU of synchronous Run boundary and elapsed, not aggregate worker CPU, physical whole frame or GPU. Native allocation volume/peak not measured; preallocated benchmark storage ≠ product allocation.
 
-After all four actual COMPLETE receipts, manually confirm all source/Editor/quiet/graph/raw identity guards, then run one read-only `python3 compare.py "$ROOT"`. Requires exact same machine/host/graph/clock, two ordinary full bit vectors equal across all four arms and candidate fallback equal B1/B2; exact actual Pipeline 1.2.0 lowercase JSON array row with fullName/status/duration/message/stackTrace per Studio #193 comment 8251508997, exact test pass and null message/stackTrace, all five valid measurements per cohort and verified output rows, expected stock reds. Actual native full-float vectors must also match the independently measured managed companion digests (both NET10 and NS2.1, exact formula, same output fields; identity/revision handled separately). Any cross-runtime bit drift is separately HOLD, no tolerance or inferred defect. Actual loaded assembly paths use the previously proven b2 UnityEngine extension GetLoadedAssemblyPath(), not unsupported Assembly.Location. Same-arm binaries must match; actual stock/candidate Shape binaries must differ. If differently compiled scratch paths produce different bytes, HOLD for actual provenance review rather than normalize. Raw medians/pairs and all rows printed, no automatic speed/merge verdict. Candidate fallback absolute only. No physical qualification claimed from this preparation.
+After all four actual COMPLETE receipts and four closed archives with no active directory, manually confirm all source/Editor/quiet/graph/raw identity guards, then run one read-only `python3 compare.py "$ROOT"` using this revised pinned reader (not the old comparator or tester's relaxed diagnostic copy). It independently checks the exact archived slot/source identity, both ShapeRig and fixture bytes, actual canonical active path digests, initial project input/manifest/lock and raw final graph byte equality, and the actual archived loaded DLL path/byte hashes. This is a fresh symmetric qualification, not retrospective normalization. Requires exact same machine/host/graph/clock, two ordinary full bit vectors equal across all four arms and candidate fallback equal B1/B2; exact actual Pipeline 1.2.0 lowercase JSON array row with fullName/status/duration/message/stackTrace per Studio #193 comment 8251508997, exact test pass and null message/stackTrace, all five valid measurements per cohort and verified output rows, expected stock reds. Actual native full-float vectors must also match the existing independently measured managed companion digests (both NET10 and NS2.1, exact unchanged formulas and same output fields; identity/revision handled separately). Those historical managed digests are a fixed expected-output oracle, not a claim of new e0cf managed timing. Any cross-runtime bit drift is separately HOLD, no tolerance or inferred defect. Actual loaded assembly paths use the previously proven b2 UnityEngine extension GetLoadedAssemblyPath(), not unsupported Assembly.Location. Same-arm binaries must match; actual stock/candidate Shape binaries must differ. If relative loaded paths differ despite exact byte equality, review actual source/compile custody before accepting; don't infer a problem or accept stale paths solely from equal hashes. If same-arm hashes still differ despite verified identical active compiler paths, HOLD for actual provenance review rather than normalize, strip, bless MVID or rebuild. Retain the old failed comparator and all new raw receipts; no actual success predicted merely from same path. Raw medians/pairs and all rows printed, no automatic speed/merge verdict. Candidate fallback absolute only. No physical qualification claimed from this preparation.

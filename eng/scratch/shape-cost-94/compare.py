@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Read four completed SA94 scratch receipts. No editor/benchmark launch."""
-import hashlib, json, math, re, statistics, sys
+import base64, binascii, hashlib, json, math, re, statistics, sys
 from pathlib import Path
 
 SLOTS = ("A1-stock", "B1-candidate", "B2-candidate", "A2-stock")
 NAMES = ("ordinary8", "mixed17", "upper", "lower", "neutral", "sum-overflow", "exp-overflow")
 COMMON = set(NAMES[:2])
 SHA = {"stock": "900f942295a9b4ad7df53fa0303c3816cf7c0c1e1be33d47cb26e347a30c42a3",
-       "candidate": "abac166e7524c1381145c99e7d2da7c74db6956231c7329efd646e3a6e5960ed"}
+       "candidate": "8f31ba570891628ad1ff8fdbfb928eff3adb09c46368f94f2023a7ba00c9dae9"}
+REFS = {"stock": ("d456f4da54c435f6959d3eb37a80d7f440fa92c3", "dea7bb9de68b3c9c2b24b27f8da08ffee74b7b09"),
+        "candidate": ("e0cf9a8ee6124357f9ebdcd2da1406d0370b2c14", "30be09b9a1190643e8678f03d256ea6983f8bc94")}
+FIXTURE = {"MatchedShapeCostTests.cs": "71ff1bd5a7a1d1abe52ead6ba31d8ffd04de0e436ffe306342aac83764500131",
+           "SA94.CostProbe.Tests.asmdef": "aa6b071e01143028ae34a4bf8696e145fa9f6e2cb01c8c96f140f6702e55943a"}
 VERSIONS = {"com.sa.motion.unity":"0.1.4", "com.sa.unity":"0.4.2",
             "com.unity.entities":"7.0.0", "com.unity.entities.graphics":"7.0.0",
             "com.unity.collections":"7.0.0", "com.unity.burst":"2.0.0", "com.unity.test-framework":"1.9.0",
@@ -33,11 +37,30 @@ def sha(p):
 def obj(p):
     return json.loads(p.read_text(encoding="utf-8"))
 
+def pinned(p, expected):
+    require(p.is_file() and not p.is_symlink() and sha(p)==expected, f"archived literal mismatch: {p.name}")
+
 def load(root, slot):
     p = root / slot
     stock = slot.endswith("stock")
     arm = "stock" if stock else "candidate"
     measured = COMMON if stock else set(NAMES)
+    require(p.is_dir() and not p.is_symlink(), f"{slot}: archive missing or aliased")
+    for directory in (p/"source", p/"project"):
+        require(directory.is_dir() and not directory.is_symlink(), f"{slot}: archived source/project missing or aliased")
+    label=p/"slot.txt"
+    require(label.is_file() and not label.is_symlink() and label.read_bytes()==slot.encode("ascii"), f"{slot}: slot label mismatch")
+    identity=p/"source.identity.txt"
+    ref,tree=REFS[arm]
+    require(identity.is_file() and not identity.is_symlink()
+            and identity.read_bytes()==f"commit={ref}\ntree={tree}\n".encode("ascii"), f"{slot}: source identity mismatch")
+    for path in ("src/SA.Shape/ShapeRig.cs", "packages/com.sa.motion.unity/SA.Shape/ShapeRig.cs"):
+        pinned(p/"source"/path, SHA[arm])
+    for name,digest in FIXTURE.items():
+        pinned(p/"project"/"Assets"/"SA94CostProbe"/"Editor"/name,digest)
+    initial={"projectBefore":p/"project-inputs.before.sha256", "manifestBefore":p/"manifest.before.json",
+             "lockBefore":p/"packages-lock.before.json"}
+    require(all(f.is_file() and not f.is_symlink() and f.stat().st_size>0 for f in initial.values()),f"{slot}: fresh skeleton receipts absent")
     cli = obj(p/"test.json")
     # Exact observed Pipeline 1.2.0 --result-only array schema, owner Studio #193 comment 8251508997.
     require(isinstance(cli,list) and len(cli)==1 and isinstance(cli[0],dict), f"{slot}: expected one exact Pipeline result")
@@ -52,6 +75,10 @@ def load(root, slot):
     header = exactly("HEADER ")
     require(len(header)==1 and header[0].startswith(f"HEADER slot={slot} source={SHA[arm]} unity=7000.0.0b2 runtime=")
             and header[0].endswith(" arch=X64"),f"{slot}: source/host mismatch")
+    active=root/"active"
+    path_sha=lambda p: hashlib.sha256(str(p).encode("utf-8")).hexdigest()
+    path_line=f"PATH root={path_sha(active)} project={path_sha(active/'project')} source={path_sha(active/'source')}"
+    require(exactly("PATH ")==[path_line],f"{slot}: stable compiler/source/project path receipt")
     machine = exactly("MACHINE ")
     require(len(machine)==1,f"{slot}: machine receipt")
     clock = exactly("CLOCK ")
@@ -68,6 +95,22 @@ def load(root, slot):
     require(all(packages[name][1]=="Local" for name in ("com.sa.motion.unity","com.sa.unity")),f"{slot}: local source mismatch")
     assembly=exactly("ASSEMBLY ")
     require(len(assembly)==1 and re.fullmatch(r"ASSEMBLY Shape=[0-9a-f]{64} Probe=[0-9a-f]{64}",assembly[0]) is not None,f"{slot}: loaded assembly receipt")
+    paths=exactly("LOADED_PATHS ")
+    pm=re.fullmatch(r"LOADED_PATHS Shape=([A-Za-z0-9+/=]+) Probe=([A-Za-z0-9+/=]+)",paths[0]) if len(paths)==1 else None
+    require(pm is not None,f"{slot}: loaded relative path receipt")
+    names=("SA.Shape.dll","SA94.CostProbe.Tests.dll")
+    loaded={}
+    for name,encoded,field in zip(names,pm.groups(),assembly[0].split()[1:]):
+        relative=base64.b64decode(encoded,validate=True).decode("utf-8")
+        file=Path(relative)
+        require(str(file)==relative and not file.is_absolute() and len(file.parts)>=2 and file.parts[0]=="Library"
+                and ".." not in file.parts and file.name==name,f"{slot}: loaded relative path outside project Library")
+        at=p/"project"
+        for part in file.parts:
+            at=at/part
+            require(not at.is_symlink(),f"{slot}: loaded path aliased")
+        pinned(at,field.split("=",1)[1])
+        loaded[name]=relative
     expected_finish=f"COMPLETE slot={slot} samples={10 if stock else 35}"
     require(lines[-1]==expected_finish and len(exactly("COMPLETE "))==1,f"{slot}: incomplete receipt")
     warm=exactly("WARM ")
@@ -112,21 +155,29 @@ def load(root, slot):
             require(row.get("source")=="local" and row.get("depth")==0,f"{slot}: nonlocal or transitive SA pin")
     proof={"rawReceipt":sha(p/"shape-cost.txt"),"rawTest":sha(p/"test.json"),
            "manifest":sha(p/"manifest.json"),"lock":sha(p/"packages-lock.json"),
-           "loaded":assembly[0],"sampleCount":len(samples)}
+           "loaded":assembly[0],"sampleCount":len(samples),"stablePaths":path_line,
+           "commit":ref,"tree":tree,"sourceIdentity":sha(identity),"loadedPaths":loaded,
+           **{key:sha(f) for key,f in initial.items()}}
     return {"host":header[0].split(" unity=",1)[1],"machine":machine[0],"clock":(resolution,hz),
             "packages":packages,"manifest":manifest,"lock":lock,"bits":bitrows,"samples":samples,"proof":proof}
 
 def main():
     require(len(sys.argv)==2,"usage: compare.py <owned absolute scratch root>")
-    root=Path(sys.argv[1]).resolve(); arms=[load(root,s) for s in SLOTS]
+    root=Path(sys.argv[1])
+    require(root.is_absolute() and root.is_dir() and root==root.resolve(strict=True), "expected canonical owned absolute scratch root")
+    active=root/"active"
+    require(not active.exists() and not active.is_symlink(),"active arm not archived; finish lifecycle before comparison")
+    arms=[load(root,s) for s in SLOTS]
     for a in arms[1:]:
         for key in ("host","machine","clock","packages","manifest","lock"):
             require(a[key]==arms[0][key],f"matched host/graph mismatch: {key}")
+        for key in ("manifest","lock","projectBefore","manifestBefore","lockBefore"):
+            require(a["proof"][key]==arms[0]["proof"][key],f"matched raw package bytes differ: {key}")
         for key in COMMON:
             require(a["bits"][key]==arms[0]["bits"][key],f"ordinary full-field bit mismatch: {key}")
     for key in NAMES[2:]:
         require(arms[1]["bits"][key]==arms[2]["bits"][key],f"candidate repeated fallback bit mismatch: {key}")
-    # Scratch compiled assembly hashes can differ on fresh paths; record, and stop for provenance review if a same-arm hash differs.
+    # Stable active path does not excuse any remaining byte difference.
     require(arms[0]["proof"]["loaded"].split()[1] != arms[1]["proof"]["loaded"].split()[1],
             "stock/candidate actual loaded Shape DLL hashes identical")
     require(arms[0]["proof"]["loaded"]==arms[3]["proof"]["loaded"]
@@ -150,5 +201,5 @@ def main():
 
 if __name__=="__main__":
     try: main()
-    except (ValueError,KeyError,IndexError,TypeError,OSError) as exc:
+    except (ValueError,KeyError,IndexError,TypeError,OSError,binascii.Error) as exc:
         sys.exit("HOLD: "+str(exc))
