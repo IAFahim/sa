@@ -112,8 +112,12 @@ namespace SA.Shape
                 var neutral = lengthLog == 0f && offset.X == 0f && offset.Y == 0f && offset.Z == 0f;
                 var position = neutral ? rows[i].Calibration.Position : rows[i].Calibration.Position * length + offset;
                 if (!position.IsFinite) return AnimationError.InvalidFrame;
-                var skinFrame = definition.SkinFrames.Length == 0 ? SkinFrame.Identity : definition.SkinFrames[i];
-                if (!ShapeMath.Deform(skinFrame, scale, out var deformation)) return AnimationError.InvalidFrame;
+                Affine deformation;
+                if (definition.SkinFrames.Length == 0)
+                {
+                    if (!ShapeMath.DeformIdentity(scale, out deformation)) return AnimationError.InvalidFrame;
+                }
+                else if (!ShapeMath.Deform(definition.SkinFrames[i], scale, out deformation)) return AnimationError.InvalidFrame;
                 workspace.Offsets[i] = position;
                 workspace.LengthScales[i] = length;
                 workspace.MotionScales[i] = length;
