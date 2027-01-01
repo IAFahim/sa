@@ -125,7 +125,7 @@ namespace SA.Animation
             if (!Scalar.IsFinite(lengthSquared))
                 return old;
             var bound = (double)cap * cap;
-            if (WithinTinyCap(delta, old, bound))
+            if (WithinTinyCap(delta, old, cap, bound))
                 return old;
             return RepairTinyCap(delta, correction, cap, bound);
         }
@@ -159,12 +159,38 @@ namespace SA.Animation
             return WithinRepairedCap(delta, shrunk, cap, bound) ? shrunk : delta;
         }
 
-        static bool WithinTinyCap(Float3 delta, Float3 result, double bound)
+        static bool WithinTinyCap(Float3 delta, Float3 result, float cap, double bound)
         {
+            if (SameBits(delta.Y, result.Y))
+            {
+                if (SameBits(delta.Z, result.Z))
+                    return WithinTinyAxis(delta.X, result.X, cap);
+                if (SameBits(delta.X, result.X))
+                    return WithinTinyAxis(delta.Z, result.Z, cap);
+            }
+            else if (SameBits(delta.X, result.X) && SameBits(delta.Z, result.Z))
+                return WithinTinyAxis(delta.Y, result.Y, cap);
+
             var x = (double)result.X - delta.X;
             var y = (double)result.Y - delta.Y;
             var z = (double)result.Z - delta.Z;
             return x * x + y * y + z * z <= bound;
+        }
+
+        static bool SameBits(float a, float b) =>
+            BitConverter.SingleToInt32Bits(a) == BitConverter.SingleToInt32Bits(b);
+
+        static bool WithinTinyAxis(float delta, float result, float cap)
+        {
+            if (cap >= 7.888609052210118e-31f)
+            {
+                var magnitude = Math.Abs(result - delta);
+                if (magnitude < cap)
+                    return true;
+                if (magnitude > cap)
+                    return false;
+            }
+            return Math.Abs((double)result - delta) <= cap;
         }
 
         static bool WithinRepairedCap(Float3 delta, Float3 result, float cap, double bound)
