@@ -324,6 +324,30 @@ public class ShapeFileTests
         Assert.Null(asset);
     }
 
+    [Theory]
+    [InlineData(0xd800)]
+    [InlineData(0xdc00)]
+    [InlineData(0xfffe)]
+    public void NamesThatCannotBeNormalizedReturnAnErrorOnEveryHost(int unit)
+    {
+        string broken = "a" + (char)unit + "b";
+        byte[] plain = Utf8(Doc("\"channels\": [{\"id\": 1, \"min\": -1, \"max\": 1}]"));
+        string[] bones = (string[])BoneNames.Clone();
+        bones[1] = broken;
+        Assert.Equal(AnimationError.InvalidTable, ShapeFile.Parse(plain, bones, [], default, BaseOffsets(), out ShapeAsset? asset));
+        Assert.Null(asset);
+        Assert.Equal(AnimationError.InvalidTable, ShapeFile.Parse(plain, BoneNames, ["leftCalf", broken], default, BaseOffsets(), out asset));
+        Assert.Null(asset);
+        string named = "\"channels\": [{\"id\": 1, \"min\": -1, \"max\": 1}], \"skinEffects\": [{\"channel\": 0, \"bone\": \"a\\u" + unit.ToString("x4") + "b\", \"logScale\": [0, 0, 0]}]";
+        Assert.Equal(AnimationError.InvalidFormat, ShapeFile.Parse(Utf8(Doc(named)), BoneNames, [], default, BaseOffsets(), out asset));
+        Assert.Null(asset);
+        string golden = File.ReadAllText(FixturePath("shape-golden.sashape"));
+        Assert.Equal(AnimationError.None, ShapeFile.Load(Utf8(golden), BoneNames, MeshNames, ShapeFixture.TargetId, BaseOffsets(), out asset));
+        Assert.NotNull(asset);
+        asset.MorphNames[0] = broken;
+        Assert.Equal(AnimationError.InvalidFormat, ShapeFile.CanonicalBytes(asset, out _));
+    }
+
     [Fact]
     public void BadChannelsReturnInvalidFrame()
     {

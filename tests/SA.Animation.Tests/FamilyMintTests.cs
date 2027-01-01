@@ -98,4 +98,19 @@ public class FamilyMintTests
         Assert.Equal(AnimationError.None, ContentIdentity.Skeleton(family, version + 1, names, parents, reference, out var reversioned));
         Assert.NotEqual(first, reversioned);
     }
+
+    [Theory]
+    [InlineData(0xd800)]
+    [InlineData(0xdc00)]
+    [InlineData(0xfffe)]
+    public void NamesThatCannotBeNormalizedHaveNoIdentity(int unit)
+    {
+        LoadDescriptor(out var family, out var version, out var names, out var parents, out var reference);
+        var broken = "a" + (char)unit + "b";
+        Assert.Equal(AnimationError.InvalidTable, ContentIdentity.Skeleton(broken, version, names, parents, reference, out var id));
+        Assert.True(id.IsEmpty);
+        names[1] = broken;
+        Assert.Equal(AnimationError.InvalidTable, ContentIdentity.Skeleton(family, version, names, parents, reference, out id));
+        Assert.True(id.IsEmpty);
+    }
 }

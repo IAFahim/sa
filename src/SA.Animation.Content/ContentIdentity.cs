@@ -91,15 +91,19 @@ namespace SA.Animation.Content
             return ContentWire.Id(digest);
         }
 
-        static bool Text(string? text)
+        static bool Text(string? text) => !string.IsNullOrEmpty(text) && WellFormed(text);
+
+        internal static bool WellFormed(string text)
         {
-            if (string.IsNullOrEmpty(text)) return false;
             for (var i = 0; i < text.Length; i++)
+            {
+                if (text[i] == '\ufffe') return false;
                 if (char.IsSurrogate(text[i]))
                 {
                     if (!char.IsHighSurrogate(text[i]) || i + 1 >= text.Length || !char.IsLowSurrogate(text[i + 1])) return false;
                     i++;
                 }
+            }
             return true;
         }
 
