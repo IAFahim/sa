@@ -1,0 +1,73 @@
+name: Motion decay default and blocking host diagnostics
+on:
+  push:
+    branches: [ci/101-decay-split-linux]
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'IAFahim/sa' && github.event_name == 'push' && github.ref == 'refs/heads/ci/101-decay-split-linux' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify fresh first-push diagnostic inputs
+        id: preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = d456f4da54c435f6959d3eb37a80d7f440fa92c3
+          test -z "$(git status --porcelain --untracked-files=all)"
+          diff -u <(printf '%s\n' $'A\t.github/workflows/ci-101-decay-split-linux.yml' $'A\teng/scratch/zero-byte-101/VerifiedBlockingDecay.cs' $'A\teng/scratch/zero-byte-101/compare.py') <(git diff-tree --no-commit-id --name-status -r HEAD | LC_ALL=C sort)
+          test ! -e "$RUNNER_TEMP/sa101-sdk"
+          test ! -L "$RUNNER_TEMP/sa101-sdk"
+          test ! -e "$RUNNER_TEMP/sa101-split"
+          test ! -L "$RUNNER_TEMP/sa101-split"
+          printf '%s\n' 'a0cf79204b3d32e5312826d89e69193fd3cffcdd246833896ba706de8bc9ff92  eng/scratch/zero-byte-101/compare.py' '1a89944fbffdd5cf1eac220a66e4e3b13fac429811544d523ddd18bc2000488f  eng/scratch/zero-byte-101/VerifiedBlockingDecay.cs' | sha256sum --strict -c -
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/sa101-sdk
+        with:
+          dotnet-version: '10.0.405'
+          skip-lts-prepass: true
+          cache: false
+      - name: Run ordinary Motion and independently guarded strict decay on both frameworks
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(realpath -e "$RUNNER_TEMP/sa101-sdk")" = "$RUNNER_TEMP/sa101-sdk"
+          env -u GITHUB_TOKEN -u GH_TOKEN -u SYSTEM_ACCESSTOKEN python3 -I -B eng/scratch/zero-byte-101/compare.py --helper "$GITHUB_WORKSPACE" --stage "$RUNNER_TEMP/sa101-split" --sdk "$RUNNER_TEMP/sa101-sdk"
+      - name: Seal only owned receipt paths
+        id: seal
+        if: always() && !cancelled() && steps.preflight.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' 'a0cf79204b3d32e5312826d89e69193fd3cffcdd246833896ba706de8bc9ff92  eng/scratch/zero-byte-101/compare.py' | sha256sum --strict -c -
+          env -u GITHUB_TOKEN -u GH_TOKEN -u SYSTEM_ACCESSTOKEN python3 -I -B eng/scratch/zero-byte-101/compare.py --helper "$GITHUB_WORKSPACE" --stage "$RUNNER_TEMP/sa101-split" --sdk "$RUNNER_TEMP/sa101-sdk" --seal-upload
+          printf '%s\n' 'owned=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled() && steps.seal.outputs.owned == 'true'
+        with:
+          name: sa101-dual-host-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/sa101-split/owned.json
+            ${{ runner.temp }}/sa101-split/receipts/*.json
+            ${{ runner.temp }}/sa101-split/receipts/*.log
+            ${{ runner.temp }}/sa101-split/receipts/*-normal/actual.trx
+            ${{ runner.temp }}/sa101-split/receipts/*-strict/before.json
+            ${{ runner.temp }}/sa101-split/receipts/*-strict/after.json
+            ${{ runner.temp }}/sa101-split/receipts/*-strict/hosttrace.txt
+            ${{ runner.temp }}/sa101-split/receipts/*-strict/results/actual.trx
+            ${{ runner.temp }}/sa101-split/receipts/*-override/before.json
+            ${{ runner.temp }}/sa101-split/receipts/*-override/after.json
+            ${{ runner.temp }}/sa101-split/receipts/*-override/hosttrace.txt
+            ${{ runner.temp }}/sa101-split/receipts/*-override/results/actual.trx
+          if-no-files-found: error
+          retention-days: 7
