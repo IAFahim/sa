@@ -106,8 +106,7 @@ namespace SA.Shape
                     length = preciseLength;
                     if (preciseNeutral) lengthLog = 0f;
                 }
-                if (!scale.IsPositive
-                    || !InRange(scale.X, profile.MinimumSkinScale, profile.MaximumSkinScale) || !InRange(scale.Y, profile.MinimumSkinScale, profile.MaximumSkinScale)
+                if (!InRange(scale.X, profile.MinimumSkinScale, profile.MaximumSkinScale) || !InRange(scale.Y, profile.MinimumSkinScale, profile.MaximumSkinScale)
                     || !InRange(scale.Z, profile.MinimumSkinScale, profile.MaximumSkinScale))
                     return AnimationError.InvalidFrame;
                 var neutral = lengthLog == 0f && offset.X == 0f && offset.Y == 0f && offset.Z == 0f;
