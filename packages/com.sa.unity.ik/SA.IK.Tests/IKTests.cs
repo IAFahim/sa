@@ -28,6 +28,124 @@ namespace SA.IK.Tests
             return result;
         }
 
+        sealed class Character
+        {
+            public Entity Rig, Head, Upper, Middle, End, Look, Reach;
+            public float3 Origin;
+
+            public Entity[] Everything => new[] { Rig, Head, Upper, Middle, End, Look, Reach };
+        }
+
+        static Character Spawn(EntityManager manager, float3 origin)
+        {
+            var character = new Character { Origin = origin };
+            character.Rig = Node(manager, Entity.Null, origin);
+            character.Head = Node(manager, character.Rig, new float3(0, 3, 0));
+            character.Upper = Node(manager, character.Rig, new float3(0, 2, 0));
+            character.Middle = Node(manager, character.Upper, new float3(0, -1, 0));
+            character.End = Node(manager, character.Middle, new float3(0, -1, 0));
+            character.Look = Node(manager, Entity.Null, origin + new float3(2, 3, 0));
+            character.Reach = Node(manager, Entity.Null, origin + new float3(0.5f, 0.6f, 0.2f));
+            Constrain(manager, character);
+            return character;
+        }
+
+        static void Constrain(EntityManager manager, Character character)
+        {
+            manager.AddComponent<CpuEngine>(character.Rig);
+            manager.AddComponent<IKEnabled>(character.Rig);
+            var bones = manager.AddBuffer<BoneEntity>(character.Rig);
+            foreach (var bone in new[] { character.Head, character.Upper, character.Middle, character.End })
+                bones.Add(new BoneEntity { Value = bone });
+            manager.AddBuffer<LookAtConstraint>(character.Rig).Add(new LookAtConstraint
+            {
+                Bone = character.Head, Target = character.Look, Position = character.Origin + new float3(0, 3, -2),
+                Forward = new float3(0, 0, 1), Weight = 1, MaxRadians = math.PI
+            });
+            manager.AddBuffer<TwoBoneConstraint>(character.Rig).Add(new TwoBoneConstraint
+            {
+                Upper = character.Upper, Middle = character.Middle, End = character.End, Target = character.Reach,
+                Position = character.Origin + new float3(-0.4f, 0.7f, 0.3f),
+                PolePosition = character.Origin + new float3(0, 1, 1), Weight = 1
+            });
+        }
+
+        static void Solve(World world, SystemHandle system)
+        {
+            system.Update(world.Unmanaged);
+            world.EntityManager.CompleteAllTrackedJobs();
+        }
+
+        static void AssertAims(EntityManager manager, Character character, float3 look, float3 reach)
+        {
+            var head = Matrix(manager, character.Head);
+            Assert.Less(math.distance(head.c2.xyz, math.normalize(character.Origin + look - head.c3.xyz)), 1e-4f, "head");
+            Assert.Less(math.distance(Matrix(manager, character.End).c3.xyz, character.Origin + reach), 1e-4f, "hand");
+        }
+
+        static readonly float3 LookStart = new float3(2, 3, 0), ReachStart = new float3(0.5f, 0.6f, 0.2f);
+        static readonly float3 LookMoved = new float3(0, 3, 2), ReachMoved = new float3(0.3f, 0.5f, -0.4f);
+
+        static void Move(EntityManager manager, Character character)
+        {
+            manager.SetComponentData(character.Look, LocalTransform.FromPosition(character.Origin + LookMoved));
+            manager.SetComponentData(character.Reach, LocalTransform.FromPosition(character.Origin + ReachMoved));
+        }
+
+        [Test]
+        public void DestroyingACharacterLeavesItsNeighborSolvingAndItsReplacementWorks()
+        {
+            using var world = new World("SA.IK.Destroy");
+            var manager = world.EntityManager;
+            var system = world.GetOrCreateSystem<IKSystem>();
+            var first = Spawn(manager, float3.zero);
+            var second = Spawn(manager, new float3(10, 0, 0));
+            Solve(world, system);
+            AssertAims(manager, first, LookStart, ReachStart);
+            AssertAims(manager, second, LookStart, ReachStart);
+            foreach (var entity in first.Everything)
+                manager.DestroyEntity(entity);
+            Move(manager, second);
+            Solve(world, system);
+            AssertAims(manager, second, LookMoved, ReachMoved);
+            var replacement = Spawn(manager, float3.zero);
+            Solve(world, system);
+            AssertAims(manager, replacement, LookStart, ReachStart);
+            AssertAims(manager, second, LookMoved, ReachMoved);
+        }
+
+        [Test]
+        public void ARigRebuiltOverTheSameBonesSolvesThem()
+        {
+            using var world = new World("SA.IK.Rebuild");
+            var manager = world.EntityManager;
+            var system = world.GetOrCreateSystem<IKSystem>();
+            var character = Spawn(manager, float3.zero);
+            Solve(world, system);
+            manager.DestroyEntity(character.Rig);
+            Move(manager, character);
+            character.Rig = Node(manager, Entity.Null, character.Origin);
+            manager.SetComponentData(character.Head, new Parent { Value = character.Rig });
+            manager.SetComponentData(character.Upper, new Parent { Value = character.Rig });
+            Constrain(manager, character);
+            Solve(world, system);
+            AssertAims(manager, character, LookMoved, ReachMoved);
+        }
+
+        [Test]
+        public void ADestroyedTargetFallsBackToTheStoredPoint()
+        {
+            using var world = new World("SA.IK.LostTarget");
+            var manager = world.EntityManager;
+            var system = world.GetOrCreateSystem<IKSystem>();
+            var character = Spawn(manager, float3.zero);
+            Solve(world, system);
+            manager.DestroyEntity(character.Look);
+            manager.DestroyEntity(character.Reach);
+            Solve(world, system);
+            AssertAims(manager, character, new float3(0, 3, -2), new float3(-0.4f, 0.7f, 0.3f));
+        }
+
         [Test]
         public void HeadFollowsMovingTargetUnderRotatedParentAndYieldsToPhysics()
         {
