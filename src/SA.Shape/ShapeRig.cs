@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using SA.Animation;
 using SA.Motion.Numerics;
 
@@ -29,9 +30,13 @@ namespace SA.Shape
             if (workspace.Offsets.Overlaps(workspace.SkinScales) || workspace.LengthScales.Overlaps(workspace.MotionScales)
                 || values.Overlaps(workspace.LengthScales) || values.Overlaps(workspace.MotionScales))
                 return AnimationError.AliasedBuffers;
+            var wideAmounts = false;
             for (var i = 0; i < values.Length; i++)
-                if (!Scalar.IsFinite(values[i]) || !Scalar.IsFinite(ShapeParameters.Delta(definition.Channels[i], values[i])))
-                    return AnimationError.InvalidFrame;
+            {
+                if (!Scalar.IsFinite(values[i])) return AnimationError.InvalidFrame;
+                if (!Scalar.IsFinite(ShapeParameters.Delta(definition.Channels[i], values[i]))) wideAmounts = true;
+            }
+            if (wideAmounts && !WideLengthOnly(definition, values)) return AnimationError.InvalidFrame;
             for (var i = 0; i < definition.SkinFrames.Length; i++)
                 if (!RigidMath.UnitRotation(definition.SkinFrames[i].Basis) || !definition.SkinFrames[i].Pivot.IsFinite)
                     return AnimationError.InvalidTable;
@@ -69,12 +74,16 @@ namespace SA.Shape
                 workspace.LengthScales[i] = 0f;
                 workspace.SkinScales[i] = Float3.Zero;
             }
-            for (var i = 0; i < definition.Offsets.Length; i++)
+            if (wideAmounts) AccumulateWideOffsets(definition, values, workspace);
+            else
             {
-                var effect = definition.Offsets[i];
-                var amount = ShapeParameters.Delta(definition.Channels[effect.Channel], values[effect.Channel]);
-                workspace.Offsets[effect.Bone] += effect.Delta * amount;
-                workspace.LengthScales[effect.Bone] += effect.LogLength * amount;
+                for (var i = 0; i < definition.Offsets.Length; i++)
+                {
+                    var effect = definition.Offsets[i];
+                    var amount = ShapeParameters.Delta(definition.Channels[effect.Channel], values[effect.Channel]);
+                    workspace.Offsets[effect.Bone] += effect.Delta * amount;
+                    workspace.LengthScales[effect.Bone] += effect.LogLength * amount;
+                }
             }
             for (var i = 0; i < definition.Skin.Length; i++)
             {
@@ -87,18 +96,28 @@ namespace SA.Shape
                 var offset = workspace.Offsets[i];
                 var lengthLog = workspace.LengthScales[i];
                 var skinLog = workspace.SkinScales[i];
-                if (!offset.IsFinite || !Scalar.IsFinite(lengthLog) || !skinLog.IsFinite) return AnimationError.InvalidFrame;
-                var length = lengthLog == 0f ? 1f : (float)Math.Exp(lengthLog);
+                if (!offset.IsFinite || !skinLog.IsFinite) return AnimationError.InvalidFrame;
+                var length = Scalar.IsFinite(lengthLog) ? (lengthLog == 0f ? 1f : (float)Math.Exp(lengthLog)) : lengthLog;
                 var scale = skinLog.LengthSquared == 0f ? Float3.One : Float3.Exp(skinLog);
-                if (!InRange(length, profile.MinimumLength, profile.MaximumLength) || !scale.IsPositive
-                    || !InRange(scale.X, profile.MinimumSkinScale, profile.MaximumSkinScale) || !InRange(scale.Y, profile.MinimumSkinScale, profile.MaximumSkinScale)
+                if (!InRange(length, profile.MinimumLength, profile.MaximumLength))
+                {
+                    if (!TryPreciseLength(definition, values, i, out var preciseLength, out var preciseNeutral))
+                        return AnimationError.InvalidFrame;
+                    length = preciseLength;
+                    if (preciseNeutral) lengthLog = 0f;
+                }
+                if (!InRange(scale.X, profile.MinimumSkinScale, profile.MaximumSkinScale) || !InRange(scale.Y, profile.MinimumSkinScale, profile.MaximumSkinScale)
                     || !InRange(scale.Z, profile.MinimumSkinScale, profile.MaximumSkinScale))
                     return AnimationError.InvalidFrame;
                 var neutral = lengthLog == 0f && offset.X == 0f && offset.Y == 0f && offset.Z == 0f;
                 var position = neutral ? rows[i].Calibration.Position : rows[i].Calibration.Position * length + offset;
                 if (!position.IsFinite) return AnimationError.InvalidFrame;
-                var skinFrame = definition.SkinFrames.Length == 0 ? SkinFrame.Identity : definition.SkinFrames[i];
-                if (!ShapeMath.Deform(skinFrame, scale, out var deformation)) return AnimationError.InvalidFrame;
+                Affine deformation;
+                if (definition.SkinFrames.Length == 0)
+                {
+                    if (!ShapeMath.DeformIdentity(scale, out deformation)) return AnimationError.InvalidFrame;
+                }
+                else if (!ShapeMath.Deform(definition.SkinFrames[i], scale, out deformation)) return AnimationError.InvalidFrame;
                 workspace.Offsets[i] = position;
                 workspace.LengthScales[i] = length;
                 workspace.MotionScales[i] = length;
@@ -135,6 +154,83 @@ namespace SA.Shape
             if (hips >= 0) workspace.MotionScales[hips] = ratio;
             geometry = new ShapeGeometry(profile.Definition, revision, new RetargetGeometry(binding.Target, hipReference, ratio), baseHeight, height, ground, shift);
             return AnimationError.None;
+        }
+
+        static int MagnitudeBits(float value) => BitConverter.SingleToInt32Bits(value) & 0x7fffffff;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static bool WideLengthOnly(in ShapeDefinition definition, ReadOnlySpan<float> values)
+        {
+            Span<byte> wide = stackalloc byte[values.Length];
+            wide.Clear();
+            for (var i = 0; i < values.Length; i++)
+                if (!Scalar.IsFinite(ShapeParameters.Delta(definition.Channels[i], values[i]))) wide[i] = 1;
+            for (var i = 0; i < definition.Offsets.Length; i++)
+            {
+                var effect = definition.Offsets[i];
+                var channel = effect.Channel;
+                if (channel < 0 || channel >= wide.Length || wide[channel] == 0) continue;
+                if ((MagnitudeBits(effect.Delta.X) | MagnitudeBits(effect.Delta.Y) | MagnitudeBits(effect.Delta.Z)) != 0) return false;
+                var logBits = MagnitudeBits(effect.LogLength);
+                if (logBits != 0)
+                {
+                    if (logBits < 0x00800000) return false;
+                    wide[channel] = 2;
+                }
+            }
+            for (var i = 0; i < definition.Skin.Length; i++)
+            {
+                var channel = definition.Skin[i].Channel;
+                if (channel >= 0 && channel < wide.Length && wide[channel] != 0) return false;
+            }
+            for (var i = 0; i < wide.Length; i++)
+                if (wide[i] == 1) return false;
+            return true;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void AccumulateWideOffsets(in ShapeDefinition definition, ReadOnlySpan<float> values, ShapeWorkspace workspace)
+        {
+            for (var i = 0; i < definition.Offsets.Length; i++)
+            {
+                var effect = definition.Offsets[i];
+                var amount = ShapeParameters.Delta(definition.Channels[effect.Channel], values[effect.Channel]);
+                if (!Scalar.IsFinite(amount))
+                {
+                    if (MagnitudeBits(effect.LogLength) != 0) workspace.LengthScales[effect.Bone] = amount;
+                    continue;
+                }
+                workspace.Offsets[effect.Bone] += effect.Delta * amount;
+                workspace.LengthScales[effect.Bone] += effect.LogLength * amount;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static bool TryPreciseLength(in ShapeDefinition definition, ReadOnlySpan<float> values, int bone, out float length, out bool neutral)
+        {
+            length = 0f;
+            neutral = false;
+            Span<double> sums = stackalloc double[definition.Channels.Length];
+            sums.Clear();
+            for (var i = 0; i < definition.Offsets.Length; i++)
+            {
+                var effect = definition.Offsets[i];
+                if (effect.Bone == bone) sums[effect.Channel] += (double)effect.LogLength;
+            }
+            var logLength = 0d;
+            for (var i = 0; i < sums.Length; i++)
+            {
+                if (sums[i] == 0d) continue;
+                var channel = definition.Channels[i];
+                var amount = (double)ShapeParameters.Clamp(values[i], channel.Minimum, channel.Maximum) - (double)channel.Default;
+                logLength += sums[i] * amount;
+            }
+            var precise = Math.Exp(logLength);
+            var profile = definition.Profile;
+            if (!(precise >= (double)profile.MinimumLength && precise <= (double)profile.MaximumLength)) return false;
+            length = (float)precise;
+            neutral = logLength == 0d;
+            return InRange(length, profile.MinimumLength, profile.MaximumLength);
         }
 
         static bool ScaleRange(float minimum, float maximum) => Scalar.IsFinite(minimum) && Scalar.IsFinite(maximum) && minimum > 0f && minimum <= 1f && maximum >= 1f;

@@ -15,6 +15,18 @@ namespace SA.Shape
             && value.C1.X == 0f && value.C1.Y == 1f && value.C1.Z == 0f && value.C2.X == 0f && value.C2.Y == 0f && value.C2.Z == 1f
             && value.C3.X == 0f && value.C3.Y == 0f && value.C3.Z == 0f;
 
+        internal static bool DeformIdentity(Float3 scale, out Affine deformation)
+        {
+            deformation = Affine.Identity;
+            if (!scale.IsPositive) return false;
+            if (scale.X == 1f && scale.Y == 1f && scale.Z == 1f) return true;
+            const float minimumNormal = 1.17549435e-38f;
+            if (scale.X < minimumNormal || scale.Y < minimumNormal || scale.Z < minimumNormal)
+                return Deform(SkinFrame.Identity, scale, out deformation);
+            deformation = new Affine(new Float3(scale.X, 0f, 0f), new Float3(0f, scale.Y, 0f), new Float3(0f, 0f, scale.Z), Float3.Zero);
+            return true;
+        }
+
         internal static bool Deform(in SkinFrame frame, Float3 scale, out Affine deformation)
         {
             deformation = Affine.Identity;
