@@ -258,7 +258,7 @@ for more timelines. From C#: `GenBake.Start(timeline, director, out error)`, the
 
 ## With tl installed (optional)
 
-tl.unity is installed by git URL, `https://github.com/IAFahim/sa.git?path=/tl/unity/com.tl.unity#main` (newest Unity 7, URP; see its
+tl.unity is installed by git URL, `https://github.com/IAFahim/tl.git?path=/unity/com.tl.unity#main` (newest Unity 7, URP; see its
 `docs/USING-ECS.md`). This package does not depend on it. When it is present, `versionDefines` turns on `SA_TL` and
 `SA.Inbetween.Timeline.TlGlue` compiles; it implements `IGenTimelineEnd` from tl's `TlTimelineSettings` marker:
 
