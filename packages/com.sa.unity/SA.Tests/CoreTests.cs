@@ -573,6 +573,7 @@ namespace SA.Tests
     using SampleWindow = global::SA.Animation.SampleWindow;
     using global::Unity.Jobs;
 
+    [BurstCompile]
     public unsafe class SampleLocatorNativeTests
     {
         const int Samples = 61;
