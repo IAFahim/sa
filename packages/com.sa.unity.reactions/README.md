@@ -28,5 +28,5 @@ Tap **Shove**, **Front**, **Head** or **Knockdown**, or press 1 to 4. Tap **Auto
 
 - Not a balance controller. The character stands because it is tracked toward its animation, not because it steps or shifts weight. The ported balance code in `SA.ReactionControl` is merged but not wired in.
 - Joints are cone-and-twist with limits in the range of Unity's own ragdoll wizard (cone up to 63 degrees, twist -50 to 70). Cones near 170 degrees explode under a hard knockdown; `RagdollAuthoring.JointMode` 1 gives ball-and-socket.
-- No get-up animation: after a knockdown the pose is reset.
+- Get-up from the back only. With a clip in **Get Up From Back** (the UAL demo sets one), a character that lies on its back gets up where it lies. Face down or on its side it stays down and the Console says why. Without a clip it blends back to the animation where it stood.
 - One unit-scale rig per ragdoll; pooled instances share collision groups.

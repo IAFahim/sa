@@ -33,5 +33,5 @@ Frames in the image above come from `capture game_view` of the same run.
 - It is **physical animation**, not a GTA-style balance controller. Standing comes from tracking toward the animation. Nothing steps, braces or catches a fall.
 - The controller port (`SA.ReactionControl`, packets R1 to R8) is merged and tested but **not connected** to this demo.
 - Cone-and-twist joint limits are unstable under a hard knockdown, so the demo uses ball joints. Limp limbs can bend further than a person's would.
-- There is no get-up animation, so recovery is a reset.
+- Get-up works from the back only. The UAL demo plays it when the character lands on its back; face down or on its side it stays down. A character with no get-up clip blends back to its animation instead.
 - Single character measured; no crowd or frame-time figures exist for this path.
