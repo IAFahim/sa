@@ -54,6 +54,7 @@ namespace SA.Reactions.Samples.Tests
         World sessionWorld;
         Entity hostGround;
         Entity hostStep;
+        Entity extraRig;
         float previousCaptureDelta;
         bool hasCaptureDelta;
 
@@ -73,10 +74,13 @@ namespace SA.Reactions.Samples.Tests
                     manager.DestroyEntity(hostGround);
                 if (manager.Exists(hostStep))
                     manager.DestroyEntity(hostStep);
+                if (manager.Exists(extraRig))
+                    manager.DestroyEntity(extraRig);
             }
             sessionWorld = null;
             hostGround = Entity.Null;
             hostStep = Entity.Null;
+            extraRig = Entity.Null;
             if (loadedScene.IsValid() && loadedScene.isLoaded)
             {
                 if (originalScene.IsValid() && originalScene.isLoaded)
@@ -163,6 +167,152 @@ namespace SA.Reactions.Samples.Tests
             yield return OpenDemo(ready => session = ready);
             Assert.AreEqual(bodies, OwnedBy(manager, session.Rig), "The second opening builds the same set.");
             Assert.AreEqual(bodies, Owned(manager), "Nothing from the first opening remains.");
+        }
+
+        [UnityTest]
+        public IEnumerator ADisabledRagdollIsNotSolidAndComesBackWithItsCharacter()
+        {
+            Session session = null;
+            yield return OpenDemo(ready => session = ready);
+            var manager = session.Manager;
+            var rig = session.Rig;
+            var parts = OwnedBy(manager, rig);
+            var neighbor = manager.Instantiate(rig);
+            extraRig = neighbor;
+            var transform = manager.GetComponentData<LocalTransform>(neighbor);
+            transform.Position += new float3(4f, 0f, 0f);
+            manager.SetComponentData(neighbor, transform);
+            manager.GetBuffer<RagdollBody>(neighbor).Clear();
+            var spawned = manager.GetComponentData<Ragdoll>(neighbor);
+            spawned.Spawned = 0;
+            manager.SetComponentData(neighbor, spawned);
+            for (var i = 0; i < 60; i++)
+                yield return null;
+            Assert.AreEqual(1, manager.GetComponentData<Ragdoll>(neighbor).Spawned, "The neighbor spawned.");
+            Assert.AreEqual(Roles.Count, InPhysics(manager, rig));
+
+            manager.SetEnabled(rig, false);
+            for (var i = 0; i < 10; i++)
+                yield return null;
+            Assert.AreEqual(0, InPhysics(manager, rig), "A disabled character has no solid bodies.");
+            Assert.AreEqual(parts, SwitchedOff(manager, rig), "Every body and joint is off with it.");
+            Assert.AreEqual(Roles.Count, InPhysics(manager, neighbor), "The neighbor stays solid.");
+            Assert.AreEqual(0, SwitchedOff(manager, neighbor));
+
+            manager.SetEnabled(rig, true);
+            for (var i = 0; i < 10; i++)
+                yield return null;
+            Assert.AreEqual(Roles.Count, InPhysics(manager, rig), "Enabling it makes it solid again.");
+            Assert.AreEqual(0, SwitchedOff(manager, rig));
+            Assert.AreEqual(parts, OwnedBy(manager, rig));
+            Assert.AreEqual(RagdollMode.Tracking, manager.GetComponentData<Ragdoll>(rig).Mode);
+            Assert.Less(PelvisGap(manager, rig), 0.1f, "The pelvis body is on the pelvis bone.");
+        }
+
+        [UnityTest]
+        public IEnumerator ARagdollDisabledMidKnockdownAndMovedResumesWhereItsCharacterIs()
+        {
+            Session session = null;
+            yield return OpenDemo(ready => session = ready);
+            var manager = session.Manager;
+            var rig = session.Rig;
+            session.Demo.Hit(Role.Torso, new float3(0f, 0.2f, -1f), 330f, "knockdown back");
+            for (var i = 0; i < 12; i++)
+                yield return null;
+            Assert.AreEqual(RagdollMode.Limp, manager.GetComponentData<Ragdoll>(rig).Mode);
+            manager.SetEnabled(rig, false);
+            for (var i = 0; i < 3; i++)
+                yield return null;
+            var held = BodyPositions(manager, rig);
+            for (var i = 0; i < 30; i++)
+                yield return null;
+            CollectionAssert.AreEqual(held, BodyPositions(manager, rig), "A disabled ragdoll does not move.");
+            Assert.AreEqual(0, InPhysics(manager, rig));
+
+            var offset = new float3(3f, 0f, 2f);
+            var transform = manager.GetComponentData<LocalTransform>(rig);
+            transform.Position += offset;
+            manager.SetComponentData(rig, transform);
+            manager.SetEnabled(rig, true);
+            yield return null;
+            var resumed = BodyPositions(manager, rig);
+            for (var role = 0; role < resumed.Length; role++)
+                Assert.Less(math.distance(held[role] + offset, resumed[role]), 0.25f, "body " + (Role)role + " keeps its place on the character");
+            for (var i = 0; i < 30; i++)
+                yield return null;
+            var later = BodyPositions(manager, rig);
+            for (var role = 0; role < later.Length; role++)
+                Assert.Less(math.distance(held[role] + offset, later[role]), 1.5f, "body " + (Role)role + " was not flung or pulled back");
+            Assert.Less(PelvisGap(manager, rig), 0.25f, "The pelvis bone follows the pelvis body.");
+            Assert.AreEqual(Roles.Count, InPhysics(manager, rig));
+        }
+
+        [UnityTest]
+        public IEnumerator DestroyingADisabledRagdollLeavesNothingBehind()
+        {
+            Session session = null;
+            yield return OpenDemo(ready => session = ready);
+            var manager = session.Manager;
+            var rig = session.Rig;
+            var released = OwnedColliders(manager, rig);
+            manager.SetEnabled(rig, false);
+            for (var i = 0; i < 10; i++)
+                yield return null;
+            manager.DestroyEntity(rig);
+            for (var i = 0; i < 30; i++)
+                yield return null;
+            manager.CompleteAllTrackedJobs();
+            Assert.AreEqual(0, Owned(manager), "No body or joint remains.");
+            Assert.AreEqual(0, Retired(manager), "No cleanup entity remains.");
+            foreach (var collider in released)
+                Assert.Throws<InvalidOperationException>(() => _ = collider.Value.Type, "Destroyed bodies disposed their colliders.");
+        }
+
+        static int InPhysics(EntityManager manager, Entity rig)
+        {
+            manager.CompleteAllTrackedJobs();
+            using var query = manager.CreateEntityQuery(ComponentType.ReadOnly<PhysicsWorldSingleton>());
+            var world = query.GetSingleton<PhysicsWorldSingleton>().PhysicsWorld;
+            var bodies = manager.GetBuffer<RagdollBody>(rig, true);
+            var count = 0;
+            for (var role = 0; role < bodies.Length; role++)
+                if (world.GetRigidBodyIndex(bodies[role].Body) >= 0)
+                    count++;
+            return count;
+        }
+
+        static int SwitchedOff(EntityManager manager, Entity rig)
+        {
+            using var query = manager.CreateEntityQuery(new EntityQueryDesc
+            {
+                All = new[] { ComponentType.ReadOnly<RagdollOwner>(), ComponentType.ReadOnly<Disabled>() },
+                Options = EntityQueryOptions.IncludeDisabledEntities
+            });
+            using var owners = query.ToComponentDataArray<RagdollOwner>(Allocator.Temp);
+            var count = 0;
+            for (var i = 0; i < owners.Length; i++)
+                if (owners[i].Rig == rig)
+                    count++;
+            return count;
+        }
+
+        static float3[] BodyPositions(EntityManager manager, Entity rig)
+        {
+            manager.CompleteAllTrackedJobs();
+            var bodies = manager.GetBuffer<RagdollBody>(rig, true);
+            var positions = new float3[bodies.Length];
+            for (var role = 0; role < bodies.Length; role++)
+                positions[role] = manager.GetComponentData<LocalTransform>(bodies[role].Body).Position;
+            return positions;
+        }
+
+        static float PelvisGap(EntityManager manager, Entity rig)
+        {
+            manager.CompleteAllTrackedJobs();
+            var pelvis = manager.GetBuffer<RagdollBody>(rig, true)[(int)Role.Pelvis];
+            var bone = manager.GetBuffer<BoneEntity>(rig, true)[pelvis.BoneIndex].Value;
+            var position = manager.GetComponentData<LocalToWorld>(bone).Position;
+            return math.distance(position, manager.GetComponentData<LocalTransform>(pelvis.Body).Position);
         }
 
         static BlobAssetReference<Unity.Physics.Collider>[] OwnedColliders(EntityManager manager, Entity rig)

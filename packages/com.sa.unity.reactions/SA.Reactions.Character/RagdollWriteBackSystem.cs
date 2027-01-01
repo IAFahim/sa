@@ -14,6 +14,11 @@ namespace SA.Reactions
         {
             var manager = state.EntityManager;
             var dt = SystemAPI.Time.DeltaTime;
+            using var resumed = new NativeList<Entity>(Allocator.Temp);
+            foreach (var (_, entity) in SystemAPI.Query<RefRO<RagdollSuspended>>().WithAll<Ragdoll>().WithEntityAccess())
+                resumed.Add(entity);
+            foreach (var rig in resumed)
+                RagdollSuspendSystem.Resume(manager, rig);
             using var rigs = new NativeList<Entity>(Allocator.Temp);
             using var recovering = new NativeList<Entity>(Allocator.Temp);
             foreach (var (ragdoll, entity) in SystemAPI.Query<RefRW<Ragdoll>>().WithEntityAccess())

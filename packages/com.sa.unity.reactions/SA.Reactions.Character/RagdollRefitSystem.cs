@@ -4,6 +4,7 @@ using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Physics;
 using Unity.Physics.Systems;
+using Unity.Transforms;
 using SA.Shape.Unity;
 
 namespace SA.Reactions
@@ -146,6 +147,96 @@ namespace SA.Reactions
                 if (commands.IsCreated)
                     commands.Dispose();
             }
+        }
+    }
+
+    internal struct RagdollSuspended : IComponentData
+    {
+        public float3 Position;
+        public quaternion Rotation;
+    }
+
+    [UpdateInGroup(typeof(FixedStepSimulationSystemGroup))]
+    [UpdateAfter(typeof(RagdollDespawnSystem))]
+    [UpdateBefore(typeof(RagdollRefitSystem))]
+    [UpdateBefore(typeof(PhysicsSystemGroup))]
+    internal partial struct RagdollSuspendSystem : ISystem
+    {
+        public void OnUpdate(ref SystemState state)
+        {
+            var manager = state.EntityManager;
+            using var disabled = new NativeList<Entity>(Allocator.Temp);
+            foreach (var (ragdoll, _, entity) in SystemAPI.Query<RefRO<Ragdoll>, RefRO<Disabled>>()
+                         .WithNone<RagdollSuspended>().WithEntityAccess().WithOptions(EntityQueryOptions.IncludeDisabledEntities))
+                if (ragdoll.ValueRO.Spawned == 1)
+                    disabled.Add(entity);
+            foreach (var rig in disabled)
+                Suspend(manager, rig);
+            using var enabled = new NativeList<Entity>(Allocator.Temp);
+            foreach (var (_, entity) in SystemAPI.Query<RefRO<RagdollSuspended>>().WithAll<Ragdoll>().WithEntityAccess())
+                enabled.Add(entity);
+            foreach (var rig in enabled)
+                Resume(manager, rig);
+        }
+
+        static void Suspend(EntityManager manager, Entity rig)
+        {
+            var origin = manager.GetComponentData<LocalToWorld>(rig);
+            manager.AddComponentData(rig, new RagdollSuspended { Position = origin.Position, Rotation = math.normalize(origin.Rotation) });
+            using var parts = Parts(manager, rig);
+            foreach (var part in parts)
+                manager.AddComponent<Disabled>(part);
+        }
+
+        internal static void Resume(EntityManager manager, Entity rig)
+        {
+            var held = manager.GetComponentData<RagdollSuspended>(rig);
+            var origin = manager.HasComponent<LocalTransform>(rig)
+                ? new LocalToWorld { Value = WorldMatrix(manager, rig) }
+                : manager.GetComponentData<LocalToWorld>(rig);
+            var turn = math.mul(math.normalize(origin.Rotation), math.inverse(held.Rotation));
+            manager.SetComponentData(rig, origin);
+            using var parts = Parts(manager, rig);
+            foreach (var part in parts)
+            {
+                manager.RemoveComponent<Disabled>(part);
+                if (!manager.HasComponent<PhysicsVelocity>(part))
+                    continue;
+                var body = manager.GetComponentData<LocalTransform>(part);
+                body.Position = origin.Position + math.rotate(turn, body.Position - held.Position);
+                body.Rotation = math.normalize(math.mul(turn, body.Rotation));
+                manager.SetComponentData(part, body);
+                manager.SetComponentData(part, new PhysicsVelocity());
+            }
+            manager.RemoveComponent<RagdollSuspended>(rig);
+        }
+
+        static NativeList<Entity> Parts(EntityManager manager, Entity rig)
+        {
+            var parts = new NativeList<Entity>(Allocator.Temp);
+            using var query = new EntityQueryBuilder(Allocator.Temp).WithAll<RagdollOwner>()
+                .WithOptions(EntityQueryOptions.IncludeDisabledEntities).Build(manager);
+            using var entities = query.ToEntityArray(Allocator.Temp);
+            foreach (var entity in entities)
+                if (manager.GetComponentData<RagdollOwner>(entity).Rig == rig)
+                    parts.Add(entity);
+            return parts;
+        }
+
+        static float4x4 WorldMatrix(EntityManager manager, Entity entity)
+        {
+            var matrix = float4x4.identity;
+            for (var depth = 0; depth < 256 && manager.HasComponent<LocalTransform>(entity); depth++)
+            {
+                var local = manager.GetComponentData<LocalTransform>(entity).ToMatrix();
+                if (manager.HasComponent<PostTransformMatrix>(entity))
+                    local = math.mul(local, manager.GetComponentData<PostTransformMatrix>(entity).Value);
+                matrix = math.mul(local, matrix);
+                if (!manager.HasComponent<Parent>(entity))
+                    break;
+                entity = manager.GetComponentData<Parent>(entity).Value;
+            }
+            return matrix;
         }
     }
 

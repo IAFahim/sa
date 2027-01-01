@@ -30,3 +30,4 @@ Tap **Shove**, **Front**, **Head** or **Knockdown**, or press 1 to 4. Tap **Auto
 - Joints are cone-and-twist with limits in the range of Unity's own ragdoll wizard (cone up to 63 degrees, twist -50 to 70). Cones near 170 degrees explode under a hard knockdown; `RagdollAuthoring.JointMode` 1 gives ball-and-socket.
 - No get-up animation: after a knockdown the pose is reset.
 - One unit-scale rig per ragdoll; pooled instances share collision groups.
+- Disabling the character takes its bodies and joints out of the physics world. Enabling it brings them back, at rest, in the same pose relative to the character.
