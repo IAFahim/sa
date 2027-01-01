@@ -7,10 +7,12 @@ SLOTS = ("A1-stock", "B1-candidate", "B2-candidate", "A2-stock")
 NAMES = ("ordinary8", "mixed17", "upper", "lower", "neutral", "sum-overflow", "exp-overflow")
 COMMON = set(NAMES[:2])
 SHA = {"stock": "900f942295a9b4ad7df53fa0303c3816cf7c0c1e1be33d47cb26e347a30c42a3",
-       "candidate": "8f31ba570891628ad1ff8fdbfb928eff3adb09c46368f94f2023a7ba00c9dae9"}
+       "candidate": "a430e4ed4980d00aee11e89eb844b436f903d40714c8e126b5293b5d3c571e55"}
 REFS = {"stock": ("d456f4da54c435f6959d3eb37a80d7f440fa92c3", "dea7bb9de68b3c9c2b24b27f8da08ffee74b7b09"),
-        "candidate": ("e0cf9a8ee6124357f9ebdcd2da1406d0370b2c14", "30be09b9a1190643e8678f03d256ea6983f8bc94")}
-FIXTURE = {"MatchedShapeCostTests.cs": "71ff1bd5a7a1d1abe52ead6ba31d8ffd04de0e436ffe306342aac83764500131",
+        "candidate": ("af5c460ff5d19ef663867cfd6dc3b6d58a87aebe", "7591193f5ebeaaea8ed932711ccda5bf92ceeadb")}
+ARTIFACT = {"stock": "0a044ea35047173dfa0d684cca6840660230eabdb1e2d4ba0ceb271f25d3288b",
+            "candidate": "2acb583d8e3e11af080b608f04d9d8507dbc4c5746b557f8ae838902fcafdc1e"}
+FIXTURE = {"MatchedShapeCostTests.cs": "316b4aa18728c25a1844ed5334d10cc81dbc9131b08534114c9685b6ac8de3b8",
            "SA94.CostProbe.Tests.asmdef": "aa6b071e01143028ae34a4bf8696e145fa9f6e2cb01c8c96f140f6702e55943a"}
 VERSIONS = {"com.sa.motion.unity":"0.1.4", "com.sa.unity":"0.4.2",
             "com.unity.entities":"7.0.0", "com.unity.entities.graphics":"7.0.0",
@@ -56,6 +58,8 @@ def load(root, slot):
             and identity.read_bytes()==f"commit={ref}\ntree={tree}\n".encode("ascii"), f"{slot}: source identity mismatch")
     for path in ("src/SA.Shape/ShapeRig.cs", "packages/com.sa.motion.unity/SA.Shape/ShapeRig.cs"):
         pinned(p/"source"/path, SHA[arm])
+    artifact=p/"source"/"packages/com.sa.motion.unity/artifact.json"
+    pinned(artifact,ARTIFACT[arm])
     for name,digest in FIXTURE.items():
         pinned(p/"project"/"Assets"/"SA94CostProbe"/"Editor"/name,digest)
     initial={"projectBefore":p/"project-inputs.before.sha256", "manifestBefore":p/"manifest.before.json",
@@ -156,12 +160,15 @@ def load(root, slot):
     proof={"rawReceipt":sha(p/"shape-cost.txt"),"rawTest":sha(p/"test.json"),
            "manifest":sha(p/"manifest.json"),"lock":sha(p/"packages-lock.json"),
            "loaded":assembly[0],"sampleCount":len(samples),"stablePaths":path_line,
-           "commit":ref,"tree":tree,"sourceIdentity":sha(identity),"loadedPaths":loaded,
+           "commit":ref,"tree":tree,"sourceIdentity":sha(identity),"loadedPaths":loaded,"artifact":sha(artifact),
            **{key:sha(f) for key,f in initial.items()}}
     return {"host":header[0].split(" unity=",1)[1],"machine":machine[0],"clock":(resolution,hz),
             "packages":packages,"manifest":manifest,"lock":lock,"bits":bitrows,"samples":samples,"proof":proof}
 
 def main():
+    require(re.fullmatch(r"[0-9a-f]{40}",REFS["candidate"][0]) is not None
+            and REFS["candidate"][0] not in (REFS["stock"][0],"e0cf9a8ee6124357f9ebdcd2da1406d0370b2c14","d24f1b2934e54486d285b02361ce6a57306cf94f"),
+            "candidate direct-child commit is not bound; no comparison")
     require(len(sys.argv)==2,"usage: compare.py <owned absolute scratch root>")
     root=Path(sys.argv[1])
     require(root.is_absolute() and root.is_dir() and root==root.resolve(strict=True), "expected canonical owned absolute scratch root")

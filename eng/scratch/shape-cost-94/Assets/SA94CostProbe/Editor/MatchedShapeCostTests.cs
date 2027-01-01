@@ -156,7 +156,7 @@ namespace SA94.CostProbe
             VerifyPackage(typeof(global::SA.Shape.Unity.ShapeTimelineSystem), "com.sa.unity", root);
             string expectedSha = stock
                 ? "900f942295a9b4ad7df53fa0303c3816cf7c0c1e1be33d47cb26e347a30c42a3"
-                : "8f31ba570891628ad1ff8fdbfb928eff3adb09c46368f94f2023a7ba00c9dae9";
+                : "a430e4ed4980d00aee11e89eb844b436f903d40714c8e126b5293b5d3c571e55";
             Assert.AreEqual(expectedSha, Sha(Path.Combine(motion, "SA.Shape", "ShapeRig.cs")));
             Assert.AreEqual(expectedSha, Sha(Path.Combine(root, "source", "src", "SA.Shape", "ShapeRig.cs")));
 
