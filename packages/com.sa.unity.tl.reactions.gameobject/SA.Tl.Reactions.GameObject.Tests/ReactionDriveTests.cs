@@ -427,6 +427,51 @@ namespace SA.Tl.Reactions.Tests
             yield return unload;
         }
 
+        [UnityTest]
+        public IEnumerator ADestroyedReceiverPutsItsDriveBackAndLeavesTheNeighborDriven()
+        {
+            yield return new EnterPlayMode();
+            var stage = SceneManager.CreateScene("Reaction Removal " + Guid.NewGuid().ToString("N"),
+                new CreateSceneParameters(LocalPhysicsMode.Physics3D));
+            var host = Spawn(stage, "Director");
+            AsyncOperation unload = null;
+            try
+            {
+                var actor = Spawn(stage, "Runner", host.transform);
+                var neighbor = Spawn(stage, "Neighbor", host.transform);
+                var (_, joint) = Rig(stage, actor.transform);
+                var (_, neighborJoint) = Rig(stage, neighbor.transform);
+                var owner = host.AddComponent<TlDirector>();
+                var removed = actor.GetComponent<GameObjectReactionDrive>();
+                var kept = neighbor.GetComponent<GameObjectReactionDrive>();
+                foreach (var receiver in new[] { removed, kept })
+                {
+                    Assert.That(receiver.TryBeginTicks(owner, 60), Is.True);
+                    receiver.QueueSample(new ReactionSample { PhysicsWeight = .5f }, true);
+                    receiver.FixedUpdate();
+                }
+                Assert.That(joint.slerpDrive.positionSpring, Is.EqualTo(40f));
+                Assert.That(neighborJoint.slerpDrive.positionSpring, Is.EqualTo(40f));
+
+                Object.DestroyImmediate(removed);
+                Assert.That(joint.slerpDrive.positionSpring, Is.EqualTo(80f), "the destroyed receiver's drive");
+                Assert.That(neighborJoint.slerpDrive.positionSpring, Is.EqualTo(40f), "the neighbor while driven");
+
+                Object.DestroyImmediate(actor);
+                kept.QueueSample(new ReactionSample { PhysicsWeight = .25f }, true);
+                kept.FixedUpdate();
+                Assert.That(neighborJoint.slerpDrive.positionSpring, Is.EqualTo(60f), "the neighbor after the actor is gone");
+                kept.ReleaseTicks(owner);
+                Assert.That(neighborJoint.slerpDrive.positionSpring, Is.EqualTo(80f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+                unload = SceneManager.UnloadSceneAsync(stage);
+            }
+            yield return unload;
+        }
+
         [Test]
         public void SavedReactionTrackRetainsItsPhysicsTargetAndExportsTheExistingPayload()
         {

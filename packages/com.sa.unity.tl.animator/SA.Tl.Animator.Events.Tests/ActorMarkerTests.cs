@@ -97,5 +97,72 @@ namespace SA.Tl.Tests
                 Object.DestroyImmediate(timeline);
             }
         }
+
+        [Test]
+        public void AMarkerTrackMovedToAnotherActorIsHeardOnlyThere()
+        {
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            var host = new GameObject("Cues");
+            var actors = new[] { new GameObject("First"), new GameObject("Second"), new GameObject("Bystander") };
+            try
+            {
+                var player = host.AddComponent<PlayableDirector>();
+                player.playOnAwake = false;
+                player.timeUpdateMode = DirectorUpdateMode.Manual;
+                var heard = new List<uint>[actors.Length];
+                for (var i = 0; i < actors.Length; i++)
+                {
+                    var list = heard[i] = new List<uint>();
+                    actors[i].AddComponent<ActorEventMarker>().OnMarker.AddListener((id, mask, value) => list.Add(id));
+                }
+                var track = timeline.CreateTrack<TlTrack>(null, "Marks");
+                track.Template = new SA_Tl_TimelineActionMarkerClip_TlData();
+                for (uint id = 1; id <= 3; id++)
+                {
+                    var item = track.CreateClip<TlClip>();
+                    item.start = 0.5 * id;
+                    item.duration = 0.25;
+                    ((TlClip)item.asset).Data = new SA_Tl_TimelineActionMarkerClip_TlData { EventId = id };
+                }
+                player.SetGenericBinding(track, actors[0]);
+                player.playableAsset = timeline;
+                var director = host.AddComponent<TlDirector>();
+
+                director.Seek(0.25);
+                director.Seek(0.75);
+                director.Seek(0.75);
+                Assert.That(director.BindingError, Is.Null);
+                Assert.That(heard[0], Is.EqualTo(new uint[] { 1 }));
+
+                player.SetGenericBinding(track, actors[1]);
+                player.RebuildGraph();
+                director.Seek(0.75);
+                director.Seek(1.25);
+                director.Seek(1.25);
+                Assert.That(director.BindingError, Is.Null);
+                Assert.That(heard[0], Is.EqualTo(new uint[] { 1 }), "first after the move");
+                Assert.That(heard[1], Is.EqualTo(new uint[] { 2 }), "second after the move");
+
+                Object.DestroyImmediate(actors[1]);
+                director.Seek(1.4);
+                player.SetGenericBinding(track, actors[0]);
+                player.RebuildGraph();
+                director.Seek(1.4);
+                director.Seek(1.75);
+                director.Seek(1.75);
+                Assert.That(director.BindingError, Is.Null);
+                Assert.That(heard[0], Is.EqualTo(new uint[] { 1, 3 }), "first again");
+                Assert.That(heard[2], Is.Empty, "bystander");
+                director.Stop();
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+                foreach (var actor in actors)
+                    if (actor != null)
+                        Object.DestroyImmediate(actor);
+                Object.DestroyImmediate(timeline);
+            }
+        }
     }
 }
