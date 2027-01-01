@@ -30,9 +30,13 @@ namespace SA.Shape
             if (workspace.Offsets.Overlaps(workspace.SkinScales) || workspace.LengthScales.Overlaps(workspace.MotionScales)
                 || values.Overlaps(workspace.LengthScales) || values.Overlaps(workspace.MotionScales))
                 return AnimationError.AliasedBuffers;
+            var wideAmounts = false;
             for (var i = 0; i < values.Length; i++)
-                if (!Scalar.IsFinite(values[i]) || !Scalar.IsFinite(ShapeParameters.Delta(definition.Channels[i], values[i])))
-                    return AnimationError.InvalidFrame;
+            {
+                if (!Scalar.IsFinite(values[i])) return AnimationError.InvalidFrame;
+                if (!Scalar.IsFinite(ShapeParameters.Delta(definition.Channels[i], values[i]))) wideAmounts = true;
+            }
+            if (wideAmounts && !WideLengthOnly(definition, values)) return AnimationError.InvalidFrame;
             for (var i = 0; i < definition.SkinFrames.Length; i++)
                 if (!RigidMath.UnitRotation(definition.SkinFrames[i].Basis) || !definition.SkinFrames[i].Pivot.IsFinite)
                     return AnimationError.InvalidTable;
@@ -70,12 +74,16 @@ namespace SA.Shape
                 workspace.LengthScales[i] = 0f;
                 workspace.SkinScales[i] = Float3.Zero;
             }
-            for (var i = 0; i < definition.Offsets.Length; i++)
+            if (wideAmounts) AccumulateWideOffsets(definition, values, workspace);
+            else
             {
-                var effect = definition.Offsets[i];
-                var amount = ShapeParameters.Delta(definition.Channels[effect.Channel], values[effect.Channel]);
-                workspace.Offsets[effect.Bone] += effect.Delta * amount;
-                workspace.LengthScales[effect.Bone] += effect.LogLength * amount;
+                for (var i = 0; i < definition.Offsets.Length; i++)
+                {
+                    var effect = definition.Offsets[i];
+                    var amount = ShapeParameters.Delta(definition.Channels[effect.Channel], values[effect.Channel]);
+                    workspace.Offsets[effect.Bone] += effect.Delta * amount;
+                    workspace.LengthScales[effect.Bone] += effect.LogLength * amount;
+                }
             }
             for (var i = 0; i < definition.Skin.Length; i++)
             {
@@ -143,6 +151,55 @@ namespace SA.Shape
             if (hips >= 0) workspace.MotionScales[hips] = ratio;
             geometry = new ShapeGeometry(profile.Definition, revision, new RetargetGeometry(binding.Target, hipReference, ratio), baseHeight, height, ground, shift);
             return AnimationError.None;
+        }
+
+        static int MagnitudeBits(float value) => BitConverter.SingleToInt32Bits(value) & 0x7fffffff;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static bool WideLengthOnly(in ShapeDefinition definition, ReadOnlySpan<float> values)
+        {
+            Span<byte> wide = stackalloc byte[values.Length];
+            wide.Clear();
+            for (var i = 0; i < values.Length; i++)
+                if (!Scalar.IsFinite(ShapeParameters.Delta(definition.Channels[i], values[i]))) wide[i] = 1;
+            for (var i = 0; i < definition.Offsets.Length; i++)
+            {
+                var effect = definition.Offsets[i];
+                var channel = effect.Channel;
+                if (channel < 0 || channel >= wide.Length || wide[channel] == 0) continue;
+                if ((MagnitudeBits(effect.Delta.X) | MagnitudeBits(effect.Delta.Y) | MagnitudeBits(effect.Delta.Z)) != 0) return false;
+                var logBits = MagnitudeBits(effect.LogLength);
+                if (logBits != 0)
+                {
+                    if (logBits < 0x00800000) return false;
+                    wide[channel] = 2;
+                }
+            }
+            for (var i = 0; i < definition.Skin.Length; i++)
+            {
+                var channel = definition.Skin[i].Channel;
+                if (channel >= 0 && channel < wide.Length && wide[channel] != 0) return false;
+            }
+            for (var i = 0; i < wide.Length; i++)
+                if (wide[i] == 1) return false;
+            return true;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void AccumulateWideOffsets(in ShapeDefinition definition, ReadOnlySpan<float> values, ShapeWorkspace workspace)
+        {
+            for (var i = 0; i < definition.Offsets.Length; i++)
+            {
+                var effect = definition.Offsets[i];
+                var amount = ShapeParameters.Delta(definition.Channels[effect.Channel], values[effect.Channel]);
+                if (!Scalar.IsFinite(amount))
+                {
+                    if (MagnitudeBits(effect.LogLength) != 0) workspace.LengthScales[effect.Bone] = amount;
+                    continue;
+                }
+                workspace.Offsets[effect.Bone] += effect.Delta * amount;
+                workspace.LengthScales[effect.Bone] += effect.LogLength * amount;
+            }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

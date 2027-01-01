@@ -896,6 +896,8 @@ namespace SA.Tests
         [TestCase(0, 0x3f800000)]
         [TestCase(2, 0x3f800000)]
         [TestCase(3, 0x3f800000)]
+        [TestCase(4, 0x3fd3094c)]
+        [TestCase(-4, 0x3f1b4598)]
         public void AuthoredLengthBoundsCommitInTheBurstShapeJob(int sign, int expectedBits)
         {
             const int bone = 49;
@@ -910,7 +912,12 @@ namespace SA.Tests
             var cancelling = BitConverter.Int32BitsToSingle(0x3d000018);
             var neutralCase = sign == 0 || sign == 2 || sign == 3;
             var m = float.MaxValue;
-            var logs = sign == 2 ? new[] { m, m, -m, -m }
+            var wide = sign == 4 || sign == -4;
+            var limit = wide ? BitConverter.Int32BitsToSingle(0x7f000000) : 1f;
+            var request = sign == -4 ? -limit : limit;
+            var start = wide ? -request : 0f;
+            var logs = wide ? new[] { BitConverter.Int32BitsToSingle(0x00900000), -BitConverter.Int32BitsToSingle(0x00800000) }
+                : sign == 2 ? new[] { m, m, -m, -m }
                 : sign == 3 ? new[] { 1e10f, -256f, -1e10f, 256f }
                 : sign == 0 ? new[] { 1f, cancelling, cancelling, cancelling, cancelling, -1f, -4f * cancelling }
                 : new[] { sign * q, sign * b, sign * b, sign * b, sign * b, sign * b };
@@ -919,7 +926,7 @@ namespace SA.Tests
                 effects[i] = new OffsetEffect(0, bone, Float3.Zero, logs[i]);
             var definition = Definition(scene, 37u, table.Value.Target,
                 new ShapeMarker(50, new Float3(0f, -0.1f, 0f)), new ShapeMarker(54, new Float3(0f, -0.1f, 0f)),
-                new[] { new ShapeChannel(7u, 0f, 1f, 0f, 0f) }, effects, Array.Empty<SkinEffect>(),
+                new[] { new ShapeChannel(7u, wide ? -limit : 0f, limit, start, 0f) }, effects, Array.Empty<SkinEffect>(),
                 Array.Empty<ShapeMorph>(), Array.Empty<MorphEffect>(), neutralCase ? 1f : .5f, neutralCase ? 1f : 2f);
             var rig = Shape(scene, SharedFamilyJobTests.Rig(stage, parents, table, new[] { clip }, new[] { 1f }, 0f), definition, false);
             var manager = stage.World.EntityManager;
@@ -933,7 +940,7 @@ namespace SA.Tests
             Assert.AreEqual(1, initial.HasGeometry);
             Assert.AreEqual(AnimationError.None, initial.Smooth);
             Assert.AreEqual(0UL, manager.GetComponentData<ShapeState>(rig).Revision);
-            Assert.AreEqual(0f, manager.GetBuffer<ShapeChannelState>(rig, true)[0].Value);
+            Assert.AreEqual(start, manager.GetBuffer<ShapeChannelState>(rig, true)[0].Value);
             Assert.AreEqual(1f, manager.GetBuffer<ShapeScalar>(rig, true)[bone].Value);
             var initialOffsets = new Float3[Canonical];
             var initialScales = new int[Canonical];
@@ -943,7 +950,7 @@ namespace SA.Tests
                 initialScales[i] = BitConverter.SingleToInt32Bits(manager.GetBuffer<ShapeScalar>(rig, true)[i].Value);
             }
 
-            Assert.IsTrue(ShapeControl.SetRequested(manager.GetBuffer<ShapeChannelState>(rig), 7u, 1f));
+            Assert.IsTrue(ShapeControl.SetRequested(manager.GetBuffer<ShapeChannelState>(rig), 7u, request));
             scene.Step(1f / 60f);
             var actual = manager.GetComponentData<ShapePoseState>(rig);
             Assert.AreEqual(1, actual.Native, "the bound resolution did not execute as native code");
@@ -951,7 +958,7 @@ namespace SA.Tests
             Assert.AreEqual(AnimationError.None, actual.Smooth);
             Assert.AreEqual(1UL, manager.GetComponentData<ShapeState>(rig).Revision);
             var channel = manager.GetBuffer<ShapeChannelState>(rig, true)[0];
-            Assert.AreEqual(1f, channel.Value);
+            Assert.AreEqual(request, channel.Value);
             Assert.AreEqual(0f, channel.Velocity);
             Assert.AreEqual(expectedBits, BitConverter.SingleToInt32Bits(manager.GetBuffer<ShapeScalar>(rig, true)[bone].Value));
             if (neutralCase)
