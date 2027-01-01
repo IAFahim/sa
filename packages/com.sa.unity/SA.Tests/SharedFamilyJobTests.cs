@@ -553,6 +553,292 @@ namespace SA.Tests
             Assert.LessOrEqual((actual.ExpectedHips - actual.LocalOutputHips).Length, 1e-5f);
         }
 
+        struct WarpTranslationResult
+        {
+            public int Native;
+            public MotionWarpStep Step;
+        }
+
+        [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Strict)]
+        struct AdvanceWarpJob : IJob
+        {
+            public Float3 Position;
+            public Float3 Target;
+            public NativeArray<WarpTranslationResult> Result;
+
+            [BurstDiscard]
+            static void Managed(ref int native) => native = 0;
+
+            public void Execute()
+            {
+                var result = new WarpTranslationResult { Native = 1 };
+                Managed(ref result.Native);
+                var window = new MotionWarpWindow
+                {
+                    TargetPosition = Target, EndPhase = 1f, WarpTranslation = 1, MaxTranslationPerStep = 10f
+                };
+                result.Step = MotionWarp.EvaluateStep(Position, Quaternion.Identity, 0f, .5f, window, Float3.Zero);
+                Result[0] = result;
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BurstAdvancingWarpCapsLargeMixedAxisCorrection(bool oppositeExtremes)
+        {
+            var position = oppositeExtremes ? new Float3(-.75f * float.MaxValue, -float.MaxValue, 0f) : Float3.Zero;
+            var target = oppositeExtremes
+                ? new Float3(.75f * float.MaxValue, float.MaxValue, 0f)
+                : new Float3(3e20f, 4e20f, 0f);
+            using var results = new NativeArray<WarpTranslationResult>(1, Allocator.TempJob);
+            new AdvanceWarpJob { Position = position, Target = target, Result = results }.Schedule().Complete();
+
+            var result = results[0];
+            Assert.That(result.Native, Is.EqualTo(1));
+            Assert.That(result.Step.Active, Is.EqualTo(1));
+            Assert.That(result.Step.DeltaPosition.IsFinite, Is.True);
+            Assert.That(result.Step.DeltaPosition.X, Is.EqualTo(6f).Within(1e-5f));
+            Assert.That(result.Step.DeltaPosition.Y, Is.EqualTo(8f).Within(1e-5f));
+            Assert.That(result.Step.DeltaPosition.Z, Is.Zero);
+        }
+
+        struct StrictWideWarpInput
+        {
+            public Float3 Position;
+            public Float3 Root;
+            public Float3 Target;
+            public float Cap;
+            public byte PreserveVertical;
+            public float CalibrationScale;
+            public float CalibrationNormal;
+        }
+
+        struct StrictWideWarpResult
+        {
+            public int Native;
+            public MotionWarpStep Step;
+            public Float3 Predicted;
+            public Float3 RawError;
+            public float RawLengthSquared;
+            public double OrderedX;
+            public double GroupedX;
+            public double AlternateX;
+            public double OrderedY;
+            public double GroupedY;
+            public double ResidualY;
+            public int TargetYBits;
+            public int ConsumedSubnormalBits;
+            public int ProducedSubnormalBits;
+        }
+
+        [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Strict)]
+        struct StrictWideWarpJob : IJob
+        {
+            [ReadOnly] public NativeArray<StrictWideWarpInput> Input;
+            public NativeArray<StrictWideWarpResult> Result;
+
+            [BurstDiscard]
+            static void Managed(ref int native) => native = 0;
+
+            public void Execute()
+            {
+                var input = Input[0];
+                var result = new StrictWideWarpResult { Native = 1 };
+                Managed(ref result.Native);
+                var window = new MotionWarpWindow
+                {
+                    TargetPosition = input.Target,
+                    StartPhase = 0f,
+                    EndPhase = 1f,
+                    WarpTranslation = 1,
+                    PreserveVerticalOffset = input.PreserveVertical,
+                    MaxTranslationPerStep = input.Cap
+                };
+                result.RawError = input.Target - (input.Position + input.Root);
+                if (input.PreserveVertical != 0)
+                    result.RawError.Y = 0f;
+                result.RawLengthSquared = result.RawError.LengthSquared;
+                result.OrderedX = ((double)input.Target.X - input.Position.X) - input.Root.X;
+                result.GroupedX = (double)input.Target.X - ((double)input.Position.X + input.Root.X);
+                result.AlternateX = ((double)input.Target.X - input.Root.X) - input.Position.X;
+                result.OrderedY = ((double)input.Target.Y - input.Position.Y) - input.Root.Y;
+                var pairY = (double)input.Position.Y + input.Root.Y;
+                result.GroupedY = (double)input.Target.Y - pairY;
+                result.ResidualY = result.GroupedY + pairY;
+                result.TargetYBits = BitConverter.SingleToInt32Bits(input.Target.Y);
+                if (input.CalibrationScale != 0f)
+                {
+                    result.ConsumedSubnormalBits = BitConverter.SingleToInt32Bits(input.Target.Y * input.CalibrationScale);
+                    result.ProducedSubnormalBits = BitConverter.SingleToInt32Bits(input.CalibrationNormal / input.CalibrationScale);
+                }
+                result.Step = MotionWarp.EvaluateStep(input.Position, Quaternion.Identity, 0f, 1f, window, input.Root);
+                result.Predicted = input.Position + result.Step.DeltaPosition;
+                Result[0] = result;
+            }
+        }
+
+        static uint WarpSignedBits(uint magnitude, bool negative)
+            => negative && magnitude != 0u ? magnitude | 0x80000000u : magnitude;
+
+        static float WarpValue(uint magnitude, bool negative = false)
+            => BitConverter.Int32BitsToSingle(unchecked((int)WarpSignedBits(magnitude, negative)));
+
+        static uint WarpBits(float value) => unchecked((uint)BitConverter.SingleToInt32Bits(value));
+
+        static void AssertWarpBits(Float3 actual, uint x, uint y, uint z, string label)
+        {
+            Assert.AreEqual(x, WarpBits(actual.X), label + ".X");
+            Assert.AreEqual(y, WarpBits(actual.Y), label + ".Y");
+            Assert.AreEqual(z, WarpBits(actual.Z), label + ".Z");
+        }
+
+        static StrictWideWarpResult RunStrictWideWarp(Float3 position, Float3 root, Float3 target, float cap, bool preserveVertical = false)
+        {
+            var data = new StrictWideWarpInput
+            {
+                Position = position,
+                Root = root,
+                Target = target,
+                Cap = cap,
+                PreserveVertical = preserveVertical ? (byte)1 : (byte)0,
+                CalibrationScale = WarpValue(0x4b000000u),
+                CalibrationNormal = WarpValue(0x00800000u, (WarpBits(target.Y) & 0x80000000u) != 0u)
+            };
+            using var input = new NativeArray<StrictWideWarpInput>(new[] { data }, Allocator.TempJob);
+            using var output = new NativeArray<StrictWideWarpResult>(1, Allocator.TempJob);
+            new StrictWideWarpJob { Input = input, Result = output }.Schedule().Complete();
+            var result = output[0];
+            Assert.AreEqual(1, result.Native, "This test must run the strict Burst job.");
+            Assert.AreEqual((byte)1, result.Step.Active);
+            Assert.AreEqual(0x3f800000u, WarpBits(result.Step.Alpha));
+            Assert.AreEqual(Quaternion.Identity, result.Step.NewRotation);
+            Assert.That(result.RawError.IsFinite, Is.True);
+            Assert.That(float.IsPositiveInfinity(result.RawLengthSquared), Is.True, "The live inputs must take the wide translation path.");
+            Assert.That(result.Step.DeltaPosition.IsFinite, Is.True);
+            Assert.That(result.Predicted.IsFinite, Is.True);
+            var x = (double)result.Step.DeltaPosition.X - root.X;
+            var y = (double)result.Step.DeltaPosition.Y - root.Y;
+            var z = (double)result.Step.DeltaPosition.Z - root.Z;
+            var appliedSquared = x * x + y * y + z * z;
+            Assert.That(appliedSquared, Is.GreaterThan(0d).And.LessThanOrEqualTo((double)cap * cap));
+            return result;
+        }
+
+        [TestCase(false, false, false, false)]
+        [TestCase(false, false, false, true)]
+        [TestCase(false, false, true, false)]
+        [TestCase(false, false, true, true)]
+        [TestCase(false, true, false, false)]
+        [TestCase(false, true, false, true)]
+        [TestCase(false, true, true, false)]
+        [TestCase(false, true, true, true)]
+        [TestCase(true, false, false, false)]
+        [TestCase(true, false, false, true)]
+        [TestCase(true, false, true, false)]
+        [TestCase(true, false, true, true)]
+        [TestCase(true, true, false, false)]
+        [TestCase(true, true, false, true)]
+        [TestCase(true, true, true, false)]
+        [TestCase(true, true, true, true)]
+        public void BurstStrictWideWarpKeepsPairedDirectionBits(bool targetEqualsRoot, bool negative, bool threeAxes, bool aligned)
+        {
+            var sign = negative ? -1f : 1f;
+            var large = WarpValue(0x7f000000u, negative);
+            var unit = WarpValue(0x64000000u);
+            var small = sign * (aligned ? 4f : 3f) * unit;
+            var other = sign * (aligned ? 3f : 4f) * unit;
+            var last = threeAxes ? sign * 12f * unit : 0f;
+            var position = new Float3(targetEqualsRoot ? small : large, 0f, 0f);
+            var root = new Float3(targetEqualsRoot ? large : -large, 0f, 0f);
+            var target = new Float3(targetEqualsRoot ? large : small, other, last);
+            var result = RunStrictWideWarp(position, root, target, threeAxes ? 13f : 10f);
+            var paired = targetEqualsRoot ? result.AlternateX : result.GroupedX;
+            Assert.AreEqual((targetEqualsRoot ? -sign : sign) * 4d * unit, result.OrderedX);
+            Assert.AreEqual(targetEqualsRoot ? -(double)position.X : target.X, paired);
+            Assert.AreEqual(aligned, paired == result.OrderedX);
+            var expectedY = sign * (aligned ? (threeAxes ? 3f : 6f) : (threeAxes ? 4f : 8f));
+            var expectedZ = threeAxes ? sign * 12f : 0f;
+            AssertWarpBits(result.Step.DeltaPosition, WarpBits(root.X), WarpBits(expectedY), WarpBits(expectedZ), "stored");
+            AssertWarpBits(result.Predicted, targetEqualsRoot ? WarpBits(large) : 0u, WarpBits(expectedY), WarpBits(expectedZ), "predicted");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BurstStrictWideWarpCertifiesEveryAxisBeforeRecoveringPartialPair(bool negative)
+        {
+            var position = new Float3(WarpValue(0x7f000000u, negative), WarpValue(0x7f000000u, negative), 0f);
+            var root = new Float3(WarpValue(0x7f000000u, !negative), WarpValue(0x7effffffu, !negative), 0f);
+            var target = new Float3(WarpValue(0x6f800003u, negative), WarpValue(0x64c00000u, negative), WarpValue(0x73000000u, negative));
+            var result = RunStrictWideWarp(position, root, target, WarpValue(0x3f8009efu));
+            var sign = negative ? 0x8000000000000000UL : 0UL;
+            Assert.AreEqual(unchecked((long)(0x45f0000080000000UL ^ sign)), BitConverter.DoubleToInt64Bits(result.OrderedX));
+            Assert.AreEqual(unchecked((long)(0x45f0000060000000UL ^ sign)), BitConverter.DoubleToInt64Bits(result.GroupedX));
+            Assert.AreEqual(unchecked((long)(0xc65ffffffe000000UL ^ sign)), BitConverter.DoubleToInt64Bits(result.OrderedY));
+            Assert.AreEqual(unchecked((long)(0xc65ffffffe800000UL ^ sign)), BitConverter.DoubleToInt64Bits(result.GroupedY));
+            Assert.AreEqual((double)target.Y, result.ResidualY);
+            var expectedZ = WarpSignedBits(0x3f35124au, negative);
+            AssertWarpBits(result.Step.DeltaPosition, WarpBits(root.X), WarpBits(root.Y), expectedZ, "stored");
+            AssertWarpBits(result.Predicted, 0u, WarpSignedBits(0x73000000u, negative), expectedZ, "predicted");
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public void BurstStrictWideWarpDeclinesInexactOtherAxisUnlessVerticalIsPreserved(bool negative, bool preserveVertical)
+        {
+            var position = new Float3(WarpValue(0x7f000000u, negative), WarpValue(0x71800000u, negative), 0f);
+            var root = new Float3(WarpValue(0x7f000000u, !negative), 0f, 0f);
+            var unit = WarpValue(0x64000000u, negative);
+            var target = new Float3(3f * unit, WarpValue(0x3a800000u, negative), 4f * unit);
+            var result = RunStrictWideWarp(position, root, target, 10f, preserveVertical);
+            Assert.AreNotEqual(result.OrderedX, result.GroupedX);
+            Assert.AreEqual((double)target.X, result.GroupedX);
+            Assert.AreNotEqual(0f, target.Y);
+            Assert.AreEqual(0d, result.ResidualY, "The inexact binary64 sum must lose the small Y term under strict rounding.");
+            var y = preserveVertical ? 0u : WarpSignedBits(0x411fffffu, !negative);
+            var z = WarpSignedBits(preserveVertical ? 0x41000000u : 0x349fffffu, negative);
+            AssertWarpBits(result.Step.DeltaPosition, WarpBits(root.X), y, z, "stored");
+            AssertWarpBits(result.Predicted, 0u, WarpBits(position.Y), z, "predicted");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BurstStrictWideWarpDoesNotRecoverAcrossRawSubnormalInput(bool negative)
+        {
+            var position = new Float3(WarpValue(0x7f000000u, negative), 0f, 0f);
+            var root = new Float3(WarpValue(0x7f000000u, !negative), 0f, 0f);
+            var unit = WarpValue(0x64000000u, negative);
+            var target = new Float3(3f * unit, WarpValue(1u, negative), 4f * unit);
+            var result = RunStrictWideWarp(position, root, target, 10f, true);
+            Assert.AreEqual(unchecked((int)WarpSignedBits(1u, negative)), result.TargetYBits, "Raw subnormal must reach the native job.");
+            Assert.AreNotEqual(result.OrderedX, result.GroupedX);
+            var consumed = unchecked((uint)result.ConsumedSubnormalBits);
+            var produced = unchecked((uint)result.ProducedSubnormalBits);
+            Assert.That(consumed == WarpSignedBits(0x00800000u, negative) || (consumed & 0x7fffffffu) == 0u, Is.True);
+            Assert.That(produced == WarpSignedBits(1u, negative) || (produced & 0x7fffffffu) == 0u, Is.True);
+            TestContext.WriteLine($"Strict subnormal bits: target={unchecked((uint)result.TargetYBits):x8} consume={consumed:x8} produce={produced:x8}");
+            var z = WarpSignedBits(0x40e24630u, negative);
+            AssertWarpBits(result.Step.DeltaPosition, WarpBits(root.X), 0u, z, "stored");
+            AssertWarpBits(result.Predicted, 0u, 0u, z, "predicted");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BurstStrictWideWarpPreservesErasedPairRecovery(bool negative)
+        {
+            var position = new Float3(WarpValue(0x7f000000u, negative), 0f, 0f);
+            var root = new Float3(WarpValue(0x7f000000u, !negative), 0f, 0f);
+            var unit = WarpValue(0x5f800000u, negative);
+            var target = new Float3(3f * unit, 4f * unit, 0f);
+            var result = RunStrictWideWarp(position, root, target, 10f);
+            Assert.AreEqual(0d, result.OrderedX);
+            Assert.AreEqual((double)target.X, result.GroupedX);
+            var y = WarpSignedBits(0x41000000u, negative);
+            AssertWarpBits(result.Step.DeltaPosition, WarpBits(root.X), y, 0u, "stored");
+            AssertWarpBits(result.Predicted, 0u, y, 0u, "predicted");
+        }
+
         struct RigEpochResult
         {
             public int Native;
