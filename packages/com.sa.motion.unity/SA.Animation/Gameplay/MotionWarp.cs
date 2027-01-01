@@ -117,26 +117,22 @@ namespace SA.Animation
         [MethodImpl(MethodImplOptions.NoInlining)]
         static Float3 SmallCapDelta(Float3 delta, Float3 correction, float cap)
         {
-            var lenSq = correction.LengthSquared;
-            var maxSq = cap * cap;
-            if (Scalar.IsFinite(lenSq))
-                return TinyCapDelta(delta, correction, lenSq, maxSq, cap);
-            if (lenSq > maxSq && lenSq > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
-                correction = correction * (cap / (float)Math.Sqrt(lenSq));
-            return delta + correction;
-        }
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        static Float3 TinyCapDelta(Float3 delta, Float3 correction, float lengthSquared, float capSquared, float cap)
-        {
+            var lengthSquared = correction.LengthSquared;
             var oldCorrection = correction;
-            if (lengthSquared > capSquared && lengthSquared > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
+            if (lengthSquared > Scalar.MagnitudeEpsilon * Scalar.MagnitudeEpsilon)
                 oldCorrection = oldCorrection * (cap / (float)Math.Sqrt(lengthSquared));
             var old = delta + oldCorrection;
+            if (!Scalar.IsFinite(lengthSquared))
+                return old;
             var bound = (double)cap * cap;
             if (WithinTinyCap(delta, old, bound))
                 return old;
+            return RepairTinyCap(delta, correction, cap, bound);
+        }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static Float3 RepairTinyCap(Float3 delta, Float3 correction, float cap, double bound)
+        {
             var x = (double)correction.X;
             var y = (double)correction.Y;
             var z = (double)correction.Z;
@@ -168,7 +164,7 @@ namespace SA.Animation
             var x = (double)result.X - delta.X;
             var y = (double)result.Y - delta.Y;
             var z = (double)result.Z - delta.Z;
-            return result.IsFinite && x * x + y * y + z * z <= bound;
+            return x * x + y * y + z * z <= bound;
         }
 
         static bool WithinRepairedCap(Float3 delta, Float3 result, float cap, double bound)
