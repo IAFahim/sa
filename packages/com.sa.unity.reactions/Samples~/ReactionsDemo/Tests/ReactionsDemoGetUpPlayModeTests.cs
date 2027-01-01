@@ -91,6 +91,126 @@ namespace SA.Reactions.Samples.Tests
                 yield return null;
         }
 
+        [UnityTest]
+        public IEnumerator DestroyingARagdollKeepsItsNeighborAndLeavesNoBodiesBehind()
+        {
+            Session session = null;
+            yield return OpenDemo(ready => session = ready);
+            var manager = session.Manager;
+            var rig = session.Rig;
+            var bodies = OwnedBy(manager, rig);
+            Assert.Greater(bodies, Roles.Count, "The first ragdoll has its bodies and joints.");
+
+            var neighbor = manager.Instantiate(rig);
+            var transform = manager.GetComponentData<LocalTransform>(neighbor);
+            transform.Position += new float3(4f, 0f, 0f);
+            manager.SetComponentData(neighbor, transform);
+            manager.GetBuffer<RagdollBody>(neighbor).Clear();
+            var ragdoll = manager.GetComponentData<Ragdoll>(neighbor);
+            ragdoll.Spawned = 0;
+            manager.SetComponentData(neighbor, ragdoll);
+            for (var frame = 0; frame < 120 && manager.GetComponentData<Ragdoll>(neighbor).Spawned == 0; frame++)
+                yield return null;
+            Assert.AreEqual(1, manager.GetComponentData<Ragdoll>(neighbor).Spawned, "The neighbor spawned.");
+            for (var i = 0; i < 30; i++)
+                yield return null;
+            Assert.AreEqual(bodies, OwnedBy(manager, neighbor), "The neighbor has its own full set.");
+            Assert.AreEqual(bodies, OwnedBy(manager, rig), "Spawning a neighbor does not touch the first set.");
+
+            var released = OwnedColliders(manager, rig);
+            Assert.AreEqual(Roles.Count, released.Length);
+            manager.DestroyEntity(rig);
+            for (var i = 0; i < 30; i++)
+                yield return null;
+            manager.CompleteAllTrackedJobs();
+
+            Assert.AreEqual(0, OwnedBy(manager, rig), "A destroyed ragdoll leaves no bodies or joints.");
+            Assert.AreEqual(bodies, OwnedBy(manager, neighbor), "The live neighbor keeps its bodies and joints.");
+            Assert.AreEqual(1, manager.GetComponentData<Ragdoll>(neighbor).Spawned);
+            var neighborBodies = manager.GetBuffer<RagdollBody>(neighbor, true);
+            Assert.AreEqual(Roles.Count, neighborBodies.Length);
+            for (var role = 0; role < neighborBodies.Length; role++)
+            {
+                var body = neighborBodies[role].Body;
+                Assert.IsTrue(manager.Exists(body), "neighbor body " + role);
+                Assert.IsTrue(manager.GetComponentData<PhysicsCollider>(body).Value.IsCreated, "neighbor collider " + role);
+                Assert.IsTrue(math.all(math.isfinite(manager.GetComponentData<LocalTransform>(body).Position)), "neighbor position " + role);
+            }
+            Assert.AreEqual(0, Retired(manager), "Destroyed bodies left no cleanup entity.");
+            foreach (var collider in released)
+                Assert.Throws<InvalidOperationException>(() => _ = collider.Value.Type, "Destroyed bodies disposed their colliders.");
+            manager.DestroyEntity(neighbor);
+            for (var i = 0; i < 30; i++)
+                yield return null;
+            manager.CompleteAllTrackedJobs();
+            Assert.AreEqual(0, OwnedBy(manager, neighbor));
+            Assert.AreEqual(0, Retired(manager), "The last ragdoll left no cleanup entity.");
+        }
+
+        [UnityTest]
+        public IEnumerator ReopeningTheDemoBuildsTheSameRagdollOnce()
+        {
+            Session session = null;
+            yield return OpenDemo(ready => session = ready);
+            var manager = session.Manager;
+            var bodies = OwnedBy(manager, session.Rig);
+            var total = Owned(manager);
+            Assert.AreEqual(bodies, total, "Only this ragdoll owns bodies.");
+            yield return TearDown();
+            manager.CompleteAllTrackedJobs();
+            Assert.AreEqual(0, Owned(manager), "Closing the demo removes every body and joint.");
+
+            yield return OpenDemo(ready => session = ready);
+            Assert.AreEqual(bodies, OwnedBy(manager, session.Rig), "The second opening builds the same set.");
+            Assert.AreEqual(bodies, Owned(manager), "Nothing from the first opening remains.");
+        }
+
+        static BlobAssetReference<Unity.Physics.Collider>[] OwnedColliders(EntityManager manager, Entity rig)
+        {
+            var bodies = manager.GetBuffer<RagdollBody>(rig, true).ToNativeArray(Allocator.Temp);
+            var colliders = new BlobAssetReference<Unity.Physics.Collider>[bodies.Length];
+            for (var role = 0; role < bodies.Length; role++)
+                colliders[role] = manager.GetComponentData<RagdollRefitTag>(bodies[role].Body).Owned;
+            bodies.Dispose();
+            return colliders;
+        }
+
+        static int Retired(EntityManager manager)
+        {
+            using var query = manager.CreateEntityQuery(new EntityQueryDesc
+            {
+                All = new[] { ComponentType.ReadOnly<RagdollRefitTag>() },
+                None = new[] { ComponentType.ReadOnly<PhysicsCollider>() },
+                Options = EntityQueryOptions.IncludeDisabledEntities
+            });
+            return query.CalculateEntityCount();
+        }
+
+        static int Owned(EntityManager manager)
+        {
+            using var query = manager.CreateEntityQuery(new EntityQueryDesc
+            {
+                All = new[] { ComponentType.ReadOnly<RagdollOwner>() },
+                Options = EntityQueryOptions.IncludeDisabledEntities
+            });
+            return query.CalculateEntityCount();
+        }
+
+        static int OwnedBy(EntityManager manager, Entity rig)
+        {
+            using var query = manager.CreateEntityQuery(new EntityQueryDesc
+            {
+                All = new[] { ComponentType.ReadOnly<RagdollOwner>() },
+                Options = EntityQueryOptions.IncludeDisabledEntities
+            });
+            using var owners = query.ToComponentDataArray<RagdollOwner>(Allocator.Temp);
+            var count = 0;
+            for (var i = 0; i < owners.Length; i++)
+                if (owners[i].Rig == rig)
+                    count++;
+            return count;
+        }
+
         IEnumerator OpenDemo(Action<Session> onReady)
         {
 #if !UNITY_EDITOR
