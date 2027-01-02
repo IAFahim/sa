@@ -46,11 +46,11 @@ namespace SA.Editor
                 foreach (var clip in AnimationDiscovery.Clips(rig))
                     if (clip != null && !clips.Contains(clip))
                         clips.Add(clip);
-            var skins = new List<SkinAuthoring>();
-            foreach (var skin in rig.GetComponentsInChildren<SkinAuthoring>(true))
-                if (skin.Rig == rig || skin.Rig == null)
-                    skins.Add(skin);
             var root = rig.transform;
+            var skins = new List<SkinAuthoring>();
+            foreach (var skin in rig.GetComponentsInChildren<SkinAuthoring>())
+                if (RigBuilder.InRig(root, skin.transform) && (skin.Rig == rig || skin.Rig == null))
+                    skins.Add(skin);
             var resolveErrors = new List<string>();
             var skeleton = RigBuilder.Skeleton(root, clips, skins, resolveErrors, rig.ExtraBones);
             if (resolveErrors.Count > 0)
