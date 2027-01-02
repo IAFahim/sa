@@ -79,10 +79,17 @@ namespace SA.Reactions.Editor
                         continue;
                     }
                     var property = custom.FindPropertyRelative(text.Name);
+                    EditorGUI.BeginChangeCheck();
                     var value = EditorGUILayout.Slider(label, property.floatValue * factor, bounds.Minimum * factor, bounds.Maximum * factor);
-                    property.floatValue = value / factor;
+                    ApplySlider(property, value, factor, EditorGUI.EndChangeCheck());
                 }
             }
+        }
+
+        internal static void ApplySlider(SerializedProperty property, float value, float factor, bool changed)
+        {
+            if (changed)
+                property.floatValue = value / factor;
         }
 
         static string Suffix(ParamUnit unit) => unit switch
