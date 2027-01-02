@@ -329,12 +329,24 @@ namespace SA.Shape
             if (!(precise >= (double)profile.MinimumLength && precise <= (double)profile.MaximumLength)) return false;
             if (!exact)
             {
-                if (Math.Abs(logLength) >= 1d) return false;
+                if (!(logLength > -104d && logLength < 89d)) return false;
+                var reduced = logLength;
+                var squares = 0;
+                while (Math.Abs(reduced) >= 1d)
+                {
+                    reduced *= .5d;
+                    squares++;
+                }
                 var estimate = 1d;
-                for (var order = 16; order > 0; order--) estimate = 1d + logLength * estimate / order;
+                for (var order = 16; order > 0; order--) estimate = 1d + reduced * estimate / order;
                 const double radius = 1d / 1099511627776d;
                 var low = estimate - radius;
                 var high = estimate + radius;
+                while (squares-- > 0)
+                {
+                    low = BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(low * low) - 1);
+                    high = BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(high * high) + 1);
+                }
                 if (low < profile.MinimumLength || high > profile.MaximumLength ||
                     (float)low != (float)precise || (float)high != (float)precise) return false;
             }
