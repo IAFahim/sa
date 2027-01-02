@@ -981,6 +981,179 @@ namespace SA.Tests
             Assert.AreEqual(expectedBits, BitConverter.SingleToInt32Bits(manager.GetBuffer<ShapeScalar>(rig, true)[bone].Value));
         }
 
+        [TestCase(1, 49, 0x3fd3094c)]
+        [TestCase(-1, 49, 0x3f1b4598)]
+        [TestCase(1, 53, 0x3fd3094c)]
+        [TestCase(-1, 53, 0x3f1b4598)]
+        public void OrdinaryLengthCancellationWithAdditiveOffsetsCommitsInBurst(int sign, int additiveBone, int expectedBits)
+            => OrdinaryLengthCancellation(sign, additiveBone, expectedBits, false, true);
+
+        [TestCase(1, 49, 0x3fd3094c, true)]
+        [TestCase(-1, 49, 0x3f1b4598, true)]
+        [TestCase(1, 53, 0x3fd3094c, false)]
+        [TestCase(-1, 53, 0x3f1b4598, false)]
+        public void BalancedResidualPairsPreserveShapeAndAdditiveMotionInBurst(int sign, int additiveBone, int expectedBits, bool ordered)
+            => OrdinaryLengthCancellation(sign, additiveBone, expectedBits, true, ordered);
+
+        static void OrdinaryLengthCancellation(int sign, int additiveBone, int expectedBits, bool paired, bool ordered)
+        {
+            const int bone = 49;
+            using var scene = new Shaped { Stage = new SharedFamilyJobTests.Stage { World = new World("SA.ShapeMixedLength") } };
+            var stage = scene.Stage;
+            var reference = SharedFamilyBake.CanonicalReferencePoses();
+            var parents = SharedFamilyBake.CanonicalParentsArray();
+            var table = SharedFamilyJobTests.FullTable(stage, reference, parents);
+            var clip = SharedFamilyJobTests.Clip(stage, reference, 9, 1d, 0f, 0d);
+            var delta = new Float3(.03125f, 0f, 0f);
+            var additive = new OffsetEffect(2, additiveBone, delta, 0f);
+            var effects = paired
+                ? new[] { new OffsetEffect(0,bone,Float3.Zero,sign*.5f), new OffsetEffect(1,bone,Float3.Zero,1073741824f),
+                    new OffsetEffect(1,bone,Float3.Zero,-1073741824f), new OffsetEffect(0,bone,Float3.Zero,-sign*.5f),
+                    new OffsetEffect(1,bone,Float3.Zero,-1073741824f), new OffsetEffect(1,bone,Float3.Zero,1073741824f),
+                    new OffsetEffect(0,bone,Float3.Zero,sign*.5f), additive }
+                : new[] { new OffsetEffect(0, bone, Float3.Zero, sign * .5f), new OffsetEffect(1, bone, Float3.Zero, 1073741824f),
+                    new OffsetEffect(1, bone, Float3.Zero, -1073741824f), additive };
+            if (!ordered) { Array.Copy(effects, 0, effects, 1, effects.Length - 1); effects[0] = additive; }
+            var definition = Definition(scene, 38u, table.Value.Target,
+                new ShapeMarker(50, new Float3(0f, -0.1f, 0f)), new ShapeMarker(54, new Float3(0f, -0.1f, 0f)),
+                new[] { new ShapeChannel(7u, 0f, 1f, 0f, 0f), new ShapeChannel(8u, 0f, 1f, 0f, 0f), new ShapeChannel(9u, 0f, 1f, 0f, 0f) },
+                effects,
+                Array.Empty<SkinEffect>(), Array.Empty<ShapeMorph>(), Array.Empty<MorphEffect>(), .5f, 2f);
+            var rig = Shape(scene, SharedFamilyJobTests.Rig(stage, parents, table, new[] { clip }, new[] { 1f }, 0f), definition, false);
+            var manager = stage.World.EntityManager;
+            stage.System = stage.World.GetOrCreateSystemManaged<SharedFamilySystem>();
+            scene.Timeline = stage.World.GetOrCreateSystemManaged<ShapeTimelineSystem>();
+
+            scene.Step(0f);
+            scene.Step(1f / 60f);
+            var initial = manager.GetComponentData<ShapePoseState>(rig);
+            Assert.AreEqual(1, initial.Native);
+            Assert.AreEqual(1, initial.HasGeometry);
+            Assert.AreEqual(AnimationError.None, initial.Smooth);
+            Assert.AreEqual(0UL, manager.GetComponentData<ShapeState>(rig).Revision);
+            foreach (var index in new[] { bone, 53 })
+            {
+                Assert.AreEqual(1f, manager.GetBuffer<ShapeScalar>(rig, true)[index].Value);
+                Assert.AreEqual(reference[index].Position, manager.GetBuffer<ShapeBoneOffset>(rig, true)[index].Value);
+            }
+            Request(scene, 0, 7u, 1f);
+            Request(scene, 0, 8u, 1f);
+            ulong revision = 0;
+            foreach (var amount in new[] { 0f, 1f, 0f, .5f })
+            {
+                Request(scene, 0, 9u, amount);
+                scene.Step(1f / 60f);
+                var actual = manager.GetComponentData<ShapePoseState>(rig);
+                Assert.AreEqual(1, actual.Native, "the mixed recovery did not execute as native code");
+                Assert.AreEqual(1, actual.HasGeometry);
+                Assert.AreEqual(AnimationError.None, actual.Smooth);
+                Assert.AreEqual(++revision, manager.GetComponentData<ShapeState>(rig).Revision);
+                Assert.AreEqual(revision, actual.Geometry.Revision);
+                var channels = manager.GetBuffer<ShapeChannelState>(rig, true);
+                Assert.AreEqual(1f, channels[0].Value);
+                Assert.AreEqual(1f, channels[1].Value);
+                Assert.AreEqual(amount, channels[2].Value);
+                Assert.AreEqual(0f, channels[2].Velocity);
+                foreach (var index in new[] { bone, 53 })
+                {
+                    var bits = index == bone ? expectedBits : 0x3f800000;
+                    var expected = reference[index].Position * BitConverter.Int32BitsToSingle(bits) + (index == additiveBone ? delta * amount : Float3.Zero);
+                    Assert.AreEqual(bits, BitConverter.SingleToInt32Bits(manager.GetBuffer<ShapeScalar>(rig, true)[index].Value));
+                    Assert.AreEqual(expected, manager.GetBuffer<ShapeBoneOffset>(rig, true)[index].Value);
+                }
+            }
+        }
+
+        [TestCase(1, false, 0x405f61c7, 0x3fef22af)]
+        [TestCase(1, true, 0x405f61c7, 0x3fef22af)]
+        [TestCase(-1, false, 0x3e92b0c2, 0x3f0906e5)]
+        [TestCase(-1, true, 0x3e92b0c2, 0x3f0906e5)]
+        public void NonexactMaterialLengthRecoveryCommitsInBurst(int sign, bool cancellationFirst, int fullBits, int halfBits)
+        {
+            float log = sign * 1.25f, tiny = sign * BitConverter.Int32BitsToSingle(0x17800000), h = 1073741824f;
+            var logs = cancellationFirst ? new[] { h, -h, log, tiny } : new[] { log, tiny, h, -h };
+            NonexactLengthInBurst(logs, true, fullBits, halfBits);
+        }
+
+        [TestCase(0x25d9ee05)]
+        [TestCase(0x25d9ee06)]
+        public void NonexactRecoveryRemainsConservativeNearMidpointInBurst(int lastBits)
+        {
+            NonexactLengthInBurst(new[] { BitConverter.Int32BitsToSingle(0x3f8c9f54), BitConverter.Int32BitsToSingle(0x32aaf5b6),
+                BitConverter.Int32BitsToSingle(lastBits), 1073741824f, -1073741824f }, false, 0x3f800000, 0x3f800000);
+        }
+
+        [TestCase(1, 0xa54a86c3u)]
+        [TestCase(1, 0xa54a86c4u)]
+        [TestCase(-1, 0xa54a86c3u)]
+        [TestCase(-1, 0xa54a86c4u)]
+        public void NonexactRecoveryRemainsConservativeNearProfileInBurst(int sign, uint lastBits)
+        {
+            NonexactLengthInBurst(new[] { sign * BitConverter.Int32BitsToSingle(0x3fb17218), sign * BitConverter.Int32BitsToSingle(unchecked((int)0xb182e308)),
+                sign * BitConverter.Int32BitsToSingle(unchecked((int)lastBits)), 1073741824f, -1073741824f }, false, 0x3f800000, 0x3f800000);
+        }
+
+        static void NonexactLengthInBurst(float[] logs, bool material, int fullBits, int halfBits)
+        {
+            const int bone = 49, additiveBone = 53;
+            using var scene = new Shaped { Stage = new SharedFamilyJobTests.Stage { World = new World("SA.ShapeNonexactLength") } };
+            var stage = scene.Stage;
+            var reference = SharedFamilyBake.CanonicalReferencePoses();
+            var parents = SharedFamilyBake.CanonicalParentsArray();
+            var table = SharedFamilyJobTests.FullTable(stage, reference, parents);
+            var clip = SharedFamilyJobTests.Clip(stage, reference, 9, 1d, 0f, 0d);
+            var delta = new Float3(.03125f, 0f, 0f);
+            var effects = new OffsetEffect[logs.Length + 1];
+            for (var i = 0; i < logs.Length; i++)
+                effects[i] = new OffsetEffect(0, bone, Float3.Zero, logs[i]);
+            effects[logs.Length] = new OffsetEffect(1, additiveBone, delta, 0f);
+            var definition = Definition(scene, 39u, table.Value.Target,
+                new ShapeMarker(50, new Float3(0f, -.1f, 0f)), new ShapeMarker(54, new Float3(0f, -.1f, 0f)),
+                new[] { new ShapeChannel(7u, 0f, 1f, 0f, 0f), new ShapeChannel(8u, 0f, 1f, 0f, 0f) }, effects,
+                Array.Empty<SkinEffect>(), Array.Empty<ShapeMorph>(), Array.Empty<MorphEffect>());
+            var rig = Shape(scene, SharedFamilyJobTests.Rig(stage, parents, table, new[] { clip }, new[] { 1f }, 0f), definition, false);
+            var manager = stage.World.EntityManager;
+            stage.System = stage.World.GetOrCreateSystemManaged<SharedFamilySystem>();
+            scene.Timeline = stage.World.GetOrCreateSystemManaged<ShapeTimelineSystem>();
+            scene.Step(0f);
+            scene.Step(1f / 60f);
+            Verify(0f, 0f, 0x3f800000, 0UL);
+            var steps = material
+                ? new[] { (1f, 0f, fullBits), (.5f, 1f, halfBits), (0f, .5f, 0x3f800000), (1f, 1f, fullBits) }
+                : new[] { (1f, 0f, fullBits), (0f, 1f, 0x3f800000), (1f, .5f, fullBits) };
+            ulong revision = 0;
+            foreach (var (amount, additive, bits) in steps)
+            {
+                Request(scene, 0, 7u, amount);
+                Request(scene, 0, 8u, additive);
+                scene.Step(1f / 60f);
+                Verify(amount, additive, bits, ++revision);
+            }
+
+            void Verify(float amount, float additive, int bits, ulong expectedRevision)
+            {
+                var actual = manager.GetComponentData<ShapePoseState>(rig);
+                Assert.AreEqual(1, actual.Native, "the range recovery did not execute as native code");
+                Assert.AreEqual(1, actual.HasGeometry);
+                Assert.AreEqual(AnimationError.None, actual.Smooth);
+                Assert.AreEqual(expectedRevision, manager.GetComponentData<ShapeState>(rig).Revision);
+                Assert.AreEqual(expectedRevision, actual.Geometry.Revision);
+                Assert.AreEqual(definition.Value.Definition, actual.Geometry.Definition);
+                Assert.IsTrue(Scalar.IsFinite(actual.Geometry.Retarget.HeightRatio));
+                var channels = manager.GetBuffer<ShapeChannelState>(rig, true);
+                Assert.AreEqual(amount, channels[0].Value);
+                Assert.AreEqual(additive, channels[1].Value);
+                Assert.AreEqual(0f, channels[0].Velocity);
+                Assert.AreEqual(0f, channels[1].Velocity);
+                var lengths = manager.GetBuffer<ShapeScalar>(rig, true);
+                var offsets = manager.GetBuffer<ShapeBoneOffset>(rig, true);
+                Assert.AreEqual(bits, BitConverter.SingleToInt32Bits(lengths[bone].Value));
+                Assert.AreEqual(reference[bone].Position * BitConverter.Int32BitsToSingle(bits), offsets[bone].Value);
+                Assert.AreEqual(1f, lengths[additiveBone].Value);
+                Assert.AreEqual(reference[additiveBone].Position + delta * additive, offsets[additiveBone].Value);
+            }
+        }
+
         [Test]
         public void TheShapePaletteStagingHoldsOnlyShapedSkins()
         {

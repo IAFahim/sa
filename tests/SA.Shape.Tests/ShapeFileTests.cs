@@ -777,6 +777,692 @@ public class ShapeFileTests
         Assert.Equal(AnimationError.InvalidFrame, IntervalBoundaryEvaluate(definition, 1, out _, out _, out _));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LengthEffectOrderReproducesOriginalAndSmallCases(bool many)
+    {
+        const float big = 100000000f;
+        const float small = 1f / 1048576f;
+        const float medium = 1f / 256f;
+        float[] Sequence(bool grouped)
+        {
+            var a = new float[16383];
+            Array.Fill(a, medium, 0, 4096);
+            Array.Fill(a, -medium, grouped ? 4096 : 12287, 4096);
+            Array.Fill(a, small, grouped ? 8192 : 4096, 8191);
+            return a;
+        }
+        float[][] arrangements = many
+            ? [Sequence(false), Sequence(true), [8191 * small]]
+            : [[big, .5f, -big], [big, -big, .5f], [-big, big, .5f], [-big, .5f, big], [.5f, big, -big], [.5f, -big, big], [.5f]];
+        var exact = many ? 8191 * small : .5f;
+        int failures = 0;
+        foreach (var logs in arrangements)
+        {
+            var asset = IntervalBoundaryAsset(logs, "2", "1");
+            foreach (var amount in new float[] { 0, .25f, .5f, 1 })
+            {
+                Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(asset, amount, out var length));
+                if (length != (float)Math.Exp(exact * amount)) failures++;
+            }
+        }
+        Assert.True(failures == 0, $"SA98_ORIGINAL many={many} mismatches={failures}/{arrangements.Length * 4}");
+    }
+
+    [Theory]
+    [InlineData(1, 0x357f7fff)]
+    [InlineData(1, 0x357f8000)]
+    [InlineData(1, 0x357f8001)]
+    [InlineData(-1, 0x357f7fff)]
+    [InlineData(-1, 0x357f8000)]
+    [InlineData(-1, 0x357f8001)]
+    public void BroadProfileCancellationRestoresIdentityOnBothSidesOfOrdinaryThreshold(int sign, int bits)
+    {
+        var e = sign * BitConverter.Int32BitsToSingle(bits);
+        float h = sign * 32f;
+        var exact = IntervalBoundaryAsset([h, -h, e, -e], "2");
+        var lost = IntervalBoundaryAsset([e, h, -h, -e], "2");
+        foreach (var amount in new float[] { 0, 1, .5f, .25f })
+        {
+            Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(exact, amount, out var reference));
+            Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(lost, amount, out var length));
+            SameCrossChannelFloat(1, reference);
+            SameCrossChannelFloat(reference, length);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ReorderedScaleCannotBypassSupportHeight(bool highMarker, bool cancel)
+    {
+        string Legs(int bone)
+        {
+            var target = bone.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string Term(int channel, string value) => "{\"channel\":" + channel + ",\"bone\":" + target + "," + value + "}";
+            return Term(0, "\"logLength\":-0.5") + "," +
+                (cancel ? Term(1, "\"logLength\":1073741824") + "," + Term(1, "\"logLength\":-1073741824") + "," : "") +
+                Term(2, "\"delta\":[0,0.0078125,0]");
+        }
+        var json = Doc("\"lengthRange\":[0.5,2],\"channels\":[{\"id\":1,\"min\":0,\"max\":1,\"default\":0},{\"id\":2,\"min\":0,\"max\":1,\"default\":0},{\"id\":3,\"min\":0,\"max\":1,\"default\":0}],\"offsetEffects\":[" + Legs(3) + "," + Legs(6) + "]");
+        if (highMarker) json = json.Replace("[0, -0.1, 0.05]", "[0, 0.9, 0.05]");
+        Assert.Equal(AnimationError.None, ShapeFile.Parse(Utf8(json), BoneNames, MeshNames, ShapeFixture.TargetId, BaseOffsets(), out var parsed));
+        var asset = Assert.IsType<ShapeAsset>(parsed);
+        var authored = json.Insert(json.Length - 1, ",\"definitionId\":\"" + HexOf(asset.Definition) + "\"");
+        Assert.Equal(AnimationError.None, ShapeFile.Load(Utf8(authored), BoneNames, MeshNames, ShapeFixture.TargetId, BaseOffsets(), out var loaded));
+        var read = Assert.IsType<ShapeAsset>(loaded);
+        Compile(Calibration(), 1, 1, out var binding, out var rows);
+        int n = rows.Length;
+        var work = new ShapeWorkspace(new Float3[n], new float[n], new float[n], new Float3[n], new Affine[n], new RigidPose[n]);
+        float[] neutral = [0,0,0], active = [1,1,1];
+        Assert.Equal(AnimationError.None, ShapeRig.Evaluate(read.View(), binding, rows, neutral, 1, work, out _));
+        var state = ShapeRig.Evaluate(read.View(), binding, rows, active, 2, work, out var result);
+        Assert.True(state == (highMarker ? AnimationError.InvalidFrame : AnimationError.None),
+            $"status={state}, high={highMarker}, pair={cancel}, height={result.HipHeight:R}");
+        Assert.Equal(AnimationError.None, ShapeRig.Evaluate(read.View(), binding, rows, neutral, 3, work, out _));
+    }
+
+    [Fact]
+    public void OneWideProfileTermStillNeedsProductRecovery()
+    {
+        var log = BitConverter.Int32BitsToSingle(0x42000001);
+        var asset = IntervalBoundaryAsset([log], "100000000000000");
+        const float amount = .75f;
+        var exact = (float)Math.Exp((double)log * amount);
+        Assert.NotEqual((float)Math.Exp(log * amount), exact);
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(asset, amount, out var length));
+        SameCrossChannelFloat(exact, length);
+    }
+
+    static void SameCrossChannelFloat(float expected, float actual)
+        => Assert.Equal(BitConverter.SingleToInt32Bits(expected), BitConverter.SingleToInt32Bits(actual));
+
+    static void SameCrossChannelVector(Float3 expected, Float3 actual)
+    {
+        SameCrossChannelFloat(expected.X, actual.X);
+        SameCrossChannelFloat(expected.Y, actual.Y);
+        SameCrossChannelFloat(expected.Z, actual.Z);
+    }
+
+    static ShapeAsset CrossChannelResidualAsset(float[] coefficients, int[] channels, string upper = "2")
+    {
+        Assert.Equal(coefficients.Length, channels.Length);
+        var effects = new StringBuilder();
+        for (var i = 0; i < coefficients.Length; i++)
+        {
+            if (effects.Length != 0) effects.Append(',');
+            effects.Append("{\"channel\":").Append(channels[i]).Append(",\"bone\":3,\"logLength\":")
+                .Append(coefficients[i].ToString("R", System.Globalization.CultureInfo.InvariantCulture)).Append('}');
+        }
+        var json = Doc("\"lengthRange\":[0.5," + upper + "],\"channels\":[{\"id\":1,\"min\":0,\"max\":1,\"default\":0},{\"id\":2,\"min\":0,\"max\":1,\"default\":0}],\"offsetEffects\":[" + effects + "]");
+        Assert.Equal(AnimationError.None, ShapeFile.Parse(Utf8(json), BoneNames, MeshNames, ShapeFixture.TargetId, BaseOffsets(), out var parsed));
+        var asset = Assert.IsType<ShapeAsset>(parsed);
+        var authored = json.Insert(json.Length - 1, ",\"definitionId\":\"" + HexOf(asset.Definition) + "\"");
+        Assert.Equal(AnimationError.None, ShapeFile.Load(Utf8(authored), BoneNames, MeshNames, ShapeFixture.TargetId, BaseOffsets(), out var loaded));
+        var read = Assert.IsType<ShapeAsset>(loaded);
+        Assert.Equal(asset.Definition, read.Definition);
+        Assert.Equal(coefficients.Length, read.Offsets.Length);
+        Assert.Equal(2, read.Channels.Length);
+        Assert.Equal(1u, read.Channels[0].Id);
+        Assert.Equal(2u, read.Channels[1].Id);
+        for (var i = 0; i < coefficients.Length; i++)
+        {
+            Assert.Equal(channels[i], read.Offsets[i].Channel);
+            Assert.Equal(3, read.Offsets[i].Bone);
+            SameCrossChannelFloat(coefficients[i], read.Offsets[i].LogLength);
+            Assert.Equal(Float3.Zero, read.Offsets[i].Delta);
+        }
+        return read;
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void OrderedLengthCancellationStaysNeutralWhenGroupedDoubleLosesACoefficient(int sign)
+    {
+        var huge = BitConverter.Int32BitsToSingle(0x71800000);
+        float[] coefficients = [sign * .5f, sign * huge, -sign * huge, sign * huge, -sign * .5f, -sign * huge];
+        int[] channels = [0, 0, 1, 1, 1, 0];
+        var asset = CrossChannelResidualAsset(coefficients, channels);
+        var reference = CrossChannelResidualAsset([0f], [0]);
+        Assert.NotEqual(reference.Definition, asset.Definition);
+        Assert.Equal(sign * .5d, (double)coefficients[1] + coefficients[5] + coefficients[0]);
+        Assert.Equal(-sign * .5d, (double)coefficients[2] + coefficients[3] + coefficients[4]);
+        double[] loaderSums = new double[2];
+        for (var i = 0; i < coefficients.Length; i++) loaderSums[channels[i]] += coefficients[i];
+        Assert.Equal(0d, loaderSums[0]);
+        Assert.Equal(-sign * .5d, loaderSums[1]);
+        Assert.InRange(Math.Exp(-.5d), .5d, 2d);
+        Assert.InRange(Math.Exp(.5d), .5d, 2d);
+
+        var calibration = Calibration();
+        var negativeZero = BitConverter.Int32BitsToSingle(unchecked((int)0x80000000));
+        calibration[3].Position = new Float3(negativeZero, calibration[3].Position.Y, negativeZero);
+        Compile(calibration, 1, 1, out var binding, out var rows);
+        SameCrossChannelFloat(negativeZero, rows[3].Calibration.Position.X);
+        SameCrossChannelFloat(negativeZero, rows[3].Calibration.Position.Z);
+
+        var offsets = new Float3[Parents.Length];
+        var lengths = new float[Parents.Length];
+        var scales = new float[Parents.Length];
+        var workspace = new ShapeWorkspace(offsets, lengths, scales, new Float3[Parents.Length], new Affine[Parents.Length], new RigidPose[Parents.Length]);
+        var refOffsets = new Float3[Parents.Length];
+        var refLengths = new float[Parents.Length];
+        var refScales = new float[Parents.Length];
+        var refWorkspace = new ShapeWorkspace(refOffsets, refLengths, refScales, new Float3[Parents.Length], new Affine[Parents.Length], new RigidPose[Parents.Length]);
+        Array.Fill(scales, float.NaN);
+        var amounts = new[] { 0f, 1f, 0f, .5f, 1f };
+        for (var i = 0; i < amounts.Length; i++)
+        {
+            var amount = amounts[i];
+            float[] values = [amount, amount];
+            var revision = (ulong)(i + 1);
+            var ordered = 0f;
+            foreach (var coefficient in coefficients) ordered += coefficient * amount;
+            Assert.Equal(0f, ordered);
+            Assert.Equal(AnimationError.None, ShapeRig.Evaluate(reference.View(), binding, rows, values, revision, refWorkspace, out var expected));
+            Assert.Equal(AnimationError.None, ShapeRig.Evaluate(asset.View(), binding, rows, values, revision, workspace, out var actual));
+            Assert.Equal(0x3f800000, BitConverter.SingleToInt32Bits(refLengths[3]));
+            SameCrossChannelFloat(negativeZero, refOffsets[3].X);
+            SameCrossChannelFloat(negativeZero, refOffsets[3].Z);
+            Assert.True(BitConverter.SingleToInt32Bits(lengths[3]) == 0x3f800000 &&
+                BitConverter.SingleToInt32Bits(offsets[3].X) == unchecked((int)0x80000000) &&
+                BitConverter.SingleToInt32Bits(offsets[3].Z) == unchecked((int)0x80000000),
+                $"SA98_GROUPED_RECOVERY_REGRESSION sign={sign} sample={i} amount={amount:R} expected=3f800000 actual={BitConverter.SingleToInt32Bits(lengths[3]):x8} x={BitConverter.SingleToInt32Bits(offsets[3].X):x8} z={BitConverter.SingleToInt32Bits(offsets[3].Z):x8}");
+            for (var bone = 0; bone < Parents.Length; bone++)
+            {
+                SameCrossChannelFloat(refLengths[bone], lengths[bone]);
+                SameCrossChannelFloat(refScales[bone], scales[bone]);
+                SameCrossChannelVector(refOffsets[bone], offsets[bone]);
+            }
+            Assert.Equal(revision, actual.Revision);
+            SameCrossChannelVector(expected.Retarget.HipReference, actual.Retarget.HipReference);
+            SameCrossChannelFloat(expected.Retarget.HeightRatio, actual.Retarget.HeightRatio);
+            SameCrossChannelFloat(expected.BaseHipHeight, actual.BaseHipHeight);
+            SameCrossChannelFloat(expected.HipHeight, actual.HipHeight);
+            SameCrossChannelFloat(expected.GroundY, actual.GroundY);
+            SameCrossChannelFloat(expected.GroundShift, actual.GroundShift);
+        }
+    }
+
+    static ShapeAsset IndependentChannelBlocksAsset(int sign, int order)
+    {
+        const int many = ShapeRig.MaxEffects - 3;
+        var small = BitConverter.Int32BitsToSingle(0x33800000) * sign;
+        var tiny = BitConverter.Int32BitsToSingle(0x21800000) * sign;
+        var terms = new (int Channel, float Log)[order == 2 ? 4 : many + 3];
+        var cursor = 0;
+        terms[cursor++] = (0, sign);
+        if (order != 0) terms[cursor++] = (2, -sign * .125f);
+        if (order == 2) terms[cursor++] = (3, small * many);
+        else for (var i = 0; i < many; i++) terms[cursor++] = (3, small);
+        if (order == 0) terms[cursor++] = (2, -sign * .125f);
+        terms[cursor++] = (1, tiny);
+        Assert.Equal(terms.Length, cursor);
+        var effects = new StringBuilder();
+        foreach (var term in terms)
+        {
+            if (effects.Length != 0) effects.Append(',');
+            effects.Append("{\"channel\":").Append(term.Channel).Append(",\"bone\":3,\"logLength\":")
+                .Append(term.Log.ToString("R", System.Globalization.CultureInfo.InvariantCulture)).Append('}');
+        }
+        var channels = new StringBuilder();
+        for (var i = 0; i < 4; i++)
+        {
+            if (i != 0) channels.Append(',');
+            channels.Append("{\"id\":").Append(i + 1).Append(",\"min\":0,\"max\":1,\"default\":0}");
+        }
+        var json = Doc("\"lengthRange\":[0.25,4],\"channels\":[" + channels + "],\"offsetEffects\":[" + effects + "]");
+        Assert.Equal(AnimationError.None, ShapeFile.Parse(Utf8(json), BoneNames, MeshNames, ShapeFixture.TargetId, BaseOffsets(), out var parsed));
+        var asset = Assert.IsType<ShapeAsset>(parsed);
+        var authored = json.Insert(json.Length - 1, ",\"definitionId\":\"" + HexOf(asset.Definition) + "\"");
+        Assert.Equal(AnimationError.None, ShapeFile.Load(Utf8(authored), BoneNames, MeshNames, ShapeFixture.TargetId, BaseOffsets(), out var loaded));
+        var read = Assert.IsType<ShapeAsset>(loaded);
+        Assert.Equal(asset.Definition, read.Definition);
+        Assert.Equal(terms.Length, read.Offsets.Length);
+        Assert.Equal(4, read.Channels.Length);
+        Assert.Equal(.25f, read.MinimumLength);
+        Assert.Equal(4f, read.MaximumLength);
+        Assert.Empty(read.Skin);
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.Equal((uint)(i + 1), read.Channels[i].Id);
+            Assert.Equal(0f, read.Channels[i].Minimum);
+            Assert.Equal(1f, read.Channels[i].Maximum);
+            Assert.Equal(0f, read.Channels[i].Default);
+        }
+        double[] grouped = new double[4];
+        for (var i = 0; i < terms.Length; i++)
+        {
+            var effect = read.Offsets[i];
+            Assert.Equal(terms[i].Channel, effect.Channel);
+            Assert.Equal(3, effect.Bone);
+            Assert.Equal(Float3.Zero, effect.Delta);
+            Assert.Equal(BitConverter.SingleToInt32Bits(terms[i].Log), BitConverter.SingleToInt32Bits(effect.LogLength));
+            grouped[effect.Channel] += effect.LogLength;
+        }
+        Assert.Equal(new double[] { sign, tiny, -sign * .125, (double)small * many }, grouped);
+        return read;
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(-1, false)]
+    [InlineData(-1, true)]
+    public void IndependentChannelBlockOrderKeepsLengthWithAnActiveTinyChannel(int sign, bool active)
+    {
+        var early = IndependentChannelBlocksAsset(sign, 0);
+        var late = IndependentChannelBlocksAsset(sign, 1);
+        var grouped = IndependentChannelBlocksAsset(sign, 2);
+        Assert.NotEqual(early.Definition, late.Definition);
+        Assert.NotEqual(late.Definition, grouped.Definition);
+        Compile(Calibration(), 1, 1, out var binding, out var rows);
+        var offsets = new Float3[Parents.Length];
+        var lengths = new float[Parents.Length];
+        var motion = new float[Parents.Length];
+        var workspace = new ShapeWorkspace(offsets, lengths, motion, new Float3[Parents.Length],
+            new Affine[Parents.Length], new RigidPose[Parents.Length]);
+        var expectedLength = sign > 0 ? 0x4019ad91 : 0x3ed5399e;
+        var expectedY = sign > 0 ? unchecked((int)0xbf8a4f69) : unchecked((int)0xbe3fe70e);
+        float[] values = [1f, active ? 1f : 0f, 1f, 1f];
+        (Float3[] Offsets, float Hip, float Ratio, float Shift) reference = (Array.Empty<Float3>(), 0f, 0f, 0f);
+        foreach (var asset in new[] { grouped, late, early })
+        {
+            Assert.Equal(AnimationError.None, ShapeRig.Evaluate(asset.View(), binding, rows, [0f, 0f, 0f, 0f], 1, workspace, out var neutral));
+            Assert.Equal(BaseOffsets(), offsets);
+            Assert.Equal(1f, lengths[3]);
+            Assert.Equal(1f, neutral.Retarget.HeightRatio);
+            var status = ShapeRig.Evaluate(asset.View(), binding, rows, values, 2, workspace, out var geometry);
+            Assert.Equal(AnimationError.None, status);
+            Assert.Equal(asset.Definition, geometry.Definition);
+            Assert.True(BitConverter.SingleToInt32Bits(lengths[3]) == expectedLength,
+                $"SA98_CHANNEL_BLOCKS sign={sign} active={active} definition={HexOf(asset.Definition)} expected={expectedLength:X8} actual={BitConverter.SingleToInt32Bits(lengths[3]):X8}");
+            Assert.Equal(expectedLength, BitConverter.SingleToInt32Bits(motion[3]));
+            Assert.Equal(expectedY, BitConverter.SingleToInt32Bits(offsets[3].Y));
+            if (asset == grouped)
+                reference = ((Float3[])offsets.Clone(), geometry.HipHeight, geometry.Retarget.HeightRatio, geometry.GroundShift);
+            else
+            {
+                Assert.Equal(reference.Offsets, offsets);
+                Assert.Equal((reference.Hip, reference.Ratio, reference.Shift), (geometry.HipHeight, geometry.Retarget.HeightRatio, geometry.GroundShift));
+            }
+        }
+    }
+
+    static ShapeAsset NestedCancellation((int Channel, float Log)[] terms, int channelCount)
+    {
+        var effects = new StringBuilder();
+        foreach (var term in terms)
+        {
+            if (effects.Length != 0) effects.Append(',');
+            effects.Append("{\"channel\":").Append(term.Channel).Append(",\"bone\":3,\"logLength\":")
+                .Append(term.Log.ToString("R", System.Globalization.CultureInfo.InvariantCulture)).Append('}');
+        }
+        var channels = new StringBuilder();
+        for (var i = 0; i < channelCount; i++)
+        {
+            if (i != 0) channels.Append(',');
+            channels.Append("{\"id\":").Append(i + 1).Append(",\"min\":0,\"max\":1,\"default\":0}");
+        }
+        var json = Doc("\"lengthRange\":[0.25,4],\"channels\":[" + channels + "],\"offsetEffects\":[" + effects + "]");
+        Assert.Equal(AnimationError.None, ShapeFile.Parse(Utf8(json), BoneNames, MeshNames, ShapeFixture.TargetId, BaseOffsets(), out var parsed));
+        var asset = Assert.IsType<ShapeAsset>(parsed);
+        var authored = json.Insert(json.Length - 1, ",\"definitionId\":\"" + HexOf(asset.Definition) + "\"");
+        Assert.Equal(AnimationError.None, ShapeFile.Load(Utf8(authored), BoneNames, MeshNames, ShapeFixture.TargetId, BaseOffsets(), out var loaded));
+        var read = Assert.IsType<ShapeAsset>(loaded);
+        Assert.Equal(asset.Definition, read.Definition);
+        Assert.Equal(terms.Length, read.Offsets.Length);
+        Assert.Equal(channelCount, read.Channels.Length);
+        Assert.Equal(.25f, read.MinimumLength);
+        Assert.Equal(4f, read.MaximumLength);
+        Assert.Empty(read.Skin);
+        for (var i = 0; i < channelCount; i++)
+        {
+            Assert.Equal((uint)(i + 1), read.Channels[i].Id);
+            Assert.Equal(0f, read.Channels[i].Minimum);
+            Assert.Equal(1f, read.Channels[i].Maximum);
+            Assert.Equal(0f, read.Channels[i].Default);
+        }
+
+        for (var i = 0; i < terms.Length; i++)
+        {
+            var effect = read.Offsets[i];
+            Assert.Equal(terms[i].Channel, effect.Channel);
+            Assert.Equal(3, effect.Bone);
+            Assert.Equal(Float3.Zero, effect.Delta);
+            Assert.Equal(BitConverter.SingleToInt32Bits(terms[i].Log), BitConverter.SingleToInt32Bits(effect.LogLength));
+
+        }
+        return read;
+    }
+
+    [Theory]
+    [InlineData(1, 0x405f61c7)]
+    [InlineData(-1, 0x3e92b0c2)]
+    public void NonexactMaterialLengthRecoveryPreservesBothAuthoredOrders(int sign, int expectedBits)
+    {
+        float h = 1073741824f, log = sign * 1.25f;
+        float tiny = sign * BitConverter.Int32BitsToSingle(0x17800000);
+        var first = NestedCancellation([(0, h), (0, -h), (0, log), (0, tiny)], 1);
+        var last = NestedCancellation([(0, log), (0, tiny), (0, h), (0, -h)], 1);
+        Assert.NotEqual(first.Definition, last.Definition);
+        Compile(Calibration(), 1, 1, out var binding, out var rows);
+        var offsets = new Float3[rows.Length];
+        var lengths = new float[rows.Length];
+        var scales = new float[rows.Length];
+        var skin = new Float3[rows.Length];
+        var deformations = new Affine[rows.Length];
+        var models = new RigidPose[rows.Length];
+        var workspace = new ShapeWorkspace(offsets, lengths, scales, skin, deformations, models);
+        Float3[] reference = [];
+        (float Hip, float Ratio, float Shift) metrics = default;
+        foreach (var data in new[] { first, last })
+        {
+            Assert.Equal(AnimationError.None, ShapeRig.Evaluate(data.View(), binding, rows, [0f], 1, workspace, out var neutral));
+            Assert.Equal(BaseOffsets(), offsets);
+            Assert.Equal(1f, lengths[3]);
+            Assert.Equal(1f, neutral.Retarget.HeightRatio);
+            Assert.Equal(AnimationError.None, ShapeRig.Evaluate(data.View(), binding, rows, [1f], 2, workspace, out var geometry));
+            Assert.Equal(data.Definition, geometry.Definition);
+            Assert.Equal(2UL, geometry.Revision);
+            Assert.Equal(expectedBits, BitConverter.SingleToInt32Bits(lengths[3]));
+            Assert.Equal(expectedBits, BitConverter.SingleToInt32Bits(scales[3]));
+            Assert.Equal(rows[3].Calibration.Position * BitConverter.Int32BitsToSingle(expectedBits), offsets[3]);
+            if (data == first)
+            {
+                reference = (Float3[])offsets.Clone();
+                metrics = (geometry.HipHeight, geometry.Retarget.HeightRatio, geometry.GroundShift);
+            }
+            else
+            {
+                Assert.Equal(reference, offsets);
+                Assert.Equal(metrics, (geometry.HipHeight, geometry.Retarget.HeightRatio, geometry.GroundShift));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(0xbf7fffffu, 0x3ebc5ab2, 0x3f1b4598)]
+    [InlineData(0x3f7fffffu, 0x402df854, 0x3fd3094c)]
+    [InlineData(0xbf800000u, 0x3ebc5ab2, 0x3f1b4598)]
+    [InlineData(0x3f800000u, 0x402df854, 0x3fd3094c)]
+    [InlineData(0xbf800001u, 0x3ebc5ab0, 0x3f1b4597)]
+    [InlineData(0x3f800001u, 0x402df856, 0x3fd3094d)]
+    [InlineData(0xbfa00000u, 0x3e92b0c2, 0x3f0906e5)]
+    [InlineData(0x3fa00000u, 0x405f61c7, 0x3fef22af)]
+    [InlineData(0xbfb00000u, 0x3e817431, 0x3f00b992)]
+    [InlineData(0x3fb00000u, 0x407d1ffa, 0x3ffe8ef3)]
+    [InlineData(0xbfffffffu, 0x3e0a9556, 0x3ebc5ab2)]
+    [InlineData(0x3fffffffu, 0x40ec7324, 0x402df854)]
+    [InlineData(0xc0000000u, 0x3e0a9555, 0x3ebc5ab2)]
+    [InlineData(0x40000000u, 0x40ec7326, 0x402df854)]
+    [InlineData(0xc0000001u, 0x3e0a9553, 0x3ebc5ab0)]
+    [InlineData(0x40000001u, 0x40ec7329, 0x402df856)]
+    [InlineData(0xc0600000u, 0x3cf76081, 0x3e31f1cc)]
+    [InlineData(0x40600000u, 0x42047639, 0x40b825b5)]
+    [InlineData(0xc0800000u, 0x3c960aae, 0x3e0a9555)]
+    [InlineData(0x40800000u, 0x425a6481, 0x40ec7326)]
+    [InlineData(0xc0800001u, 0x3c960aa9, 0x3e0a9553)]
+    [InlineData(0x40800001u, 0x425a6488, 0x40ec7329)]
+    [InlineData(0xc0f80000u, 0x39e1d549, 0x3caa0500)]
+    [InlineData(0x40f80000u, 0x45111929, 0x4240bb15)]
+    [InlineData(0xc1000000u, 0x39afe108, 0x3c960aae)]
+    [InlineData(0x41000000u, 0x453a4f54, 0x425a6481)]
+    [InlineData(0xc1780000u, 0x3447389c, 0x39e1d549)]
+    [InlineData(0x41780000u, 0x4aa47b05, 0x45111929)]
+    [InlineData(0xc1800000u, 0x33f1aade, 0x39afe108)]
+    [InlineData(0x41800000u, 0x4b07975f, 0x453a4f54)]
+    [InlineData(0xc1fc0000u, 0x28bc1143, 0x341b2751)]
+    [InlineData(0x41fc0000u, 0x562e3c42, 0x4ad3327c)]
+    [InlineData(0xc2000000u, 0x28642328, 0x33f1aade)]
+    [InlineData(0x42000000u, 0x568fa1fe, 0x4b07975f)]
+    public void NonexactRangeReductionPreservesPermutationProperty(uint logBits, int fullBits, int halfBits)
+    {
+        float log = BitConverter.Int32BitsToSingle(unchecked((int)logBits));
+        float tiny = (log < 0f ? -1f : 1f) * BitConverter.Int32BitsToSingle(0x17800000);
+        float h = 1099511627776f;
+        float[] terms = [log, tiny, h, -h];
+        int checkedCount = 0;
+        for (var a = 0; a < 4; a++)
+        for (var b = 0; b < 4; b++)
+        for (var c = 0; c < 4; c++)
+        {
+            if (a == b || a == c || b == c) continue;
+            var d = 6 - a - b - c;
+            var asset = IntervalBoundaryAsset([terms[a], terms[b], terms[c], terms[d]], "1000000000000000", "0.000000000000001");
+            foreach (var (amount, expected) in new[] { (0f, 0x3f800000), (.5f, halfBits), (1f, fullBits) })
+            {
+                Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(asset, amount, out var length));
+                Assert.True(BitConverter.SingleToInt32Bits(length) == expected,
+                    $"SA98_SCALED_CERT log={logBits:X8} order={a}{b}{c}{d} amount={amount} expected={expected:X8} actual={BitConverter.SingleToInt32Bits(length):X8}");
+                checkedCount++;
+            }
+        }
+        Assert.Equal(72, checkedCount);
+    }
+
+    [Theory]
+    [InlineData(0x25d9ee05)]
+    [InlineData(0x25d9ee06)]
+    public void NonexactRangeReductionRemainsConservativeNearFloatMidpoint(int lastBits)
+    {
+        float h = 1073741824f;
+        var asset = IntervalBoundaryAsset([BitConverter.Int32BitsToSingle(0x3f8c9f54), BitConverter.Int32BitsToSingle(0x32aaf5b6),
+            BitConverter.Int32BitsToSingle(lastBits), h, -h], "4", "0.25");
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(asset, 1f, out var length));
+        Assert.Equal(0x3f800000, BitConverter.SingleToInt32Bits(length));
+    }
+
+    [Theory]
+    [InlineData(1, 0xa54a86c3u)]
+    [InlineData(1, 0xa54a86c4u)]
+    [InlineData(-1, 0xa54a86c3u)]
+    [InlineData(-1, 0xa54a86c4u)]
+    public void NonexactRangeReductionRemainsConservativeNearProfileBoundary(int sign, uint lastBits)
+    {
+        float h = 1073741824f;
+        var asset = IntervalBoundaryAsset([sign * BitConverter.Int32BitsToSingle(0x3fb17218), sign * BitConverter.Int32BitsToSingle(unchecked((int)0xb182e308)),
+            sign * BitConverter.Int32BitsToSingle(unchecked((int)lastBits)), h, -h], "8", "0.125");
+        var profile = new ShapeProfile(asset.Definition, asset.Target, asset.SupportA, asset.SupportB, asset.Grounding,
+            .25f, 4f, asset.MinimumSkinScale, asset.MaximumSkinScale);
+        var definition = new ShapeDefinition(profile, asset.Channels, asset.Offsets, asset.Skin, asset.Frames);
+        Assert.Equal(AnimationError.None, IntervalBoundaryEvaluate(definition, 1f, out var length, out _, out _));
+        Assert.Equal(0x3f800000, BitConverter.SingleToInt32Bits(length));
+    }
+
+    [Theory]
+    [InlineData(64f, 0x6da12cc1)]
+    [InlineData(88f, 0x7ef882b7)]
+    [InlineData(88.5f, 0x7f4cdcc4)]
+    [InlineData(-64f, 0x114b4ea4)]
+    [InlineData(-96f, 0x000005a9)]
+    [InlineData(-102f, 0x00000004)]
+    [InlineData(-103.25f, 0x00000001)]
+    [InlineData(-103f, 0x00000001)]
+    public void NonexactRangeReductionPreservesWideFiniteFreeGeometry(float log, int expectedBits)
+    {
+        Compile(Calibration(), -1, -1, out var binding, out var rows);
+        var profile = new ShapeProfile(ShapeFixture.DefinitionId, ShapeFixture.TargetId, default, default,
+            ShapeGrounding.Free, float.Epsilon, float.MaxValue);
+        ShapeChannel[] channels = [new(1u, 0f, 1f, 0f, 0f)];
+        float tiny = (log < 0f ? -1f : 1f) * BitConverter.Int32BitsToSingle(0x17800000), h = 1099511627776f;
+        OffsetEffect L(float x) => new(0, 3, Float3.Zero, x);
+        float[] lengths = new float[rows.Length], scales = new float[rows.Length];
+        var workspace = new ShapeWorkspace(new Float3[rows.Length], lengths, scales, new Float3[rows.Length],
+            new Affine[rows.Length], new RigidPose[rows.Length]);
+        foreach (var effects in new OffsetEffect[][] { [L(log), L(tiny), L(h), L(-h)], [L(h), L(-h), L(log), L(tiny)] })
+        {
+            var definition = new ShapeDefinition(profile, channels, effects, [], []);
+            Assert.Equal(AnimationError.None, ShapeRig.Evaluate(definition, binding, rows, [1f], 1, workspace, out _));
+            Assert.Equal(expectedBits, BitConverter.SingleToInt32Bits(lengths[3]));
+            Assert.Equal(expectedBits, BitConverter.SingleToInt32Bits(scales[3]));
+        }
+    }
+
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(-1, true)]
+    [InlineData(1, false)]
+    [InlineData(-1, false)]
+    public void NestedLengthRoundingPreservesSmallTermsAcrossCancellingPairs(int sign, bool product)
+    {
+        float h = sign * 1073741824f;
+        (int Channel, float Log)[] small = product
+            ? [(0, sign * .5f), (0, sign * BitConverter.Int32BitsToSingle(0x33000000))]
+            : [(0, sign * .5f), (1, sign * BitConverter.Int32BitsToSingle(0x03800000)), (2, sign * BitConverter.Int32BitsToSingle(0x24000000))];
+        int n = product ? 2 : 4;
+        var first = NestedCancellation([(n-1, h), (n-1, -h), ..small], n);
+        var last = NestedCancellation([..small, (n-1, h), (n-1, -h)], n);
+        Compile(Calibration(), 1, 1, out var binding, out var rows);
+        foreach (var data in new[] {first, last})
+        {
+            var lengths = new float[Parents.Length];
+            var work = new ShapeWorkspace(new Float3[Parents.Length], lengths, new float[Parents.Length],
+                new Float3[Parents.Length], new Affine[Parents.Length], new RigidPose[Parents.Length]);
+            var amounts = new float[n];
+            amounts[n-1] = 1;
+            Assert.Equal(AnimationError.None, ShapeRig.Evaluate(data.View(), binding, rows, amounts, 1, work, out _));
+            Assert.Equal(1f, lengths[3]);
+            float[][] samples = product ? [[.75f, 1f]] : [[1f, 0f, 1f, 1f], [1f, 1f, 0f, 1f], [1f, 1f, 1f, 1f]];
+            var expected = product ? (sign > 0 ? 0x3fba3d29 : 0x3f2ff230) : (sign > 0 ? 0x3fd3094c : 0x3f1b4598);
+            ulong revision = 2;
+            foreach (var values in samples)
+            {
+                Assert.Equal(AnimationError.None, ShapeRig.Evaluate(data.View(), binding, rows, values, revision++, work, out _));
+                var observed = BitConverter.SingleToInt32Bits(lengths[3]);
+                Assert.True(observed == expected, $"SA98_NESTED product={product} sign={sign} pairLast={data==last} revision={revision-1} expected={expected:x8} observed={observed:x8}");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 3)]
+    [InlineData(-1, 3)]
+    [InlineData(1, 6)]
+    [InlineData(-1, 6)]
+    public void OrdinaryLengthCancellationIsIndependentOfAdditiveOffsets(int sign, int additiveBone)
+    {
+        ShapeAsset Read(bool cancel)
+        {
+            var terms = "{\"channel\":0,\"bone\":3,\"logLength\":" + (sign > 0 ? "0.5" : "-0.5") + "},";
+            if (cancel)
+                terms += "{\"channel\":1,\"bone\":3,\"logLength\":1073741824},{\"channel\":1,\"bone\":3,\"logLength\":-1073741824},";
+            terms += "{\"channel\":2,\"bone\":" + additiveBone + ",\"delta\":[0.03125,0.015625,0]}";
+            var json = Doc("\"lengthRange\":[0.5,2],\"channels\":[{\"id\":1,\"min\":0,\"max\":1,\"default\":0},{\"id\":2,\"min\":0,\"max\":1,\"default\":0},{\"id\":3,\"min\":0,\"max\":1,\"default\":0}],\"offsetEffects\":[" + terms + "]");
+            Assert.Equal(AnimationError.None, ShapeFile.Parse(Utf8(json), BoneNames, MeshNames, ShapeFixture.TargetId, BaseOffsets(), out var parsed));
+            var asset = Assert.IsType<ShapeAsset>(parsed);
+            var authored = json.Insert(json.Length - 1, ",\"definitionId\":\"" + HexOf(asset.Definition) + "\"");
+            Assert.Equal(AnimationError.None, ShapeFile.Load(Utf8(authored), BoneNames, MeshNames, ShapeFixture.TargetId, BaseOffsets(), out var loaded));
+            var read = Assert.IsType<ShapeAsset>(loaded);
+            Assert.Equal(asset.Definition, read.Definition);
+            Assert.Equal(cancel ? 4 : 2, read.Offsets.Length);
+            Assert.Equal(3, read.Channels.Length);
+            Assert.Equal(additiveBone, read.Offsets[^1].Bone);
+            Assert.Equal(2, read.Offsets[^1].Channel);
+            Assert.Equal(new Float3(.03125f, .015625f, 0f), read.Offsets[^1].Delta);
+            Assert.Equal(0f, read.Offsets[^1].LogLength);
+            return read;
+        }
+
+        Compile(Calibration(), 1, 1, out var binding, out var rows);
+        var length = (float)Math.Exp(sign * .5d);
+        var delta = new Float3(.03125f, .015625f, 0f);
+        foreach (var asset in new[] { Read(false), Read(true) })
+        {
+            var offsets = new Float3[Parents.Length];
+            var lengths = new float[Parents.Length];
+            var scales = new float[Parents.Length];
+            var work = new ShapeWorkspace(offsets, lengths, scales, new Float3[Parents.Length],
+                new Affine[Parents.Length], new RigidPose[Parents.Length]);
+            ulong revision = 1;
+            foreach (var input in new[] { 0f, 1f, -2f, 2f, .5f, 0f })
+            {
+                float[] values = [1f, 1f, input];
+                Assert.Equal(AnimationError.None, ShapeRig.Evaluate(asset.View(), binding, rows, values, revision++, work, out _));
+                var amount = Math.Max(0f, Math.Min(1f, input));
+                foreach (var bone in new[] { 3, 6 })
+                {
+                    var expectedLength = bone == 3 ? length : 1f;
+                    var expectedOffset = rows[bone].Calibration.Position * expectedLength + (bone == additiveBone ? delta * amount : Float3.Zero);
+                    SameCrossChannelFloat(expectedLength, lengths[bone]);
+                    SameCrossChannelFloat(expectedLength, scales[bone]);
+                    SameCrossChannelVector(expectedOffset, offsets[bone]);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void LengthRecoverySkipsUnaffectedBonesAndAcceptsInterleavedEffects()
+    {
+        var asset = IntervalBoundaryAsset([0f], "2");
+        Compile(Calibration(), 1, 1, out var binding, out var rows);
+        var lengths = new float[Parents.Length];
+        var workspace = new ShapeWorkspace(new Float3[Parents.Length], lengths, new float[Parents.Length],
+            new Float3[Parents.Length], new Affine[Parents.Length], new RigidPose[Parents.Length]);
+        for (var mask = 0; mask < 64; mask++)
+        {
+            var effects = new List<OffsetEffect>();
+            for (var bone = 2; bone < Parents.Length; bone++)
+            {
+                var recover = (mask & (1 << (bone - 2))) != 0;
+                if (recover) effects.Add(new(0, bone, Float3.Zero, 134217728f));
+                effects.Add(new(0, bone, Float3.Zero, (bone - 4) * .125f));
+                if (recover) effects.Add(new(0, bone, Float3.Zero, -134217728f));
+            }
+            foreach (var order in new[] { effects.ToArray(), effects.OrderByDescending(e => e.LogLength).ToArray(),
+                         effects.Skip(1).Append(effects[0]).ToArray() })
+            {
+                var definition = new ShapeDefinition(asset.Profile, asset.Channels, order, asset.Skin, asset.Frames);
+                Assert.Equal(AnimationError.None, ShapeRig.Evaluate(definition, binding, rows, [1f], 1, workspace, out _));
+                for (var bone = 2; bone < Parents.Length; bone++)
+                    Assert.Equal((float)Math.Exp((bone - 4) * .125), lengths[bone]);
+            }
+        }
+    }
+
+    [Fact]
+    public void BalancingRoundingResidualsKeepsTheFinalExactSum()
+    {
+        var asset = IntervalBoundaryAsset([0f], "2");
+        Compile(Calibration(), 1, 1, out var binding, out var rows);
+        var lengths = new float[Parents.Length];
+        var workspace = new ShapeWorkspace(new Float3[Parents.Length], lengths, new float[Parents.Length],
+            new Float3[Parents.Length], new Affine[Parents.Length], new RigidPose[Parents.Length]);
+        const float h=1073741824f;
+        foreach(var sign in new[]{-1f,1f})
+        foreach(var amount in new[]{.125f,.25f,.5f,.75f,1f})
+        foreach(var unpaired in new[]{false,true})
+        foreach(var ordered in new[]{false,true})
+        {
+            var effects=new List<OffsetEffect>();
+            for(int bone=2;bone<Parents.Length;bone++)
+            {
+                var a=sign*(bone-4)*.0625f;
+                foreach(var log in new[]{a,h,-h,-a, -h,h, a*(unpaired?2f:1f),unpaired?h:0f,unpaired?-h:0f})
+                    effects.Add(new(0,bone,Float3.Zero,log));
+            }
+            if(!ordered)
+            {
+                var moved=effects.GetRange(effects.Count-9,9);
+                effects.RemoveRange(effects.Count-9,9);
+                effects.InsertRange(0,moved);
+            }
+            var def=new ShapeDefinition(asset.Profile,asset.Channels,effects.ToArray(),asset.Skin,asset.Frames);
+            Assert.Equal(AnimationError.None,ShapeRig.Evaluate(def,binding,rows,[amount],1,workspace,out _));
+            for(int bone=2;bone<Parents.Length;bone++)
+            {
+                float expected=(float)Math.Exp(sign*(bone-4)*.0625d*amount*(unpaired?2d:1d));
+                Assert.Equal(expected,lengths[bone]);
+            }
+        }
+    }
+
     [Fact]
     public void OrdinaryRepeatedLengthEffectsKeepOriginalFloatScaleBits()
     {
