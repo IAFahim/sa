@@ -9,6 +9,7 @@ using Xunit.Abstractions;
 
 namespace SA.Animation.Tests;
 
+[Collection(nameof(SA.Tests.StrictAllocation))]
 public sealed class C15Costs
 {
     const int CanonicalBones = 56;
@@ -196,7 +197,7 @@ public sealed class C15Costs
             {
                 Assert.Equal(AnimationError.None, FullPass(rig, buffers, w * 0.001, (ulong)w, 1, weight, FrameMode.Advance));
             }
-            var before = GC.GetAllocatedBytesForCurrentThread();
+            var before = SA.Tests.StrictAllocation.Begin();
             var result = AnimationError.None;
             for (var w = 20000; w < 21000; w++)
             {
