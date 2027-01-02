@@ -13,6 +13,8 @@ using Material = Unity.Physics.Material;
 using SkeletonBone = SA.Humanoid.Mapping.SkeletonBone;
 using SphereCollider = Unity.Physics.SphereCollider;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SA.Reactions.Tests")]
+
 namespace SA.Reactions.Editor
 {
     struct RoleGeometry
@@ -62,12 +64,18 @@ namespace SA.Reactions.Editor
             0f, 450f, 70f, 140f, 140f, 80f, 80f, 30f, 30f, 520f, 520f, 380f, 380f, 260f, 260f
         };
 
-        public static Transform[] Resolve(Transform root, Animator animator, Transform[] overrides, List<string> errors)
+        public static Transform[] Resolve(Transform root, Animator animator, Transform[] overrides, List<string> errors) =>
+            Resolve(root, animator, overrides, errors, false);
+
+        internal static Transform[] ResolveLegs(Transform root, Animator animator, List<string> errors) =>
+            Resolve(root, animator, null, errors, true);
+
+        static Transform[] Resolve(Transform root, Animator animator, Transform[] overrides, List<string> errors, bool legsOnly)
         {
             var result = new Transform[Roles.Count];
             var human = animator != null && animator.avatar != null && animator.avatar.isHuman;
             var all = new List<Transform>();
-            Collect(root, all);
+            Collect(root, all, legsOnly);
             var suggested = new int[Roles.Count];
             if (!human)
             {
@@ -102,15 +110,18 @@ namespace SA.Reactions.Editor
                     result[role] = animator.GetBoneTransform(HumanBodyBones.UpperChest) ?? animator.GetBoneTransform(HumanBodyBones.Spine);
                 if (result[role] == null)
                     errors.Add($"missing bone for role {(Role)role}");
+                else if (legsOnly && !LegIKAuthoring.Owns(root, result[role]))
+                    errors.Add($"bone for role {(Role)role} belongs to another rig");
             }
             return result;
         }
 
-        static void Collect(Transform node, List<Transform> into)
+        static void Collect(Transform node, List<Transform> into, bool legsOnly)
         {
             into.Add(node);
             foreach (Transform child in node)
-                Collect(child, into);
+                if (!legsOnly || !child.TryGetComponent<RigAuthoring>(out _))
+                    Collect(child, into, legsOnly);
         }
 
         static Transform Toe(Transform foot)

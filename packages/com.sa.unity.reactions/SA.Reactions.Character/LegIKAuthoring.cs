@@ -2,6 +2,8 @@ using System;
 using SA.Motion.Legs;
 using UnityEngine;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SA.Reactions.Editor")]
+
 namespace SA.Reactions
 {
     [Serializable]
@@ -36,18 +38,42 @@ namespace SA.Reactions
 
         public LegParams Settings => Customize ? Custom : LegParams.Preset(Preset);
 
+        internal static Animator RigAnimator(Transform root)
+        {
+            if (root.TryGetComponent<Animator>(out var own))
+                return own;
+            for (var i = 0; i < root.childCount; i++)
+            {
+                var child = root.GetChild(i);
+                if (!child.gameObject.activeInHierarchy || child.TryGetComponent<RigAuthoring>(out _))
+                    continue;
+                var animator = RigAnimator(child);
+                if (animator != null)
+                    return animator;
+            }
+            return null;
+        }
+
+        internal static bool Owns(Transform root, Transform bone)
+        {
+            if (bone == null)
+                return false;
+            var owner = bone.GetComponentInParent<RigAuthoring>(true);
+            return owner != null && owner.transform == root;
+        }
+
         void OnDrawGizmosSelected()
         {
-            var animator = GetComponentInChildren<Animator>();
+            var animator = RigAnimator(transform);
             if (animator == null || !animator.isHuman)
                 return;
             Draw(animator.GetBoneTransform(HumanBodyBones.LeftFoot), LeftFoot);
             Draw(animator.GetBoneTransform(HumanBodyBones.RightFoot), RightFoot);
         }
 
-        static void Draw(Transform foot, FootShapeOverride shape)
+        void Draw(Transform foot, FootShapeOverride shape)
         {
-            if (foot == null || !shape.Override)
+            if (!shape.Override || !Owns(transform, foot))
                 return;
             var heel = foot.TransformPoint(shape.Heel);
             var ball = foot.TransformPoint(shape.Ball);

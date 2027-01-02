@@ -4,6 +4,7 @@
   "references": [
     "SA.Reactions",
     "SA.Reactions.Character",
+    "SA.Reactions.Editor",
     "SA.Runtime",
     "SA.Motion.Unity",
     "Unity.Burst",

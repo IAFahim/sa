@@ -433,3 +433,102 @@ namespace SA.Reactions.Tests
         }
     }
 }
+
+namespace SA.Reactions.Tests
+{
+    using System.Collections.Generic;
+    using SA.Humanoid;
+    using SA.Reactions.Editor;
+    using UnityEditor.SceneManagement;
+    using UnityEngine;
+    using UnityEngine.SceneManagement;
+
+    public class LegIKRigBoundaryTests
+    {
+        Scene preview;
+
+        [SetUp]
+        public void SetUp() => preview = EditorSceneManager.NewPreviewScene();
+
+        [TearDown]
+        public void TearDown() => EditorSceneManager.ClosePreviewScene(preview);
+
+        Transform Add(string name, Transform parent = null)
+        {
+            var node = new GameObject(name);
+            SceneManager.MoveGameObjectToScene(node, preview);
+            node.transform.SetParent(parent, false);
+            return node.transform;
+        }
+
+        Transform Rig(string name, Transform parent = null) =>
+            Add(name, parent).gameObject.AddComponent<RigAuthoring>().transform;
+
+        Transform[] Skeleton(Transform parent)
+        {
+            var names = new[]
+            {
+                "Hips", "Chest", "Head", "LeftArm", "RightArm", "LeftForeArm", "RightForeArm", "LeftHand", "RightHand",
+                "LeftUpLeg", "RightUpLeg", "LeftLeg", "RightLeg", "LeftFoot", "RightFoot"
+            };
+            var bones = new Transform[Roles.Count];
+            for (var i = 0; i < bones.Length; i++)
+                bones[i] = Add(names[i], i == 0 ? parent : bones[(int)Roles.Parent((Role)i)]);
+            return bones;
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AnimatorStaysWithItsRigRegardlessOfSiblingOrder(bool nestedFirst)
+        {
+            var root = Rig("Actor");
+            var other = Rig("Other", root);
+            var foreign = other.gameObject.AddComponent<Animator>();
+            Assert.IsNull(LegIKAuthoring.RigAnimator(root));
+            Assert.AreSame(foreign, LegIKAuthoring.RigAnimator(other));
+            var own = Add("Model", root).gameObject.AddComponent<Animator>();
+            if (!nestedFirst)
+                own.transform.SetAsFirstSibling();
+            Assert.AreSame(own, LegIKAuthoring.RigAnimator(root));
+            own.gameObject.SetActive(false);
+            Assert.IsNull(LegIKAuthoring.RigAnimator(root));
+            own.gameObject.SetActive(true);
+            var direct = root.gameObject.AddComponent<Animator>();
+            Assert.AreSame(direct, LegIKAuthoring.RigAnimator(root));
+        }
+
+        [Test]
+        public void NamedLegsDoNotComeFromTheNestedSkeleton()
+        {
+            var root = Rig("Actor");
+            var other = Rig("Other", root);
+            var foreign = Skeleton(other);
+            var errors = new List<string>();
+            RagdollGeometry.ResolveLegs(root, null, errors);
+            Assert.IsNotEmpty(errors);
+            errors.Clear();
+            CollectionAssert.AreEqual(foreign, RagdollGeometry.Resolve(root, null, foreign, errors));
+            Assert.IsEmpty(errors);
+            var own = Skeleton(Add("Deep", Add("Body", root)));
+            CollectionAssert.AreEqual(own, RagdollGeometry.ResolveLegs(root, null, errors));
+            Assert.IsEmpty(errors);
+        }
+
+        [Test]
+        public void HeelAndBallIgnoreANestedToeAndKeepAnExplicitOverride()
+        {
+            var root = Rig("Actor");
+            var foot = Add("Foot", root);
+            var foreign = Rig("Toe prop", foot);
+            Assert.IsFalse(LegIKAuthoring.Owns(root, foreign));
+            Assert.IsNull(FootShapes.Toe(null, null, true));
+            Assert.IsNull(FootShapes.Toe(null, foot, true));
+            var toe = Add("Toe", foot);
+            Assert.AreSame(toe, FootShapes.Toe(null, foot, true));
+            var manual = new FootShapeOverride { Override = true, Heel = Vector3.back, Ball = Vector3.forward };
+            var resolved = FootShapes.Resolve(root, null, foot, true, manual, 1f);
+            Assert.AreEqual(-1f, resolved.Heel.Z);
+            Assert.AreEqual(1f, resolved.Ball.Z);
+        }
+    }
+}
