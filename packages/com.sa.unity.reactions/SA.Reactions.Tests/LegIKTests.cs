@@ -531,4 +531,45 @@ namespace SA.Reactions.Tests
             Assert.AreEqual(1f, resolved.Ball.Z);
         }
     }
+
+    public class LegIKSliderTests
+    {
+        [Test]
+        public void OnlyEditedSlidersWriteConvertedValues()
+        {
+            var preview = EditorSceneManager.NewPreviewScene();
+            try
+            {
+                var actor = new GameObject("Actor");
+                SceneManager.MoveGameObjectToScene(actor, preview);
+                var ik = actor.AddComponent<LegIKAuthoring>();
+                ik.Customize = true;
+                ik.Custom.RollBand = 0.11f;
+                ik.Custom.MaxSlopeAlign = 0.81f;
+                ik.Custom.MaxWalkableSlope = 1.45f;
+                ik.Custom.MaxStretch = 0.6f;
+                using var inspector = new UnityEditor.SerializedObject(ik);
+                for (var i = 0; i < LegParamsSpec.Count; i++)
+                {
+                    var field = (LegParam)i;
+                    var bounds = LegParamsSpec.Bounds(field);
+                    var factor = bounds.Unit == SA.Motion.Tuning.ParamUnit.Radians ? Mathf.Rad2Deg : 1f;
+                    var property = inspector.FindProperty(nameof(LegIKAuthoring.Custom)).FindPropertyRelative(LegParamsSpec.Text(field).Name);
+                    var before = property.floatValue;
+                    var display = Mathf.Clamp(before * factor, bounds.Minimum * factor, bounds.Maximum * factor);
+                    LegIKAuthoringEditor.ApplySlider(property, display, factor, false);
+                    Assert.AreEqual(math.asint(before), math.asint(property.floatValue));
+                    Assert.IsFalse(inspector.hasModifiedProperties);
+                    var edited = (bounds.Minimum + 0.333f * (bounds.Maximum - bounds.Minimum)) * factor;
+                    LegIKAuthoringEditor.ApplySlider(property, edited, factor, true);
+                    Assert.IsTrue(inspector.ApplyModifiedPropertiesWithoutUndo());
+                    Assert.AreEqual(math.asint(edited / factor), math.asint(LegParamsSpec.Get(ik.Custom, field)));
+                }
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(preview);
+            }
+        }
+    }
 }
