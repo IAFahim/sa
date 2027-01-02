@@ -106,25 +106,37 @@ namespace SA.Reactions.Editor
 
         static void FillFeet(LegIKAuthoring ik)
         {
-            var animator = ik.GetComponentInChildren<Animator>();
+            var animator = LegIKAuthoring.RigAnimator(ik.transform);
             if (animator == null || !animator.isHuman)
             {
                 Debug.LogWarning("SA: finding the heel and ball needs a humanoid Avatar. Enter them by hand instead.", ik);
                 return;
             }
+            if (!TryFill(ik.transform, animator, true, out var left) || !TryFill(ik.transform, animator, false, out var right))
+            {
+                Debug.LogWarning($"SA: {ik.name}: both legs must belong to this rig. Kept the current heel and ball settings. Check the Avatar mapping.", ik);
+                return;
+            }
             Undo.RecordObject(ik, "Find Heel And Ball");
-            ik.LeftFoot = Fill(ik.transform, animator, true);
-            ik.RightFoot = Fill(ik.transform, animator, false);
+            ik.LeftFoot = left;
+            ik.RightFoot = right;
             EditorUtility.SetDirty(ik);
+            Debug.Log($"SA: {ik.name}: set the heel and ball for both feet from {animator.name}. Check the orange gizmos in the Scene view.", ik);
         }
 
-        static FootShapeOverride Fill(Transform root, Animator animator, bool left)
+        static bool TryFill(Transform root, Animator animator, bool left, out FootShapeOverride value)
         {
             var foot = animator.GetBoneTransform(left ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot);
             var knee = animator.GetBoneTransform(left ? HumanBodyBones.LeftLowerLeg : HumanBodyBones.RightLowerLeg);
             var hip = animator.GetBoneTransform(left ? HumanBodyBones.LeftUpperLeg : HumanBodyBones.RightUpperLeg);
+            if (!LegIKAuthoring.Owns(root, hip) || !LegIKAuthoring.Owns(root, knee) || !LegIKAuthoring.Owns(root, foot))
+            {
+                value = default;
+                return false;
+            }
             var shape = FootShapes.Auto(root, foot, FootShapes.Toe(animator, foot, left), Vector3.Distance(hip.position, knee.position) + Vector3.Distance(knee.position, foot.position));
-            return new FootShapeOverride { Override = true, Heel = (Vector3)Conversions.ToUnity(shape.Heel), Ball = (Vector3)Conversions.ToUnity(shape.Ball) };
+            value = new FootShapeOverride { Override = true, Heel = (Vector3)Conversions.ToUnity(shape.Heel), Ball = (Vector3)Conversions.ToUnity(shape.Ball) };
+            return true;
         }
     }
 }

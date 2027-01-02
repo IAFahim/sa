@@ -33,14 +33,17 @@ namespace SA.Reactions.Editor
 
         public static Transform Toe(Animator animator, Transform foot, bool left)
         {
+            if (foot == null)
+                return null;
+            var rig = foot.GetComponentInParent<RigAuthoring>(true);
             if (animator != null && animator.isHuman)
             {
                 var toe = animator.GetBoneTransform(left ? HumanBodyBones.LeftToes : HumanBodyBones.RightToes);
-                if (toe != null)
+                if (toe != null && toe.GetComponentInParent<RigAuthoring>(true) == rig)
                     return toe;
             }
             foreach (Transform child in foot)
-                if (child.name.ToLowerInvariant().Contains("toe"))
+                if (child.name.ToLowerInvariant().Contains("toe") && child.GetComponentInParent<RigAuthoring>(true) == rig)
                     return child;
             return null;
         }
@@ -67,14 +70,15 @@ namespace SA.Reactions.Editor
             var settings = GetComponent<LegIKAuthoring>();
             if (!authoring.FootIK && settings == null)
                 return;
-            var animator = GetComponentInChildren<Animator>();
-            if (animator != null)
-            {
-                DependsOn(animator);
+            foreach (var nested in GetComponentsInChildren<RigAuthoring>())
+                DependsOn(nested);
+            foreach (var candidate in GetComponentsInChildren<Animator>())
+                DependsOn(candidate);
+            var animator = LegIKAuthoring.RigAnimator(authoring.transform);
+            if (animator != null && animator.avatar != null)
                 DependsOn(animator.avatar);
-            }
             var errors = new List<string>();
-            var bones = RagdollGeometry.Resolve(authoring.transform, animator, null, errors);
+            var bones = RagdollGeometry.ResolveLegs(authoring.transform, animator, errors);
             if (errors.Count > 0)
             {
                 Debug.LogError($"SA: {authoring.name}: leg IK needs a humanoid Avatar or recognizable humanoid bone names: {string.Join(", ", errors)}", authoring);
