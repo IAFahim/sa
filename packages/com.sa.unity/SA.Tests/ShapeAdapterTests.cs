@@ -519,6 +519,80 @@ namespace SA.Tests
             Assert.IsTrue(error.Contains("blend shape"), "unexpected message: " + error);
         }
 
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void ShapeSkinsRespectTheActiveFamilyBoundary(bool nested, bool explicitRig)
+        {
+            var preview = EditorSceneManager.NewPreviewScene();
+            TextAsset source = null;
+            var mesh = new Mesh { vertices = new[] { Vector3.zero } };
+            try
+            {
+                GameObject Add(string name, Transform parent)
+                {
+                    var go = new GameObject(name);
+                    SceneManager.MoveGameObjectToScene(go, preview);
+                    go.transform.SetParent(parent, false);
+                    return go;
+                }
+
+                mesh.AddBlendShapeFrame("Smile", 100f, new[] { Vector3.up }, null, null);
+                var root = Add("Actor", null);
+                var rig = root.AddComponent<RigAuthoring>();
+                rig.DiscoverClips = false;
+                var family = root.AddComponent<SharedFamilyAuthoring>();
+                family.Rig = rig;
+                var body = Add("Body", root.transform).AddComponent<SkinAuthoring>();
+                body.Rig = explicitRig ? rig : null;
+                var expected = BoneNames();
+                var bones = new Transform[expected.Length];
+                for (var i = 0; i < bones.Length; i++)
+                {
+                    bones[i] = Add(expected[i], i == 0 ? root.transform : bones[0]).transform;
+                    if (i > 0)
+                        bones[i].localPosition = Vector3.up;
+                }
+                body.Bones = bones;
+                var branch = Add("Other", root.transform);
+                if (nested)
+                    branch.AddComponent<RigAuthoring>();
+                else
+                    branch.SetActive(false);
+                var other = Add("OtherBody", branch.transform).AddComponent<SkinAuthoring>();
+                other.Rig = body.Rig;
+                other.Bones = new[] { Add("OtherHip", branch.transform).transform };
+                other.GetComponent<MeshFilter>().sharedMesh = mesh;
+
+                var wardrobe = new[] { "Smile" };
+                var names = ShapeBaker.MeshMorphNames(rig);
+                CollectionAssert.IsEmpty(names);
+                Assert.IsFalse(ShapePhysicalSync.ValidateWardrobe(wardrobe, wardrobe, names, out var missing));
+                StringAssert.Contains("Smile", missing);
+                Assert.IsTrue(ShapeRigContext.Describe(rig, family, out var actual, out var pose, out var target, out var error), error);
+                CollectionAssert.AreEqual(expected, actual);
+                var offsets = Array.ConvertAll(pose, bone => bone.Position);
+                source = new TextAsset(ValidShapeJson(true).Replace(SharedFamilyBake.ToHex(new AssetId(5, 6, 7, 8)), SharedFamilyBake.ToHex(target)));
+                Assert.IsFalse(ShapeInspectorModel.Describe(source, actual, names, target, offsets,
+                    Array.Empty<ShapeRequest>(), out _, out _, out _, out error));
+                StringAssert.Contains("blend shape", error);
+
+                body.GetComponent<MeshFilter>().sharedMesh = mesh;
+                names = ShapeBaker.MeshMorphNames(rig);
+                CollectionAssert.AreEqual(wardrobe, names);
+                Assert.IsTrue(ShapeInspectorModel.Describe(source, actual, names, target, offsets,
+                    Array.Empty<ShapeRequest>(), out var asset, out _, out _, out error), error);
+                Assert.IsTrue(ShapePhysicalSync.ValidateWardrobe(wardrobe, asset.MorphNames, names, out error), error);
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(preview);
+                UnityEngine.Object.DestroyImmediate(mesh);
+                UnityEngine.Object.DestroyImmediate(source);
+            }
+        }
+
         [Test]
         public void NeutralGeometryRestoresBaseExactly()
         {

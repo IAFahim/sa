@@ -58,7 +58,8 @@ namespace SA.Shape.Unity.Editor
             var baseOffsets = new Float3[calibration.Length];
             for (var b = 0; b < calibration.Length; b++)
                 baseOffsets[b] = calibration[b].Position;
-            if (!ShapeInspectorModel.Describe(source, boneNames, MeshMorphNames(rig), target, baseOffsets,
+            var meshMorphs = MeshMorphNames(rig);
+            if (!ShapeInspectorModel.Describe(source, boneNames, meshMorphs, target, baseOffsets,
                 authoring.Requests != null ? authoring.Requests.ToArray() : System.Array.Empty<ShapeRequest>(),
                 out var asset, out _, out var warning, out var error))
             {
@@ -152,7 +153,7 @@ namespace SA.Shape.Unity.Editor
             }
             AddBuffer<ShapePhysicalBody>(entity);
             AddBuffer<ShapePhysicalJoint>(entity);
-            if (!ShapePhysicalSync.ValidateWardrobe(authoring.Wardrobe != null ? authoring.Wardrobe.ToArray() : System.Array.Empty<string>(), asset.MorphNames, MeshMorphNames(rig), out var wardrobeError))
+            if (!ShapePhysicalSync.ValidateWardrobe(authoring.Wardrobe != null ? authoring.Wardrobe.ToArray() : System.Array.Empty<string>(), asset.MorphNames, meshMorphs, out var wardrobeError))
                 Debug.LogWarning("SA: shape '" + authoring.name + "': " + wardrobeError, authoring);
         }
 
@@ -161,9 +162,9 @@ namespace SA.Shape.Unity.Editor
             var names = new List<string>();
             if (rig == null)
                 return names.ToArray();
-            foreach (var skin in rig.GetComponentsInChildren<SkinAuthoring>(true))
+            foreach (var skin in rig.GetComponentsInChildren<SkinAuthoring>())
             {
-                if (skin == null || (skin.Rig != rig && skin.Rig != null))
+                if (skin == null || (skin.Rig != rig && skin.Rig != null) || skin.GetComponentInParent<RigAuthoring>(true) != rig)
                     continue;
                 var filter = skin.GetComponent<MeshFilter>();
                 var mesh = filter != null ? filter.sharedMesh : null;
