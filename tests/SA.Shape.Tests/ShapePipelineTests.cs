@@ -7,6 +7,7 @@ using static SA.Shape.Tests.ShapeFixture;
 
 namespace SA.Shape.Tests;
 
+[Collection(nameof(SA.Tests.StrictAllocation))]
 public class ShapePipelineTests
 {
     static SharedClip Encode(ShapeFixture f, out byte[] bytes)
@@ -144,7 +145,7 @@ public class ShapePipelineTests
             return error;
         }
         for (var tick = 0; tick < 200; tick++) Assert.Equal(AnimationError.None, Step(tick));
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        var before = SA.Tests.StrictAllocation.Begin();
         var result = AnimationError.None;
         for (var tick = 200; tick < 1200; tick++)
         {
