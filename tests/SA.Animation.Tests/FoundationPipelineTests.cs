@@ -8,6 +8,7 @@ using Xunit;
 
 namespace SA.Animation.Tests;
 
+[Collection(nameof(SA.Tests.StrictAllocation))]
 public class FoundationPipelineTests
 {
     sealed class Character
@@ -255,11 +256,10 @@ public class FoundationPipelineTests
                 ref character.State, character.Bones, character.Staged, character.Previous, character.PreviousLayers, character.Output, character.Scratch, out _);
         }
         for (var tick = 0; tick < 100; tick++) Assert.Equal(AnimationError.None, Step(tick));
+        var before = SA.Tests.StrictAllocation.Begin();
         var result = AnimationError.None;
-        var allocated = SA.Tests.StrictAllocation.Measure(() =>
-        {
-            for (var tick = 100; tick < 1100; tick++) result = Step(tick);
-        });
+        for (var tick = 100; tick < 1100; tick++) result = Step(tick);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Equal(AnimationError.None, result);
         Assert.Equal(0, allocated);
         Assert.True(character.Output[1].Position.IsFinite);
