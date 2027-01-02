@@ -27,6 +27,7 @@ namespace SA.Editor
             if (rig.Autoplay != null && !clips.Contains(rig.Autoplay))
                 throw new InvalidDataException("Choose Autoplay from the resolved rig clips.");
             var family = rig.GetComponent<SharedFamilyAuthoring>();
+            List<AnimationClip> familyClips = null;
             if (family != null)
             {
                 if (family.Rig != null && family.Rig != rig)
@@ -38,7 +39,7 @@ namespace SA.Editor
                     if (!clips.Contains(clip))
                         clips.Add(clip);
                 }
-                var familyClips = family.Clips.Count == 0 ? clips.Take(count) : family.Clips;
+                familyClips = family.Clips.Count == 0 ? clips : family.Clips.Distinct().ToList();
                 if (family.Autoplay != null && !familyClips.Contains(family.Autoplay))
                     throw new InvalidDataException("Choose Autoplay from the shared family clips.");
             }
@@ -51,22 +52,21 @@ namespace SA.Editor
                     throw new InvalidDataException("Each Clip Options row must target a different resolved clip.");
 
             var errors = new List<string>();
-            var skins = rig.GetComponentsInChildren<SkinAuthoring>()
-                .Where(skin => skin.Rig == rig && RigBuilder.InRig(rig.transform, skin.transform)).ToList();
+            var familySkins = rig.GetComponentsInChildren<SkinAuthoring>()
+                .Where(skin => (skin.Rig == rig || family != null && skin.Rig == null) && RigBuilder.InRig(rig.transform, skin.transform)).ToList();
+            var skins = family == null ? familySkins : familySkins.FindAll(skin => skin.Rig == rig);
             var bones = RigBuilder.Skeleton(rig.transform, clips.Take(count).ToList(), skins, errors, rig.ExtraBones);
             if (errors.Count > 0)
                 throw new InvalidDataException(string.Join("\n", errors));
-            if (family != null && family.Clips.Count > 0)
+            if (family != null && (family.Clips.Count > 0 || familySkins.Count != skins.Count))
             {
-                var familySkins = rig.GetComponentsInChildren<SkinAuthoring>()
-                    .Where(skin => (skin.Rig == rig || skin.Rig == null) && RigBuilder.InRig(rig.transform, skin.transform)).ToList();
-                var familyBones = RigBuilder.Skeleton(rig.transform, family.Clips.Distinct().ToList(), familySkins, errors, rig.ExtraBones);
+                var familyBones = RigBuilder.Skeleton(rig.transform, familyClips, familySkins, errors, rig.ExtraBones);
                 if (errors.Count > 0)
                     throw new InvalidDataException(string.Join("\n", errors));
                 if (!bones.SequenceEqual(familyBones))
                 {
                     var difference = familyBones.Except(bones).Concat(bones.Except(familyBones)).First();
-                    throw new InvalidDataException($"Rig and Shared Family clips bake different skeletons. Add '{Bone(difference)}' to Extra Bones on '{rig.name}' and export again.");
+                    throw new InvalidDataException($"Rig and Shared Family bake different skeletons. Add '{Bone(difference)}' to Extra Bones on '{rig.name}' and export again.");
                 }
             }
             if (rig.MotionBone != null && !bones.Contains(rig.MotionBone))
