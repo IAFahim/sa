@@ -78,26 +78,15 @@ namespace SA.Shape
             }
             var trackLoss = !wideAmounts && definition.Offsets.Length != 0
                 && (definition.Offsets.Length != 1 || profile.MinimumLength < 1f / 65536f || profile.MaximumLength > 65536f);
+            var ordered = false;
             if (wideAmounts) AccumulateWideOffsets(definition, values, workspace);
-            else
+            else if (trackLoss) ordered = AccumulateOrdinaryOffsets(definition, values, workspace, count);
+            else if (definition.Offsets.Length == 1)
             {
-                if (trackLoss) workspace.MotionScales.Slice(0, count).Clear();
-                for (var i = 0; i < definition.Offsets.Length; i++)
-                {
-                    var effect = definition.Offsets[i];
-                    var amount = ShapeParameters.Delta(definition.Channels[effect.Channel], values[effect.Channel]);
-                    workspace.Offsets[effect.Bone] += effect.Delta * amount;
-                    var previous = workspace.LengthScales[effect.Bone];
-                    var term = effect.LogLength * amount;
-                    var next = previous + term;
-                    workspace.LengthScales[effect.Bone] = next;
-                    if (!trackLoss || amount == 0f || effect.LogLength == 0f) continue;
-                    var sumError = Math.Abs(previous) >= Math.Abs(term)
-                        ? (double)term - ((double)next - previous)
-                        : (double)previous - ((double)next - term);
-                    var productError = (double)effect.LogLength * amount - term;
-                    workspace.MotionScales[effect.Bone] += (float)Math.Abs(sumError + productError);
-                }
+                var effect = definition.Offsets[0];
+                var amount = ShapeParameters.Delta(definition.Channels[effect.Channel], values[effect.Channel]);
+                workspace.Offsets[effect.Bone] += effect.Delta * amount;
+                workspace.LengthScales[effect.Bone] += effect.LogLength * amount;
             }
             for (var i = 0; i < definition.Skin.Length; i++)
             {
@@ -105,6 +94,7 @@ namespace SA.Shape
                 workspace.SkinScales[effect.Bone] += effect.LogScale * ShapeParameters.Delta(definition.Channels[effect.Channel], values[effect.Channel]);
             }
             var isBase = true;
+            var recoveryCursor = ordered ? 0 : Unordered;
             for (var i = 0; i < count; i++)
             {
                 var offset = workspace.Offsets[i];
@@ -123,7 +113,7 @@ namespace SA.Shape
                 }
                 else if (trackLoss && (!(workspace.MotionScales[i] <= OrdinaryLengthRoundingFloor)
                     || (workspace.MotionScales[i] > 0f && Math.Abs(lengthLog) <= 2f * workspace.MotionScales[i]))
-                    && TryCertifiedOrdinaryLength(definition, values, i, out var certifiedLength, out var certifiedNeutral))
+                    && TryCertifiedOrdinaryLength(definition, values, i, ref recoveryCursor, out var certifiedLength, out var certifiedNeutral))
                 {
                     length = certifiedLength;
                     lengthNeutral = certifiedNeutral;
@@ -256,15 +246,74 @@ namespace SA.Shape
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static bool TryCertifiedOrdinaryLength(in ShapeDefinition definition, ReadOnlySpan<float> values, int bone, out float length, out bool neutral)
+        static bool AccumulateOrdinaryOffsets(in ShapeDefinition definition, ReadOnlySpan<float> values, ShapeWorkspace workspace, int count)
+        {
+            workspace.MotionScales.Slice(0, count).Clear();
+            var effects = definition.Offsets;
+            var ordered = true;
+            for (var i = 1; i < effects.Length; i++)
+            {
+                if (effects[i - 1].Bone <= effects[i].Bone) continue;
+                ordered = false;
+                break;
+            }
+            var index = 0;
+            while (index < effects.Length)
+            {
+                var bone = effects[index].Bone;
+                var delta = workspace.Offsets[bone];
+                var log = workspace.LengthScales[bone];
+                var loss = workspace.MotionScales[bone];
+                var paired = ordered;
+                var pending = 0d;
+                do
+                {
+                    var effect = effects[index++];
+                    var amount = ShapeParameters.Delta(definition.Channels[effect.Channel], values[effect.Channel]);
+                    delta += effect.Delta * amount;
+                    var previous = log;
+                    var term = effect.LogLength * amount;
+                    log = previous + term;
+                    if (amount == 0f || effect.LogLength == 0f) continue;
+                    var sumError = Math.Abs(previous) >= Math.Abs(term)
+                        ? (double)term - ((double)log - previous)
+                        : (double)previous - ((double)log - term);
+                    var productError = (double)effect.LogLength * amount - term;
+                    if (sumError == 0d && productError == 0d) continue;
+                    loss += (float)Math.Abs(sumError + productError);
+                    if (productError != 0d || (log != previous && log != term) || (pending != 0d && sumError != -pending)) paired = false;
+                    else pending = pending == 0d ? sumError : 0d;
+                }
+                while (index < effects.Length && effects[index].Bone == bone);
+                workspace.Offsets[bone] = delta;
+                workspace.LengthScales[bone] = log;
+                workspace.MotionScales[bone] = paired && pending == 0d ? 0f : loss;
+            }
+            return ordered;
+        }
+
+        const int Unordered = -1;
+
+        static ReadOnlySpan<OffsetEffect> RecoveryRange(ReadOnlySpan<OffsetEffect> effects, int bone, ref int cursor)
+        {
+            if (cursor == Unordered) return effects;
+            while (cursor < effects.Length && effects[cursor].Bone < bone) cursor++;
+            var start = cursor;
+            while (cursor < effects.Length && effects[cursor].Bone == bone) cursor++;
+            return effects.Slice(start, cursor - start);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static bool TryCertifiedOrdinaryLength(in ShapeDefinition definition, ReadOnlySpan<float> values, int bone, ref int cursor, out float length, out bool neutral)
         {
             length = 0f;
             neutral = false;
             Span<ulong> words = stackalloc ulong[ExactLengthDot.WordCount];
             words.Clear();
-            for (var i = 0; i < definition.Offsets.Length; i++)
+            var effects = RecoveryRange(definition.Offsets, bone, ref cursor);
+            for (var i = 0; i < effects.Length; i++)
             {
-                var effect = definition.Offsets[i];
+                var effect = effects[i];
                 if (effect.Bone != bone) continue;
                 var amount = ShapeParameters.Delta(definition.Channels[effect.Channel], values[effect.Channel]);
                 var amt = MagnitudeBits(amount);

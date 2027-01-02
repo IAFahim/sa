@@ -1234,6 +1234,72 @@ public class ShapeFileTests
     }
 
     [Fact]
+    public void LengthRecoverySkipsUnaffectedBonesAndAcceptsInterleavedEffects()
+    {
+        var asset = IntervalBoundaryAsset([0f], "2");
+        Compile(Calibration(), 1, 1, out var binding, out var rows);
+        var lengths = new float[Parents.Length];
+        var workspace = new ShapeWorkspace(new Float3[Parents.Length], lengths, new float[Parents.Length],
+            new Float3[Parents.Length], new Affine[Parents.Length], new RigidPose[Parents.Length]);
+        for (var mask = 0; mask < 64; mask++)
+        {
+            var effects = new List<OffsetEffect>();
+            for (var bone = 2; bone < Parents.Length; bone++)
+            {
+                var recover = (mask & (1 << (bone - 2))) != 0;
+                if (recover) effects.Add(new(0, bone, Float3.Zero, 134217728f));
+                effects.Add(new(0, bone, Float3.Zero, (bone - 4) * .125f));
+                if (recover) effects.Add(new(0, bone, Float3.Zero, -134217728f));
+            }
+            foreach (var order in new[] { effects.ToArray(), effects.OrderByDescending(e => e.LogLength).ToArray(),
+                         effects.Skip(1).Append(effects[0]).ToArray() })
+            {
+                var definition = new ShapeDefinition(asset.Profile, asset.Channels, order, asset.Skin, asset.Frames);
+                Assert.Equal(AnimationError.None, ShapeRig.Evaluate(definition, binding, rows, [1f], 1, workspace, out _));
+                for (var bone = 2; bone < Parents.Length; bone++)
+                    Assert.Equal((float)Math.Exp((bone - 4) * .125), lengths[bone]);
+            }
+        }
+    }
+
+    [Fact]
+    public void BalancingRoundingResidualsKeepsTheFinalExactSum()
+    {
+        var asset = IntervalBoundaryAsset([0f], "2");
+        Compile(Calibration(), 1, 1, out var binding, out var rows);
+        var lengths = new float[Parents.Length];
+        var workspace = new ShapeWorkspace(new Float3[Parents.Length], lengths, new float[Parents.Length],
+            new Float3[Parents.Length], new Affine[Parents.Length], new RigidPose[Parents.Length]);
+        const float h=1073741824f;
+        foreach(var sign in new[]{-1f,1f})
+        foreach(var amount in new[]{.125f,.25f,.5f,.75f,1f})
+        foreach(var unpaired in new[]{false,true})
+        foreach(var ordered in new[]{false,true})
+        {
+            var effects=new List<OffsetEffect>();
+            for(int bone=2;bone<Parents.Length;bone++)
+            {
+                var a=sign*(bone-4)*.0625f;
+                foreach(var log in new[]{a,h,-h,-a, -h,h, a*(unpaired?2f:1f),unpaired?h:0f,unpaired?-h:0f})
+                    effects.Add(new(0,bone,Float3.Zero,log));
+            }
+            if(!ordered)
+            {
+                var moved=effects.GetRange(effects.Count-9,9);
+                effects.RemoveRange(effects.Count-9,9);
+                effects.InsertRange(0,moved);
+            }
+            var def=new ShapeDefinition(asset.Profile,asset.Channels,effects.ToArray(),asset.Skin,asset.Frames);
+            Assert.Equal(AnimationError.None,ShapeRig.Evaluate(def,binding,rows,[amount],1,workspace,out _));
+            for(int bone=2;bone<Parents.Length;bone++)
+            {
+                float expected=(float)Math.Exp(sign*(bone-4)*.0625d*amount*(unpaired?2d:1d));
+                Assert.Equal(expected,lengths[bone]);
+            }
+        }
+    }
+
+    [Fact]
     public void OrdinaryRepeatedLengthEffectsKeepOriginalFloatScaleBits()
     {
         var logs = IntervalBoundaryLogs();

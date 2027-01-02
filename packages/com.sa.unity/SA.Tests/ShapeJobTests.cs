@@ -986,6 +986,16 @@ namespace SA.Tests
         [TestCase(1, 53, 0x3fd3094c)]
         [TestCase(-1, 53, 0x3f1b4598)]
         public void OrdinaryLengthCancellationWithAdditiveOffsetsCommitsInBurst(int sign, int additiveBone, int expectedBits)
+            => OrdinaryLengthCancellation(sign, additiveBone, expectedBits, false, true);
+
+        [TestCase(1, 49, 0x3fd3094c, true)]
+        [TestCase(-1, 49, 0x3f1b4598, true)]
+        [TestCase(1, 53, 0x3fd3094c, false)]
+        [TestCase(-1, 53, 0x3f1b4598, false)]
+        public void BalancedResidualPairsPreserveShapeAndAdditiveMotionInBurst(int sign, int additiveBone, int expectedBits, bool ordered)
+            => OrdinaryLengthCancellation(sign, additiveBone, expectedBits, true, ordered);
+
+        static void OrdinaryLengthCancellation(int sign, int additiveBone, int expectedBits, bool paired, bool ordered)
         {
             const int bone = 49;
             using var scene = new Shaped { Stage = new SharedFamilyJobTests.Stage { World = new World("SA.ShapeMixedLength") } };
@@ -995,11 +1005,19 @@ namespace SA.Tests
             var table = SharedFamilyJobTests.FullTable(stage, reference, parents);
             var clip = SharedFamilyJobTests.Clip(stage, reference, 9, 1d, 0f, 0d);
             var delta = new Float3(.03125f, 0f, 0f);
+            var additive = new OffsetEffect(2, additiveBone, delta, 0f);
+            var effects = paired
+                ? new[] { new OffsetEffect(0,bone,Float3.Zero,sign*.5f), new OffsetEffect(1,bone,Float3.Zero,1073741824f),
+                    new OffsetEffect(1,bone,Float3.Zero,-1073741824f), new OffsetEffect(0,bone,Float3.Zero,-sign*.5f),
+                    new OffsetEffect(1,bone,Float3.Zero,-1073741824f), new OffsetEffect(1,bone,Float3.Zero,1073741824f),
+                    new OffsetEffect(0,bone,Float3.Zero,sign*.5f), additive }
+                : new[] { new OffsetEffect(0, bone, Float3.Zero, sign * .5f), new OffsetEffect(1, bone, Float3.Zero, 1073741824f),
+                    new OffsetEffect(1, bone, Float3.Zero, -1073741824f), additive };
+            if (!ordered) { Array.Copy(effects, 0, effects, 1, effects.Length - 1); effects[0] = additive; }
             var definition = Definition(scene, 38u, table.Value.Target,
                 new ShapeMarker(50, new Float3(0f, -0.1f, 0f)), new ShapeMarker(54, new Float3(0f, -0.1f, 0f)),
                 new[] { new ShapeChannel(7u, 0f, 1f, 0f, 0f), new ShapeChannel(8u, 0f, 1f, 0f, 0f), new ShapeChannel(9u, 0f, 1f, 0f, 0f) },
-                new[] { new OffsetEffect(0, bone, Float3.Zero, sign * .5f), new OffsetEffect(1, bone, Float3.Zero, 1073741824f),
-                    new OffsetEffect(1, bone, Float3.Zero, -1073741824f), new OffsetEffect(2, additiveBone, delta, 0f) },
+                effects,
                 Array.Empty<SkinEffect>(), Array.Empty<ShapeMorph>(), Array.Empty<MorphEffect>(), .5f, 2f);
             var rig = Shape(scene, SharedFamilyJobTests.Rig(stage, parents, table, new[] { clip }, new[] { 1f }, 0f), definition, false);
             var manager = stage.World.EntityManager;
