@@ -288,5 +288,94 @@ namespace SA.Layers.Tests
                 DisposeAssets(skeleton, clips, masks, skin);
             }
         }
+
+        [Test]
+        public void TimelineMotionWarpOnADestroyedActorLeavesItsNeighborAndStartsAReplacementClean()
+        {
+            BuildMirroredHumanoidRigAndClips(out var skeleton, out var clips, out var masks, out var skin, out _);
+            using var world = new World("SA.Layers.Tests.WarpRemoval");
+            var manager = world.EntityManager;
+            try
+            {
+                var bridge = world.CreateSystem<PostAnimBridgeSystem>();
+                var warp = world.CreateSystem<MotionWarpSystem>();
+                var time = 0f;
+                Entity Warped(float at, float offset)
+                {
+                    var actor = manager.CreateEntity(typeof(Rig), typeof(LocalTransform), typeof(MotionBlackboard), typeof(MotionWarpTarget), typeof(TimelineMotionWarpState));
+                    manager.SetComponentEnabled<MotionWarpTarget>(actor, false);
+                    manager.SetComponentData(actor, new Rig { Value = skeleton });
+                    manager.SetComponentData(actor, LocalTransform.FromPosition(at, 0f, 0f));
+                    manager.SetComponentData(actor, MotionBlackboard.Default);
+                    var cBuf = manager.AddBuffer<ClipAsset>(actor);
+                    foreach (var c in clips) cBuf.Add(c);
+                    var sBuf = manager.AddBuffer<ClipState>(actor);
+                    sBuf.Add(new ClipState { Clip = Names.ClipAt(clips, 0), Layer = 0, Wrap = global::SA.Wrap.Clamp, Phase = 0.2f, Weight = 1f, Fade = 1f, Speed = 1f });
+                    manager.SetComponentData(actor, new TimelineMotionWarpState
+                    {
+                        TargetLocalOffset = new float3(offset, 0f, 0f),
+                        WatchLayer = 0,
+                        StartPhase = 0.1f,
+                        EndPhase = 1f,
+                        WarpTranslation = true,
+                        Active = true,
+                        Version = 1
+                    });
+                    return actor;
+                }
+                void Update()
+                {
+                    bridge.Update(world.Unmanaged);
+                    manager.CompleteAllTrackedJobs();
+                }
+                float Target(Entity actor) => manager.GetComponentData<MotionWarpTarget>(actor).TargetPosition.x;
+                float At(Entity actor) => manager.GetComponentData<LocalTransform>(actor).Position.x;
+                void Play(float phase, params Entity[] actors)
+                {
+                    foreach (var actor in actors)
+                    {
+                        var states = manager.GetBuffer<ClipState>(actor);
+                        var state = states[0];
+                        state.Phase = phase;
+                        states[0] = state;
+                    }
+                    time += 0.05f;
+                    world.SetTime(new Unity.Core.TimeData(time, 0.05f));
+                    warp.Update(world.Unmanaged);
+                    manager.CompleteAllTrackedJobs();
+                }
+
+                var first = Warped(1f, 2f);
+                var neighbor = Warped(10f, 5f);
+                Update();
+                Assert.That(Target(first), Is.EqualTo(3f).Within(1e-4f));
+                Assert.That(Target(neighbor), Is.EqualTo(15f).Within(1e-4f));
+
+                for (var step = 2; step <= 5; step++)
+                    Play(step * 0.1f, first, neighbor);
+                Assert.That(At(neighbor), Is.GreaterThan(10f).And.LessThan(15f), "the neighbor is mid warp");
+
+                manager.DestroyEntity(first);
+                Update();
+                Assert.That(manager.IsComponentEnabled<MotionWarpTarget>(neighbor), Is.True);
+                Assert.That(Target(neighbor), Is.EqualTo(15f).Within(1e-4f));
+
+                var replacement = Warped(20f, 2f);
+                Update();
+                Assert.That(Target(replacement), Is.EqualTo(22f).Within(1e-4f));
+                Assert.That(Target(neighbor), Is.EqualTo(15f).Within(1e-4f));
+
+                for (var step = 2; step <= 10; step++)
+                    Play(step * 0.1f, replacement);
+                for (var step = 6; step <= 10; step++)
+                    Play(step * 0.1f, neighbor);
+                Assert.That(At(neighbor), Is.EqualTo(15f).Within(1e-3f));
+                Assert.That(At(replacement), Is.EqualTo(22f).Within(1e-3f));
+            }
+            finally
+            {
+                DisposeAssets(skeleton, clips, masks, skin);
+            }
+        }
     }
 }

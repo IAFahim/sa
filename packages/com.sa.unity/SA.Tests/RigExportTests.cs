@@ -212,6 +212,34 @@ namespace SA.Tests
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void UnassignedFamilySkinRequiresMatchingBakedSkeletons(bool explicitClip)
+        {
+            var body = new GameObject("Body").AddComponent<SkinAuthoring>();
+            body.transform.SetParent(actor.transform, false);
+            body.Rig = rig;
+            body.Bones = new[] { rig.MotionBone };
+            var gear = new GameObject("Gear").AddComponent<SkinAuthoring>();
+            gear.transform.SetParent(rig.MotionBone, false);
+            gear.Bones = new[] { rig.MotionBone };
+            var family = actor.AddComponent<SharedFamilyAuthoring>();
+            family.Rig = rig;
+            if (explicitClip)
+                family.Clips.Add(clip);
+
+            var path = Path.Combine(directory, "rig.json");
+            var error = Assert.Throws<InvalidDataException>(() => RigJsonExport.Write(directory));
+            StringAssert.Contains("Hips/Gear", error.Message);
+            StringAssert.Contains("Extra Bones", error.Message);
+            Assert.IsFalse(File.Exists(path));
+            rig.ExtraBones.Add(gear.transform);
+            RigJsonExport.Write(directory);
+            var json = JObject.Parse(File.ReadAllText(path));
+            CollectionAssert.AreEqual(new[] { "Hips", "Hips/Gear", "Hips/Tip" }, json["bones"].ToObject<string[]>());
+            Assert.AreEqual(1, (int)json["rigClipCount"]);
+        }
+
         [Test]
         public void SharedAndShapeControlsRetainOrderedRequestsWithoutTheirSourceText()
         {
