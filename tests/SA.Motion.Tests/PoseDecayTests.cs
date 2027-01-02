@@ -128,9 +128,11 @@ public class PoseDecayTests
         var pose = At(new Float3(2, 1, 0), RotationVector.Exp(new Float3(.5f, .3f, -.2f)));
         Assert.True(PoseDecay.TryCreate(pose, default, Pose.Identity, default, out var decay));
         for (var i = 0; i < 1000; i++) decay.TryApply(Pose.Identity, .2f, .5f, out pose);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 10000; i++) decay.TryApply(Pose.Identity, .2f, .5f, out pose);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        var allocated = SA.Tests.StrictAllocation.Measure(() =>
+        {
+            for (var i = 0; i < 10000; i++) decay.TryApply(Pose.Identity, .2f, .5f, out pose);
+        });
+        Assert.Equal(0, allocated);
         Assert.True(pose.Position.X > 0);
     }
 

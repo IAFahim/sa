@@ -255,10 +255,11 @@ public class FoundationPipelineTests
                 ref character.State, character.Bones, character.Staged, character.Previous, character.PreviousLayers, character.Output, character.Scratch, out _);
         }
         for (var tick = 0; tick < 100; tick++) Assert.Equal(AnimationError.None, Step(tick));
-        var before = GC.GetAllocatedBytesForCurrentThread();
         var result = AnimationError.None;
-        for (var tick = 100; tick < 1100; tick++) result = Step(tick);
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        var allocated = SA.Tests.StrictAllocation.Measure(() =>
+        {
+            for (var tick = 100; tick < 1100; tick++) result = Step(tick);
+        });
         Assert.Equal(AnimationError.None, result);
         Assert.Equal(0, allocated);
         Assert.True(character.Output[1].Position.IsFinite);
